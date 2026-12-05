@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="384" viewBox="0 0 1000 384">
+<title>Aether over the Dravanian highlands — original launcher illustration</title>
+<defs>
+ <linearGradient id="sky" x2="1" y2="0.44" gradientUnits="objectBoundingBox"><stop stop-color="#162b49"/><stop offset=".45" stop-color="#345e77"/><stop offset=".75" stop-color="#96c6c4"/><stop offset="1" stop-color="#f4deb1"/></linearGradient>
+ <linearGradient id="veil"><stop stop-color="#13233b" stop-opacity=".8"/><stop offset=".57" stop-color="#13233b" stop-opacity="0"/></linearGradient>
+ <radialGradient id="sun"><stop stop-color="#fffbe6"/><stop offset=".23" stop-color="#ffe9b8" stop-opacity=".76"/><stop offset="1" stop-color="#f6d8a5" stop-opacity="0"/></radialGradient>
+ <linearGradient id="water" x2="0.95" y2=".2"><stop stop-color="#29445a"/><stop offset=".7" stop-color="#81adac"/><stop offset="1" stop-color="#d9c89d"/></linearGradient>
+ <linearGradient id="crystal" x2=".9" y2="1"><stop stop-color="#fbf7d7"/><stop offset=".38" stop-color="#a7dfdb"/><stop offset="1" stop-color="#3b758c"/></linearGradient>
+ <g id="star" fill="#f8f1c9"><path d="M0-6 1.4-1.5 6 0 1.4 1.5 0 6-1.4 1.5-6 0-1.4-1.5Z"/></g>
+ <g id="pine"><path fill="#25434c" d="m0-26-3 9h2l-5 8h3l-5 7h6v5h3v-5h6l-5-7h3l-4-8h2z"/></g>
+ <g id="island"><path fill="#afc9bc" d="m0 0 21-6 23-1 10-4 8 7 24 4 12 7-56 5-27-6z"/><path fill="#637e7c" d="m0 0 15 6 27 6 56-5-12 9-16 2-7 8-4-13-12 8-8 24-6-22-10-8-8-1z"/><path fill="#3d5a65" d="m21 11 12 4 6 8 1 17-7-17-10-8zM43 12l20-3-4 4-12 8-8 24z"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h1000v384H0z"/>
+<ellipse cx="875" cy="92" rx="194" ry="160" fill="url(#sun)"/><circle cx="875" cy="92" r="24" fill="#fff2c9" opacity=".91"/>
+<g fill="none" stroke="#ebddb3" opacity=".43"><circle cx="761" cy="141" r="117"/><circle cx="761" cy="141" r="123" stroke-dasharray="62 9 2 6 8 30"/><ellipse cx="761" cy="141" rx="157" ry="44" transform="rotate(-42 761 141)"/><path d="M503 123C654-36 869-28 1000 26M530 216C668 34 833 3 1000 53" opacity=".48"/></g>
+<g fill="#f4e4bd" opacity=".32"><path d="M554 81q35-6 54-1l24-1 46 3-52 2-16-2-56 1zM803 127l39-4 27 1 28-4 24 3 27 1-48 3-29-1-47 3zM384 145l67-5 41 1 27-2 35 4-79 1-61 3zM855 154l47-5 38 1 34-4 26 2v3l-75 3-70 3z"/></g>
+<path fill="#9ebbb7" d="m0 222 73-23 64 5 123-32 78 32 56-19 56 7 69-33 25 8 21-12 62 32 37-30 31 4 38-22 49 41 39-9 53-29 19 9 28-17 37 23 42-35v137H0z"/>
+<path fill="#779b9a" d="m0 227 74-5 57-26 48 14 47-26 58 15 37-20 58 27 59-23 21 1 65-29 39 16 53 26 27-6 46 8 62-35 21 6 36-19 49 26 44-5 28 5 52-28 20 5v100H0z"/>
+<path fill="#5c8589" d="m0 243 83-36 93 19 48-22 35 11 45-15 31 3 62 22 56-6 48-26 23 7 35-16 48 22 59 1 20-2 35 10 40-16 35-5 56 6 47-20 37 16 64-10v61H0z"/>
+<path fill="url(#water)" d="M0 224q230-18 372 1t346-4q160-17 282-10v173H0z"/>
+<g stroke="#c8d9c4" fill="none" opacity=".46"><path d="m574 231 93 1 40-2m60 9 42 1 74-2m-331 12 135-2m124 10 39 1 70-3m-390 12 82-1m151 8 101-1 56-3m-372 16 88 1m185 5 108-2"/></g>
+<g opacity=".75"><use href="#island" transform="translate(498 111) scale(.65)"/><use href="#island" transform="translate(913 69) scale(.43)"/><use href="#island" transform="translate(598 46) scale(.25)"/></g>
+<path fill="#547579" d="m0 245 66-15 91 18 57-1 40 18 92-2 64 12 46-4 91 22 57-3 58 11 66 19 64 8 101 29 107 18v9H0z"/>
+<path fill="#3a5b65" d="m0 257 58-18 42 7 72 24 52 7 59-3 43 11 68 9 53 18 69 4 40 13 56 9 32 15 78 7 42 24H0z"/>
+<!-- Floating aetheryte: light, shadow and rim facets. -->
+<g stroke-linejoin="round" stroke="#c9e1d2" stroke-width="1.25"><path fill="url(#crystal)" d="m770 36 30 54-8 33-43 88-19-89 10-39z"/><path fill="#e0eaca" d="m770 36 30 54-26 27z"/><path fill="#91bfbd" d="m770 36 4 81-34-34z"/><path fill="#598a96" d="m740 83 34 34-25 94-19-89z"/><path fill="#c9ddca" d="m774 117 26-27-8 33-43 88z"/><path fill="#79a8af" d="m722 104 5 26-15 42-2-42zM814 118l7 19-14 39-3-30z"/></g>
+<g fill="none" stroke="#e4d7a9"><path opacity=".9" d="M685 153q45-14 79-37t64-28m-141 67q57-8 107-51"/><path opacity=".45" d="M739 216q15-13 31-15m-40 19 35-11"/></g>
+<g fill="#d6ecdf" opacity=".85"><circle cx="715" cy="78" r="1.7"/><circle cx="828" cy="89" r="2"/><circle cx="709" cy="188" r="1.6"/><circle cx="810" cy="177" r="1.2"/><circle cx="556" cy="72" r="1.6"/><circle cx="495" cy="38" r="1.3"/></g>
+<use href="#star" x="710" y="87"/><use href="#star" x="801" y="64" transform="rotate(8 801 64)"/><use href="#star" x="640" y="121"/>
+<path fill="#324b56" d="m1000 179-22 6-24 22-47 11-25 22-58 12-47 32-60 8-37 24-46 9-49 38-40 21h455z"/><path fill="#617971" d="m1000 179-5 10-36 20-48 14-29 22-66 19-37 26-61 9-35 23-43 9-35 23 29-29 46-9 37-24 60-8 47-32 58-12 25-22 47-11 24-22z"/>
+<g><use href="#pine" transform="translate(874 246) scale(.8)"/><use href="#pine" transform="translate(886 242) scale(1)"/><use href="#pine" transform="translate(904 232) scale(.75)"/><use href="#pine" transform="translate(970 203) scale(.82)"/><use href="#pine" transform="translate(980 200) scale(1.18)"/><use href="#pine" transform="translate(831 259) scale(.65)"/><use href="#pine" transform="translate(804 274) scale(.58)"/></g>
+<path fill="#233d48" d="m1000 234-42 9-61 58-35 11-44 34-54 16-26 22h262zM0 268l64-8 66 28 67 6 67 32 82 13 56 24 71 21H0z"/>
+<path fill="url(#veil)" d="M0 0h1000v384H0z"/>
+</svg>
