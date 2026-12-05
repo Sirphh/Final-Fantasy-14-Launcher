@@ -1,0 +1,303 @@
+use std::{
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use ffxiv_native_launcher::core::{
+    Edition, LaunchMode, LauncherConfig, build_command, config_path,
+};
+
+// Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
+// even when libtest runs in parallel.
+fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
+    const CHILD: &str = "FFXIV_CORE_TEST_CHILD";
+    if env::var(CHILD).as_deref() == Ok(name) {
+        scenario(&env::current_dir().unwrap());
+        return;
+    }
+    let root = env::temp_dir().join(format!("ffxiv-backend-{}-{name}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["bin", "home", "config"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env_clear()
+        .env(CHILD, name)
+        .env("HOME", root.join("home"))
+        .env("PATH", root.join("bin"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn malformed_config_cannot_be_overwritten_by_legacy_load_save() {
+    isolated(
+        "malformed_config_cannot_be_overwritten_by_legacy_load_save",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            for malformed in ["[bad", "steam_command = 42"] {
+                fs::write(&path, malformed).unwrap();
+                let config = LauncherConfig::load();
+                assert!(
+                    config.save().is_err(),
+                    "must refuse to overwrite malformed settings"
+                );
+                assert_eq!(fs::read_to_string(&path).unwrap(), malformed);
+            }
+        },
+    );
+}
+
+#[test]
+fn save_publishes_a_complete_replacement_not_an_in_place_write() {
+    isolated(
+        "save_publishes_a_complete_replacement_not_an_in_place_write",
+        |root| {
+            let config = LauncherConfig::default();
+            config.save().unwrap();
+            let original = root.join("original");
+            fs::hard_link(config_path().unwrap(), &original).unwrap();
+            let bytes = fs::read(&original).unwrap();
+            let changed = LauncherConfig {
+                steam_trial: true,
+                ..config
+            };
+            changed.save().unwrap();
+            assert_eq!(fs::read(original).unwrap(), bytes);
+            assert_eq!(LauncherConfig::load(), changed);
+        },
+    );
+}
+
+#[test]
+fn try_load_distinguishes_missing_invalid_and_io_errors() {
+    isolated(
+        "try_load_distinguishes_missing_invalid_and_io_errors",
+        |_| {
+            let path = config_path().unwrap();
+            assert_eq!(
+                LauncherConfig::try_load().unwrap(),
+                LauncherConfig::default()
+            );
+            assert!(!path.exists());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "steam_trial = 1").unwrap();
+            assert!(
+                LauncherConfig::try_load()
+                    .unwrap_err()
+                    .contains(path.to_str().unwrap())
+            );
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            assert!(
+                LauncherConfig::try_load()
+                    .unwrap_err()
+                    .contains(path.to_str().unwrap())
+            );
+        },
+    );
+}
+
+fn script(path: PathBuf, body: &str) -> PathBuf {
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    path
+}
+
+const STEAM: &str = "com.valvesoftware.Steam";
+const XIV: &str = "dev.goats.xivlauncher";
+
+// Only the exact installed-ref query may succeed. No real Flatpak call is possible.
+fn flatpak(root: &Path, id: &str) -> PathBuf {
+    script(
+        root.join("bin/flatpak"),
+        &format!(
+            r#"[ "$#" = 3 ] && [ "$1" = info ] && [ "$2" = --show-ref ] && [ "$3" = '{id}' ] || exit 1
+printf '%s\n' 'app/{id}/x86_64/stable'"#
+        ),
+    )
+}
+
+#[test]
+fn steam_prefers_executable_on_path_and_selects_trial_app_id() {
+    isolated(
+        "steam_prefers_executable_on_path_and_selects_trial_app_id",
+        |root| {
+            flatpak(root, STEAM);
+            let steam = script(root.join("bin/steam"), "exit 1");
+            let mut config = LauncherConfig::default();
+            for (trial, app) in [(true, "312060"), (false, "39210")] {
+                config.steam_trial = trial;
+                let plan = build_command(&config, LaunchMode::Steam).unwrap();
+                assert_eq!(plan.args, ["-applaunch", app]);
+                assert_eq!(plan.program, steam);
+                assert!(plan.current_dir.is_none() && plan.env.is_empty());
+            }
+        },
+    );
+}
+
+#[test]
+fn steam_flatpak_requires_the_installed_app_not_just_flatpak() {
+    isolated(
+        "steam_flatpak_requires_the_installed_app_not_just_flatpak",
+        |root| {
+            let mut config = LauncherConfig::default();
+            fs::write(root.join("bin/steam"), "not executable").unwrap();
+            for fake in [
+                "exit 1",
+                "exit 0",
+                "printf '%s' 'app/com.valvesoftware.SteamExtra/x/stable'",
+                "printf '%s' 'runtime/com.valvesoftware.Steam/x/stable'",
+            ] {
+                script(root.join("bin/flatpak"), fake);
+                let err = build_command(&config, LaunchMode::Steam).unwrap_err();
+                assert!(err.contains(STEAM), "{err}");
+            }
+            let fp = flatpak(root, STEAM);
+            for (trial, app) in [(false, "39210"), (true, "312060")] {
+                config.steam_trial = trial;
+                let plan = build_command(&config, LaunchMode::Steam).unwrap();
+                assert_eq!(plan.program, fp);
+                assert_eq!(plan.args, ["run", STEAM, "-applaunch", app]);
+            }
+        },
+    );
+}
+
+#[test]
+fn custom_steam_is_a_single_executable_and_never_silently_replaced() {
+    isolated(
+        "custom_steam_is_a_single_executable_and_never_silently_replaced",
+        |root| {
+            flatpak(root, STEAM);
+            let custom = root.join("bin/Steam wrapper");
+            let config = LauncherConfig {
+                steam_command: custom.clone(),
+                ..Default::default()
+            };
+            assert!(
+                build_command(&config, LaunchMode::Steam)
+                    .unwrap_err()
+                    .contains("Steam wrapper")
+            );
+            script(custom.clone(), "exit 0");
+            assert_eq!(
+                build_command(&config, LaunchMode::Steam).unwrap().program,
+                custom
+            );
+        },
+    );
+}
+
+#[test]
+fn native_mode_prefers_xlm_via_steam_for_steam_accounts() {
+    isolated(
+        "native_mode_prefers_xlm_via_steam_for_steam_accounts",
+        |root| {
+            let fp = flatpak(root, XIV);
+            let mut config = LauncherConfig {
+                edition: Edition::Windows,
+                native_backend: true,
+                ..Default::default()
+            };
+            let plan = build_command(&config, LaunchMode::Native).unwrap();
+            assert_eq!(plan.program, fp);
+            assert_eq!(plan.args, ["run", XIV]);
+            let wrapper = script(root.join("bin/xivlauncher-core"), "exit 0");
+            assert_eq!(
+                build_command(&config, LaunchMode::Native).unwrap().program,
+                wrapper
+            );
+            config.edition = Edition::Steam;
+            let steam = script(root.join("bin/steam"), "exit 0");
+            let steam_plan = build_command(&config, LaunchMode::Native).unwrap();
+            assert_eq!(steam_plan.program, steam);
+            assert_eq!(steam_plan.args, ["-applaunch", "39210"]);
+        },
+    );
+}
+
+#[test]
+fn website_install_and_play_validate_files_and_share_the_prefix() {
+    isolated(
+        "website_install_and_play_validate_files_and_share_the_prefix",
+        |root| {
+            let wine = script(
+                root.join("bin/wine"),
+                r#"[ "$#" = 1 ] && [ -f "$1" ] && [ "$PWD" = "${1%/*}" ] && [ -d "$WINEPREFIX/drive_c" ]"#,
+            );
+            let prefix = root.join("Wine prefix");
+            let setup = root.join("ffxivsetup.exe");
+            fs::write(&setup, b"test fixture, not a program").unwrap();
+            let boot = prefix.join("drive_c/Program Files (x86)/SquareEnix/FINAL FANTASY XIV - A Realm Reborn/boot/ffxivboot.exe");
+            fs::create_dir_all(boot.parent().unwrap()).unwrap();
+            let mut cfg = LauncherConfig {
+                official_installer: Some(setup.clone()),
+                wine_prefix: Some(prefix.clone()),
+                ..Default::default()
+            };
+            assert!(build_command(&cfg, LaunchMode::Official).is_err());
+            fs::write(&boot, b"fixture").unwrap();
+            for (mode, target) in [
+                (LaunchMode::Official, &boot),
+                (LaunchMode::Installer, &setup),
+            ] {
+                let spec = build_command(&cfg, mode).unwrap();
+                assert_eq!(spec.program, wine);
+                assert_eq!(spec.args, [target.as_os_str()]);
+                assert!(spec.spawn().unwrap().wait().unwrap().success());
+            }
+            cfg.official_launcher = Some(root.join("missing/ffxivboot64.exe"));
+            assert!(build_command(&cfg, LaunchMode::Official).is_err());
+            cfg.official_launcher = Some(setup);
+            assert!(build_command(&cfg, LaunchMode::Official).is_err());
+            cfg.wine_prefix = Some("relative-prefix".into());
+            assert!(build_command(&cfg, LaunchMode::Installer).is_err());
+        },
+    );
+}
+
+#[test]
+fn legacy_toml_preserves_paths_and_defaults_new_choices() {
+    let legacy = r#"
+steam_command = '/custom/steam'
+wine_command = '/custom/wine'
+official_launcher = '/client/ffxivboot.exe'
+official_installer = '/downloads/ffxivsetup.exe'
+wine_prefix = '/my/prefix'
+"#;
+    let config: LauncherConfig = toml::from_str(legacy).unwrap();
+    let saved = toml::Value::try_from(&config).unwrap();
+    let old: toml::Table = toml::from_str(legacy).unwrap();
+    for (key, value) in old {
+        assert_eq!(saved.get(&key), Some(&value));
+    }
+    assert_eq!(saved.get("edition").and_then(|v| v.as_str()), Some("Steam"));
+    assert_eq!(
+        saved.get("steam_trial").and_then(|v| v.as_bool()),
+        Some(false)
+    );
+    assert_eq!(
+        saved.get("native_backend").and_then(|v| v.as_bool()),
+        Some(false)
+    );
+
+    let new = format!("{legacy}\nedition = 'Windows'\nsteam_trial = true\nnative_backend = true");
+    let config: LauncherConfig = toml::from_str(&new).unwrap();
+    let expected: toml::Value = toml::from_str(&new).unwrap();
+    assert_eq!(toml::Value::try_from(config).unwrap(), expected);
+}

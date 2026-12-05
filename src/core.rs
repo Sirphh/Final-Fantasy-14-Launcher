@@ -1,0 +1,366 @@
+use std::{
+    collections::BTreeMap,
+    env,
+    ffi::OsString,
+    fs,
+    io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use serde::{Deserialize, Serialize};
+
+const STEAM_APP: &str = "com.valvesoftware.Steam";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchMode {
+    Steam,
+    Native,
+    Official,
+    Installer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub env: BTreeMap<OsString, OsString>,
+    pub current_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edition {
+    Steam,
+    Windows,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherConfig {
+    pub edition: Edition,
+    pub steam_trial: bool,
+    pub native_backend: bool,
+    pub steam_command: PathBuf,
+    pub wine_command: PathBuf,
+    pub official_launcher: Option<PathBuf>,
+    pub official_installer: Option<PathBuf>,
+    pub wine_prefix: Option<PathBuf>,
+}
+
+impl Default for LauncherConfig {
+    fn default() -> Self {
+        Self {
+            edition: Edition::Steam,
+            steam_trial: false,
+            native_backend: false,
+            steam_command: PathBuf::from("steam"),
+            wine_command: PathBuf::from("wine"),
+            official_launcher: None,
+            official_installer: None,
+            wine_prefix: None,
+        }
+    }
+}
+
+impl LauncherConfig {
+    /// Compatibility loader. New callers should surface `try_load` errors instead.
+    pub fn load() -> Self {
+        Self::try_load().unwrap_or_default()
+    }
+
+    /// A missing file means first run. Read or parse failures are not first run.
+    pub fn try_load() -> Result<Self, String> {
+        let path = config_path().map_err(|e| e.to_string())?;
+        Self::read_at(&path).map_err(|e| format!("Could not load {}: {e}", path.display()))
+    }
+
+    fn read_at(path: &Path) -> io::Result<Self> {
+        match fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text).map_err(|e: toml::de::Error| {
+                io::Error::new(io::ErrorKind::InvalidData, e.message().to_owned())
+            }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let path = config_path()?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("No config directory"))?;
+        // Even a legacy load() that returned defaults must not discard invalid settings.
+        Self::read_at(&path).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("Refusing to replace {}: {e}", path.display()),
+            )
+        })?;
+        let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
+        fs::create_dir_all(parent)?;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let (tmp, mut file) = loop {
+            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+            let tmp = parent.join(format!(".config.{}.{seq}.tmp", std::process::id()));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+            {
+                Ok(file) => break (tmp, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let publish = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| fs::rename(&tmp, &path));
+        if publish.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        publish?;
+        fs::File::open(parent)?.sync_all()
+    }
+}
+
+pub fn config_path() -> std::io::Result<PathBuf> {
+    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Ok(PathBuf::from(config_home)
+            .join("ffxiv-native-launcher")
+            .join("config.toml"));
+    }
+
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| std::io::Error::other("HOME and XDG_CONFIG_HOME are unset"))?;
+    Ok(PathBuf::from(home)
+        .join(".config")
+        .join("ffxiv-native-launcher")
+        .join("config.toml"))
+}
+
+impl CommandSpec {
+    fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            current_dir: None,
+        }
+    }
+
+    /// Pass each argument unchanged, even when paths contain shell characters or spaces.
+    pub fn spawn(&self) -> Result<std::process::Child, String> {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args).envs(&self.env).stdin(Stdio::null());
+        if let Some(dir) = &self.current_dir {
+            cmd.current_dir(dir);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Could not start {}: {e}", self.program.display()))
+    }
+}
+
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn on_path(name: &Path) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|path| is_executable(path))
+}
+
+fn resolve_program(program: &Path) -> Result<PathBuf, String> {
+    if program.is_absolute() {
+        if is_executable(program) {
+            return Ok(program.to_owned());
+        }
+    } else if program.file_name() == Some(program.as_os_str())
+        && let Some(path) = on_path(program)
+    {
+        return Ok(path);
+    }
+    Err(format!(
+        "Cannot run '{}'. Select an executable file by absolute path or a command on PATH.",
+        program.display()
+    ))
+}
+
+fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, String> {
+    if let Some(path) = on_path(Path::new(binary)) {
+        return Ok(CommandSpec::new(path));
+    }
+    if let Some(flatpak) = on_path(Path::new("flatpak")) {
+        // `info` queries local installations, unlike `remote-info`. A runtime or a
+        // similarly named app is not a launchable installation of this app.
+        let output = Command::new(&flatpak)
+            .args(["info", "--show-ref", app])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| {
+                format!(
+                    "Could not check {app} using {}: {e}. {hint}",
+                    flatpak.display()
+                )
+            })?;
+        if output.status.success() {
+            let reference = String::from_utf8_lossy(&output.stdout);
+            let fields: Vec<_> = reference.trim().split('/').collect();
+            if matches!(&fields[..], ["app", id, arch, branch] if *id == app && !arch.is_empty() && !branch.is_empty())
+            {
+                let mut plan = CommandSpec::new(flatpak);
+                plan.args = vec!["run".into(), app.into()];
+                return Ok(plan);
+            }
+        }
+    }
+    Err(format!(
+        "No executable '{binary}' on PATH or confirmed Flatpak app '{app}'. {hint}"
+    ))
+}
+
+/// Synchronous planning: call off the UI thread (the local Flatpak probe may block).
+/// The explicit mode selects the backend; edition/native_backend are saved UI preferences.
+pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
+    match mode {
+        LaunchMode::Native if config.edition == Edition::Windows => {
+            if let Some(path) = on_path(Path::new("xivlauncher-core")) {
+                return Ok(CommandSpec::new(path));
+            }
+            installed_app(
+                "xivlauncher",
+                "dev.goats.xivlauncher",
+                "Install XIVLauncher.Core or switch to the official engine in Config.",
+            )
+        }
+        // Steam accounts must launch the linked library entry. XLM is selected in Steam itself.
+        LaunchMode::Steam | LaunchMode::Native => {
+            let app_id = if config.steam_trial {
+                "312060"
+            } else {
+                "39210"
+            };
+            let mut plan = if config.steam_command.as_os_str() == "steam" {
+                installed_app(
+                    "steam",
+                    STEAM_APP,
+                    "Install Steam or set steam_command in config.toml.",
+                )?
+            } else {
+                CommandSpec::new(resolve_program(&config.steam_command)?)
+            };
+            plan.args.extend(["-applaunch".into(), app_id.into()]);
+            Ok(plan)
+        }
+        LaunchMode::Official | LaunchMode::Installer => wine_command(config, mode),
+    }
+}
+
+pub fn is_boot(path: &Path) -> bool {
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    ["ffxivboot.exe", "ffxivboot64.exe"]
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
+}
+
+pub fn is_setup(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    name.starts_with("ffxivsetup") && name.ends_with(".exe")
+}
+
+fn detect_boot(prefix: &Path) -> Option<PathBuf> {
+    for program_files in ["Program Files (x86)", "Program Files"] {
+        let root = prefix
+            .join("drive_c")
+            .join(program_files)
+            .join("SquareEnix");
+        for install in [
+            "FINAL FANTASY XIV - A Realm Reborn",
+            "FINAL FANTASY XIV Online",
+        ] {
+            for name in ["ffxivboot.exe", "ffxivboot64.exe"] {
+                let candidate = root.join(install).join("boot").join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
+    let prefix = config
+        .wine_prefix
+        .clone()
+        .or_else(|| env::var_os("WINEPREFIX").map(PathBuf::from))
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".wine")))
+        .ok_or("Choose a Wine prefix in Config (HOME is unset).")?;
+    // Wine may create a fresh prefix on installation. Never create it while planning.
+    if !prefix.is_absolute() || (prefix.exists() && !prefix.is_dir()) {
+        return Err("Choose an absolute directory for the Wine prefix in Config.".into());
+    }
+    let (target, expected) = if mode == LaunchMode::Installer {
+        (
+            config.official_installer.clone(),
+            "website installer (ffxivsetup.exe)",
+        )
+    } else {
+        (
+            config
+                .official_launcher
+                .clone()
+                .or_else(|| detect_boot(&prefix)),
+            "installed boot executable (ffxivboot.exe or ffxivboot64.exe)",
+        )
+    };
+    let target = target.ok_or_else(|| format!("Choose the {expected} in Config."))?;
+    if !target.is_absolute()
+        || !target.is_file()
+        || !(if mode == LaunchMode::Installer {
+            is_setup(&target)
+        } else {
+            is_boot(&target)
+        })
+    {
+        return Err(format!(
+            "Choose an existing {expected} in Config: {}",
+            target.display()
+        ));
+    }
+    let mut plan =
+        CommandSpec::new(resolve_program(&config.wine_command).map_err(|e| format!("Wine: {e}"))?);
+    plan.env
+        .insert("WINEPREFIX".into(), prefix.into_os_string());
+    plan.current_dir = target.parent().map(Path::to_owned);
+    plan.args.push(target.into_os_string());
+    Ok(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LauncherConfig;
+    use std::path::PathBuf;
+
+    #[test]
+    fn launcher_settings_round_trip_as_toml() {
+        let config = LauncherConfig {
+            official_launcher: Some(PathBuf::from("/games/ffxiv/boot/ffxivboot.exe")),
+            wine_prefix: Some(PathBuf::from("/games/prefix")),
+            ..LauncherConfig::default()
+        };
+        let encoded = toml::to_string(&config).unwrap();
+        let decoded: LauncherConfig = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, config);
+    }
+}

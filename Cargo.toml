@@ -1,0 +1,28 @@
+[package]
+name = "ffxiv-native-launcher"
+version = "0.1.0"
+edition = "2024"
+description = "A small native GPUI launcher frontend for FINAL FANTASY XIV on Linux"
+license = "MIT"
+
+[features]
+default = ["gui"]
+gui = ["dep:gpui", "dep:serde_json"]
+
+[dependencies]
+gpui = { version = "0.2.2", optional = true }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+serde_json = { version = "1", optional = true }
+
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
+
+[lib]
+name = "ffxiv_native_launcher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ffxiv-native-launcher"
+path = "src/main.rs"
+required-features = ["gui"]
