@@ -252,26 +252,28 @@ impl Render for Input {
             .relative()
             .flex()
             .items_center()
-            .h(px(31.))
-            .px_2()
+            .h(px(36.))
+            .px_3()
             .w_full()
             .overflow_hidden()
             .whitespace_nowrap()
             .cursor(CursorStyle::IBeam)
             .border_1()
-            .rounded(px(4.))
-            .border_color(rgb(if focused { 0x72b5dd } else { 0x728298 }));
+            .rounded(px(2.))
+            .bg(rgb(0x090d17))
+            .text_color(rgb(0xf1eee7))
+            .border_color(rgb(if focused { 0xf4d596 } else { 0x635644 }));
         root.child(div().child(self.display(0..self.selection.start)))
             .when(!self.selection.is_empty(), |root| {
                 root.child(
                     div()
-                        .bg(rgb(0x3e719b))
-                        .text_color(rgb(0xffffff))
+                        .bg(rgb(0xcba365))
+                        .text_color(rgb(0x241912))
                         .child(self.display(self.selection.clone())),
                 )
             })
             .when(focused && self.selection.is_empty(), |root| {
-                root.child(div().w(px(1.)).h(px(16.)).bg(rgb(0x72b5dd)))
+                root.child(div().w(px(1.)).h(px(16.)).bg(rgb(0xf4d596)))
             })
             .child(div().child(self.display(self.selection.end..self.value.len())))
             .child(
