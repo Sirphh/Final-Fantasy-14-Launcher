@@ -6,7 +6,7 @@ use std::{
 };
 
 use ffxiv_native_launcher::core::{
-    Edition, LaunchMode, LauncherConfig, build_command, config_path,
+    Edition, LaunchMode, LauncherConfig, Theme, build_command, config_path,
 };
 
 // Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
@@ -72,6 +72,7 @@ fn save_publishes_a_complete_replacement_not_an_in_place_write() {
             fs::hard_link(config_path().unwrap(), &original).unwrap();
             let bytes = fs::read(&original).unwrap();
             let changed = LauncherConfig {
+                theme: Theme::Light,
                 steam_trial: true,
                 ..config
             };
@@ -281,6 +282,7 @@ official_installer = '/downloads/ffxivsetup.exe'
 wine_prefix = '/my/prefix'
 "#;
     let config: LauncherConfig = toml::from_str(legacy).unwrap();
+    assert_eq!(config.theme, Theme::Dark);
     let saved = toml::Value::try_from(&config).unwrap();
     let old: toml::Table = toml::from_str(legacy).unwrap();
     for (key, value) in old {
@@ -296,8 +298,11 @@ wine_prefix = '/my/prefix'
         Some(false)
     );
 
-    let new = format!("{legacy}\nedition = 'Windows'\nsteam_trial = true\nnative_backend = true");
+    let new = format!(
+        "{legacy}\nedition = 'Windows'\nsteam_trial = true\nnative_backend = true\ntheme = 'Dark'"
+    );
     let config: LauncherConfig = toml::from_str(&new).unwrap();
+    assert_eq!(config.theme, Theme::Dark);
     let expected: toml::Value = toml::from_str(&new).unwrap();
     assert_eq!(toml::Value::try_from(config).unwrap(), expected);
 }

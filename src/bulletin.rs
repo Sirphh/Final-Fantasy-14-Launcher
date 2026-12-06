@@ -32,6 +32,10 @@ fn story_url(row: &Value, section: &str) -> Option<String> {
     if raw.is_empty() {
         return detail_url(section, row["id"].as_str()?);
     }
+    article_url(raw)
+}
+
+pub(crate) fn article_url(raw: &str) -> Option<String> {
     // Recognize only article permalinks; never pass through a feed-supplied URL.
     let link = raw.split(['?', '#']).next()?;
     let path = if let Some(path) = link.strip_prefix('/') {
@@ -102,19 +106,23 @@ fn parse_feed(bytes: &[u8]) -> Result<Vec<Story>, String> {
     }
 }
 
-fn read_body(reader: impl Read) -> Result<Vec<u8>, String> {
+fn read_body(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
-        .take(MAX_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("Headline response too large".into());
+    if bytes.len() as u64 > limit {
+        return Err("Public response too large".into());
     }
     Ok(bytes)
 }
 
 pub fn fetch() -> Result<Vec<Story>, String> {
+    parse_feed(&get(FEED, MAX_BYTES)?)
+}
+
+pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     // -q must come first: never load user curlrc options (cookies, proxies with flags, etc.).
     let mut child = Command::new("curl")
         .args([
@@ -126,24 +134,27 @@ pub fn fetch() -> Result<Vec<Story>, String> {
             "--connect-timeout",
             "4",
             "--max-time",
-            "8",
-            FEED,
+            "6",
+            "--max-filesize",
+            &limit.to_string(),
+            "--",
+            url,
         ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start curl: {e}"))?;
-    let result = read_body(child.stdout.take().expect("piped stdout"));
+    let result = read_body(child.stdout.take().expect("piped stdout"), limit);
     if result.is_err() {
         let _ = child.kill();
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     let bytes = result?;
     if !status.success() {
-        return Err(format!("Could not load NA news ({status})"));
+        return Err(format!("Could not load the public feed ({status})"));
     }
-    parse_feed(&bytes)
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -156,10 +167,12 @@ mod tests {
     fn caps_stdout_even_without_a_content_length() {
         use std::io::{Read, repeat};
         assert_eq!(
-            read_body(repeat(0).take(MAX_BYTES)).unwrap().len() as u64,
+            read_body(repeat(0).take(MAX_BYTES), MAX_BYTES)
+                .unwrap()
+                .len() as u64,
             MAX_BYTES
         );
-        assert!(read_body(repeat(0)).is_err());
+        assert!(read_body(repeat(0), MAX_BYTES).is_err());
     }
 
     #[test]
