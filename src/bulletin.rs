@@ -1,0 +1,276 @@
+//! Public NA launcher headlines. No client state, credentials, images, or cache.
+
+use serde_json::Value;
+use std::io::Read;
+use std::process::{Command, Stdio};
+
+const FEED: &str = "https://frontier.ffxiv.com/news/headline.json?lang=en-us&media=pcapp";
+const MAX_BYTES: u64 = 128 * 1024;
+const LODESTONE: &str = "https://na.finalfantasyxiv.com";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Story {
+    pub title: String,
+    pub url: String,
+    pub date: String,
+    pub category: String,
+}
+
+fn detail_url(section: &str, id: &str) -> Option<String> {
+    if id.len() != 40 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("{LODESTONE}/lodestone/{section}/detail/{id}"))
+}
+
+fn story_url(row: &Value, section: &str) -> Option<String> {
+    let raw = match &row["url"] {
+        Value::Null => "",
+        Value::String(s) => s.trim(),
+        _ => return None,
+    };
+    if raw.is_empty() {
+        return detail_url(section, row["id"].as_str()?);
+    }
+    // Recognize only article permalinks; never pass through a feed-supplied URL.
+    let link = raw.split(['?', '#']).next()?;
+    let path = if let Some(path) = link.strip_prefix('/') {
+        path
+    } else {
+        let (scheme, rest) = link.split_once("://")?;
+        let (host, path) = rest.split_once('/')?;
+        if !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+            || !host.eq_ignore_ascii_case("na.finalfantasyxiv.com")
+        {
+            return None;
+        }
+        path
+    };
+    let path = path.strip_suffix('/').unwrap_or(path);
+    if let Some(id) = path.strip_prefix("lodestone/news/detail/") {
+        detail_url("news", id)
+    } else {
+        detail_url("topics", path.strip_prefix("lodestone/topics/detail/")?)
+    }
+}
+
+fn parse_feed(bytes: &[u8]) -> Result<Vec<Story>, String> {
+    let feed: Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("Invalid headline JSON: {e}"))?;
+    let mut stories = Vec::new();
+    for (key, category, section) in [
+        ("pinned", "Pinned", "news"),
+        ("topics", "Topics", "topics"),
+        ("news", "News", "news"),
+    ] {
+        let Some(rows) = feed[key].as_array() else {
+            continue;
+        };
+        for row in rows {
+            let Some(title) = row["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let Some(url) = story_url(row, section) else {
+                continue;
+            };
+            let date = row["date"]
+                .as_str()
+                .and_then(|s| s.get(..10))
+                .unwrap_or_default();
+            let category = row["tag"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(category);
+            stories.push(Story {
+                title: title.into(),
+                url,
+                date: date.into(),
+                category: category.into(),
+            });
+        }
+    }
+    stories.sort_by(|a, b| b.date.cmp(&a.date));
+    if stories.is_empty() {
+        Err("No usable NA Lodestone headlines".into())
+    } else {
+        Ok(stories)
+    }
+}
+
+fn read_body(reader: impl Read) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Headline response too large".into());
+    }
+    Ok(bytes)
+}
+
+pub fn fetch() -> Result<Vec<Story>, String> {
+    // -q must come first: never load user curlrc options (cookies, proxies with flags, etc.).
+    let mut child = Command::new("curl")
+        .args([
+            "-q",
+            "--proto",
+            "=https",
+            "--fail",
+            "--silent",
+            "--connect-timeout",
+            "4",
+            "--max-time",
+            "8",
+            FEED,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not start curl: {e}"))?;
+    let result = read_body(child.stdout.take().expect("piped stdout"));
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let bytes = result?;
+    if !status.success() {
+        return Err(format!("Could not load NA news ({status})"));
+    }
+    parse_feed(&bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "6b2b9e6e614b2c4d77f23bdfdab74974955204ef";
+
+    #[test]
+    fn caps_stdout_even_without_a_content_length() {
+        use std::io::{Read, repeat};
+        assert_eq!(
+            read_body(repeat(0).take(MAX_BYTES)).unwrap().len() as u64,
+            MAX_BYTES
+        );
+        assert!(read_body(repeat(0)).is_err());
+    }
+
+    #[test]
+    #[ignore = "contacts the public NA headline service"]
+    fn live_fetch() {
+        let rows = fetch().expect("live NA headlines");
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|s| {
+            s.url
+                .starts_with("https://na.finalfantasyxiv.com/lodestone/")
+        }));
+    }
+
+    #[test]
+    fn normalizes_only_recognized_article_links() {
+        let path = format!("/lodestone/topics/detail/{ID}");
+        let expected = format!("https://na.finalfantasyxiv.com{path}");
+        for url in [
+            path.clone(),
+            format!("HTTP://NA.FINALFANTASYXIV.COM{path}/?lang=en#top"),
+            expected.clone(),
+        ] {
+            assert_eq!(
+                story_url(&serde_json::json!({"url":url}), "topics"),
+                Some(expected.clone()),
+                "{url}"
+            );
+        }
+        // Missing/null URLs, like the feed's empty string, can use the official article ID.
+        assert_eq!(
+            story_url(&serde_json::json!({"id":ID}), "topics"),
+            Some(expected)
+        );
+    }
+
+    #[test]
+    fn rejects_non_article_links_even_if_a_valid_id_is_present() {
+        let suffix = format!("/lodestone/news/detail/{ID}");
+        for prefix in [
+            "https://evil.invalid",
+            "https://na.finalfantasyxiv.com.evil.invalid",
+            "https://na.finalfantasyxiv.com@evil.invalid",
+            "https://na.finalfantasyxiv.com:1234",
+            "//evil.invalid",
+            "https://evil.invalid\\na.finalfantasyxiv.com",
+            "javascript:",
+            "file://na.finalfantasyxiv.com",
+        ] {
+            let url = format!("{prefix}{suffix}");
+            assert!(
+                story_url(&serde_json::json!({"url":url,"id":ID}), "news").is_none(),
+                "{url}"
+            );
+        }
+        for url in [
+            "/lodestone/news/detail/../other",
+            "/lodestone/news/detail/%2f",
+            "/login",
+            "/logo.png",
+        ] {
+            assert!(
+                story_url(&serde_json::json!({"url":url,"id":ID}), "news").is_none(),
+                "{url}"
+            );
+        }
+        assert!(story_url(&serde_json::json!({"url":"","id":"../../other"}), "news").is_none());
+    }
+
+    #[test]
+    fn reads_news_topics_and_pinned_as_linkable_stories() {
+        // Small excerpts from the public NA headline feed; never shipped as fallback news.
+        let feed = br#"{
+          "news": [{"date":"2026-12-03T08:00:00Z", "title":" FINAL FANTASY XIV Materials Usage Guidelines Revised", "url":"", "id":"200b9dc445bcbb8406f2ab8faea0118e7f4fd5e4", "tag":""}],
+          "topics": [{"date":"2026-12-04T08:00:00Z", "title":"FANTASIAN Neo Dimension Collaboration Items Return!", "url":"https://na.finalfantasyxiv.com/lodestone/topics/detail/6b2b9e6e614b2c4d77f23bdfdab74974955204ef", "id":"6b2b9e6e614b2c4d77f23bdfdab74974955204ef"}],
+          "pinned": [{"date":"2024-06-06T06:55:00Z", "title":"Be Wary of Phishing Attempts via In-game Messages", "url":"", "id":"3086e92af4c4b8322d4725dbf51dc1b33478ad24", "tag":"Important"}],
+          "banner": []
+        }"#;
+        let rows = parse_feed(feed).unwrap();
+        let fields: Vec<_> = rows
+            .iter()
+            .map(|s| {
+                (
+                    s.title.as_str(),
+                    s.url.as_str(),
+                    s.date.as_str(),
+                    s.category.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                (
+                    "FANTASIAN Neo Dimension Collaboration Items Return!",
+                    "https://na.finalfantasyxiv.com/lodestone/topics/detail/6b2b9e6e614b2c4d77f23bdfdab74974955204ef",
+                    "2026-12-04",
+                    "Topics"
+                ),
+                (
+                    "FINAL FANTASY XIV Materials Usage Guidelines Revised",
+                    "https://na.finalfantasyxiv.com/lodestone/news/detail/200b9dc445bcbb8406f2ab8faea0118e7f4fd5e4",
+                    "2026-12-03",
+                    "News"
+                ),
+                (
+                    "Be Wary of Phishing Attempts via In-game Messages",
+                    "https://na.finalfantasyxiv.com/lodestone/news/detail/3086e92af4c4b8322d4725dbf51dc1b33478ad24",
+                    "2024-06-06",
+                    "Important"
+                ),
+            ]
+        );
+    }
+}
