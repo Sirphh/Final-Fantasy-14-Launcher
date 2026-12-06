@@ -1,19 +1,67 @@
 use super::*;
+use crate::lodestone::{Availability, DataCenter, PATCHES, WORLDS, World};
+use ffxiv_native_launcher::core::Theme;
 
-const PAPER: u32 = 0xf3f2ef;
-const WHITE: u32 = 0xfdfdfb;
-const INK: u32 = 0x27323a;
-const MUTED: u32 = 0x56636a;
-const RULE: u32 = 0xd6d7d1;
-const GOLD: u32 = 0x937744;
-const GREEN: u32 = 0x257449;
-const LINK: u32 = 0x315f75;
 const NEWS: &str = "https://na.finalfantasyxiv.com/lodestone/news/";
 const GUIDE: &str = "https://na.finalfantasyxiv.com/game_manual/";
-const PATCHES: &str = "https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/";
-const WORLDS: &str = "https://na.finalfantasyxiv.com/lodestone/worldstatus/";
+const COMMUNITY: &str = "https://na.finalfantasyxiv.com/lodestone/community/";
+const STORE: &str = "https://store.finalfantasyxiv.com/ffxivstore/en-us/";
 const DOWNLOAD: &str = "https://na.finalfantasyxiv.com/windows/download/";
 const XL_GUIDE: &str = "https://goatcorp.github.io/faq/steamdeck.html";
+
+struct Palette {
+    canvas: u32,
+    surface: u32,
+    raised: u32,
+    hover: u32,
+    ink: u32,
+    muted: u32,
+    rule: u32,
+    gold: u32,
+    link: u32,
+    focus: u32,
+    selected: u32,
+    online: u32,
+    caution: u32,
+    alert: u32,
+    alert_fill: u32,
+}
+
+const DARK: Palette = Palette {
+    canvas: 0x0c1320,
+    surface: 0x121e31,
+    raised: 0x17263b,
+    hover: 0x1c3050,
+    ink: 0xf1eee7,
+    muted: 0xa9b8cb,
+    rule: 0x2a3c53,
+    gold: 0xdcc18b,
+    link: 0xa2d9f5,
+    focus: 0xa0e4ff,
+    selected: 0x253d59,
+    online: 0x91d6b9,
+    caution: 0xe8bc84,
+    alert: 0xffbaa7,
+    alert_fill: 0x3c232a,
+};
+
+const LIGHT: Palette = Palette {
+    canvas: 0xf0efe9,
+    surface: 0xf9f8f3,
+    raised: 0xecece7,
+    hover: 0xe3ebef,
+    ink: 0x152639,
+    muted: 0x4c5d70,
+    rule: 0xd4d9dc,
+    gold: 0x795a2a,
+    link: 0x235b7d,
+    focus: 0x1e6e9f,
+    selected: 0xdceaf2,
+    online: 0x27684d,
+    caution: 0x86543b,
+    alert: 0x852f27,
+    alert_fill: 0xf7e4e0,
+};
 
 fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
     div()
@@ -21,414 +69,810 @@ fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
         .text_color(rgb(color))
         .child(s.into())
 }
-fn serif(s: &'static str, size: f32, color: u32) -> Div {
+
+fn serif(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
     text(s, size, color).font_family("Liberation Serif")
 }
-fn line() -> Div {
-    div().h(px(1.)).w_full().flex_none().bg(rgb(RULE))
+
+fn gradient(angle: f32, start: u32, end: u32) -> Background {
+    linear_gradient(
+        angle,
+        linear_color_stop(rgb(start), 0.),
+        linear_color_stop(rgb(end), 1.),
+    )
 }
-fn cap(s: &'static str) -> Div {
-    text(s, 11., MUTED).font_weight(FontWeight::SEMIBOLD)
-}
-fn control(id: impl Into<ElementId>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .tab_index(0)
-        .cursor_pointer()
-        .rounded_sm()
-        .focus(|s| s.border_2().border_color(rgb(0x397fa5)))
-}
-fn button(id: &'static str, s: &'static str) -> Stateful<Div> {
-    control(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_3()
-        .py_1()
-        .min_h(px(31.))
-        .bg(rgb(WHITE))
-        .border_1()
-        .border_color(rgb(RULE))
-        .hover(|s| s.bg(rgb(0xe7eae7)))
-        .child(text(s, 13., INK))
-}
-fn link(id: impl Into<ElementId>, s: &'static str, url: &'static str) -> Stateful<Div> {
-    control(id)
-        .px_1()
-        .py_1()
-        .text_size(px(13.))
-        .text_color(rgb(LINK))
-        .hover(|s| s.underline())
-        .child(s)
-        .on_click(move |_, _, cx| cx.open_url(url))
-}
-fn pair(s: &'static str, selected: bool) -> Stateful<Div> {
-    control(s)
-        .flex_1()
-        .flex()
-        .justify_center()
-        .items_center()
-        .min_h(px(35.))
-        .border_1()
-        .border_color(rgb(if selected { 0x668391 } else { RULE }))
-        .bg(rgb(if selected { 0xe1eaea } else { WHITE }))
-        .text_size(px(13.))
-        .text_color(rgb(if selected { 0x254758 } else { MUTED }))
-        .hover(|s| s.bg(rgb(0xd9e5e6)))
-        .child(s)
-}
-fn heading(s: &'static str, sub: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(serif(s, 22., INK))
-        .child(text(sub, 13., MUTED))
+
+impl Palette {
+    fn line(&self) -> Div {
+        div().h(px(1.)).w_full().flex_none().bg(rgb(self.rule))
+    }
+
+    fn cap(&self, label: impl Into<SharedString>) -> Div {
+        text(label, 10., self.gold).font_weight(FontWeight::SEMIBOLD)
+    }
+
+    fn card(&self) -> Div {
+        div()
+            .bg(rgb(self.surface))
+            .rounded_lg()
+            .p_5()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .min_w(px(0.))
+    }
+
+    fn control(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+        div()
+            .id(id)
+            .tab_index(0)
+            .cursor_pointer()
+            .rounded_md()
+            .border_1()
+            .border_color(transparent_black())
+            .focus(|s| s.border_color(rgb(self.focus)))
+    }
+
+    fn button(&self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+        self.control(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .px_3()
+            .min_h(px(32.))
+            .bg(rgb(self.raised))
+            .hover(|s| s.bg(rgb(self.hover)))
+            .child(text(label, 13., self.ink))
+    }
+
+    fn link(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        url: impl Into<String>,
+    ) -> Stateful<Div> {
+        let url = url.into();
+        self.control(id)
+            .px_1()
+            .py_1()
+            .text_size(px(13.))
+            .text_color(rgb(self.link))
+            .hover(|s| s.underline())
+            .child(label.into())
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    }
+
+    fn pair(&self, label: &'static str, selected: bool) -> Stateful<Div> {
+        self.control(label)
+            .flex_1()
+            .flex()
+            .justify_center()
+            .items_center()
+            .min_h(px(34.))
+            .px_2()
+            .bg(rgb(if selected { self.selected } else { self.raised }))
+            .hover(|s| s.bg(rgb(self.hover)))
+            .child(text(
+                label,
+                13.,
+                if selected { self.link } else { self.muted },
+            ))
+    }
+
+    fn heading(&self, title: &'static str, sub: &'static str) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(serif(title, 24., self.ink))
+            .child(text(sub, 13., self.muted))
+    }
+
+    fn dot(&self, color: u32) -> Div {
+        div().size(px(7.)).flex_none().rounded_full().bg(rgb(color))
+    }
 }
 
 impl Launcher {
-    fn header(&self, compact: bool, cx: &mut Context<Self>) -> Div {
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .flex_none()
-            .h(px(56.))
-            .px_5()
-            .gap_2()
-            .bg(rgb(WHITE))
-            .border_b_1()
-            .border_color(rgb(RULE))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .mr_3()
-                    .gap_1()
-                    .child(img(self.emblem.clone()).size(px(37.)))
-                    .child(serif(
-                        "FINAL FANTASY XIV",
-                        if compact { 18. } else { 22. },
-                        INK,
-                    )),
-            )
-            .child(
-                control("home")
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .border_b_2()
-                    .border_color(rgb(if self.page == Page::Home { GOLD } else { WHITE }))
-                    .child(text("Home", 14., INK))
-                    .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Home, cx))),
-            );
-        for (label, url) in [
-            (
-                "Community",
-                "https://na.finalfantasyxiv.com/lodestone/community/",
-            ),
-            ("Patch Notes", PATCHES),
-            ("Play Guide", GUIDE),
-            (
-                "Online Store",
-                "https://store.finalfantasyxiv.com/ffxivstore/en-us/",
-            ),
+    fn header(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut nav = div().flex().items_center().gap_1();
+        for (label, page) in [
+            ("Home", Page::Home),
+            ("Worlds", Page::Worlds),
+            ("Config", Page::Settings),
         ] {
-            if compact && matches!(label, "Community" | "Online Store") {
-                continue;
-            }
-            bar = bar.child(link(label, label, url));
+            let active = self.page == page;
+            nav = nav.child(
+                palette
+                    .control(label)
+                    .relative()
+                    .px_3()
+                    .h(px(39.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(active, |s| {
+                        s.bg(rgb(palette.raised)).child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_2()
+                                .right_2()
+                                .h(px(1.))
+                                .bg(rgb(palette.gold)),
+                        )
+                    })
+                    .hover(|s| s.bg(rgb(palette.hover)))
+                    .child(text(
+                        label,
+                        14.,
+                        if active { palette.ink } else { palette.muted },
+                    ))
+                    .on_click(cx.listener(move |s, _, _, cx| s.navigate(page, cx))),
+            );
         }
-        bar.child(div().flex_1()).child(
-            control("config")
-                .px_2()
-                .py_1()
-                .child(text(
-                    "⚙  Config",
-                    14.,
-                    if self.page == Page::Settings {
-                        LINK
-                    } else {
-                        INK
-                    },
-                ))
-                .hover(|s| s.bg(rgb(PAPER)))
-                .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Settings, cx))),
-        )
-    }
-    fn banner(&self, compact: bool) -> Stateful<Div> {
-        control("realm-guide")
-            .relative()
-            .overflow_hidden()
+
+        div()
+            .bg(rgb(palette.surface))
             .flex_none()
-            .h(px(if compact { 186. } else { 220. }))
-            .bg(rgb(0x26495e))
+            .border_b_1()
+            .border_color(rgb(palette.rule))
             .child(
-                img(self.hero.clone())
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(px(1440.))
+                    .h(px(70.))
+                    .px_6()
+                    .flex()
+                    .items_center()
+                    .gap_6()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_none()
+                            .child(img(self.emblem.clone()).size(px(45.)))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        serif("Aethergate", 25., palette.ink).line_height(px(27.)),
+                                    )
+                                    .child(text("Unofficial FFXIV launcher", 11., palette.muted)),
+                            ),
+                    )
+                    .child(nav)
+                    .child(div().flex_1())
+                    .when(!compact, |bar| {
+                        bar.child(palette.link("community", "Community ↗", COMMUNITY))
+                            .child(palette.link("store", "Online Store ↗", STORE))
+                    })
+                    .child(palette.link("guide", "Play Guide ↗", GUIDE)),
             )
+    }
+
+    fn hero(&self, height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let feature = self.promotions.features.get(self.feature);
+        let (label, title, cta, url) = match feature {
+            Some(f) => (
+                f.category,
+                f.title.as_str(),
+                match f.category {
+                    "EXPANSION" => "Explore expansion ↗",
+                    "PATCH RELEASE" => "Explore the release ↗",
+                    _ => "View feature ↗",
+                },
+                f.url.as_str(),
+            ),
+            None => ("", "Final Fantasy XIV", "Open the Play Guide ↗", GUIDE),
+        };
+
+        let art = feature.and_then(|feature| feature.art.as_ref());
+        let full_bleed = feature.is_some_and(|feature| feature.full_bleed);
+        let visual = match art {
+            Some(art) => img(art.clone())
+                .size_full()
+                .object_fit(if full_bleed {
+                    ObjectFit::Cover
+                } else {
+                    ObjectFit::Contain
+                })
+                .with_animation(
+                    ("promotion-art", self.feature_revision),
+                    Animation::new(Duration::from_millis(330)),
+                    |image, progress| image.opacity(progress),
+                )
+                .into_any_element(),
+            None => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(self.emblem.clone()).size(px(height * 0.80)))
+                .into_any_element(),
+        };
+
+        let hero = div()
+            .id("feature-carousel")
+            .relative()
+            .flex_none()
+            .overflow_hidden()
+            .rounded_lg()
+            .h(px(height))
+            .bg(if full_bleed {
+                rgb(0x142239).into()
+            } else {
+                gradient(108., 0x0f192d, 0x254360)
+            })
+            .border_b_1()
+            .border_color(rgb(0x8c7756))
+            .on_hover(cx.listener(|s, over: &bool, _, _| {
+                s.feature_hovered = *over;
+                s.feature_changed = Instant::now();
+            }))
             .child(
                 div()
                     .absolute()
+                    .right_0()
                     .top_0()
-                    .bottom_0()
+                    .h_full()
+                    .w(relative(if full_bleed { 0.69 } else { 0.63 }))
+                    .when(!full_bleed, |s| s.px_5().py_4())
+                    .child(visual),
+            )
+            .when(full_bleed, |element| {
+                element.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(0.30))
+                        .w(relative(0.20))
+                        .h_full()
+                        .bg(linear_gradient(
+                            90.,
+                            linear_color_stop(rgb(0x142239), 0.),
+                            linear_color_stop(rgba(0x14223900), 1.),
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .absolute()
                     .left_0()
-                    .pl_6()
+                    .top_0()
+                    .h_full()
+                    .w(relative(0.42))
+                    .pl_7()
+                    .pb_9()
                     .flex()
                     .flex_col()
                     .justify_center()
                     .items_start()
-                    .gap_1()
+                    .gap_2()
+                    .when(!label.is_empty(), |s| s.child(DARK.cap(label)))
                     .child(
-                        text("P L A Y   G U I D E", 11., 0xe9d7a9)
-                            .font_weight(FontWeight::SEMIBOLD),
+                        serif(
+                            title.to_owned(),
+                            if height < 270. { 35. } else { 46. },
+                            DARK.ink,
+                        )
+                        .line_height(px(if height < 270. { 36. } else { 47. }))
+                        .line_clamp(3),
                     )
-                    .child(serif(
-                        "The Realm",
-                        if compact { 39. } else { 48. },
-                        0xfff9e8,
-                    ))
-                    .child(text("An adventurer’s guide to Eorzea", 14., 0xe1e9e4))
+                    .child(DARK.link("feature-link", cta, url).mt_1()),
+            )
+            .when(art.is_some(), |element| {
+                element.child(
+                    text("© SQUARE ENIX", 10., DARK.ink)
+                        .absolute()
+                        .right_3()
+                        .bottom_2()
+                        .rounded_sm()
+                        .px_2()
+                        .bg(rgba(0x0d172abf)),
+                )
+            });
+
+        let count = self.promotions.features.len();
+        hero.when(count > 1, |element| {
+            element.child(
+                div()
+                    .absolute()
+                    .left(px(28.))
+                    .bottom(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .child(
-                        div()
-                            .mt_3()
-                            .border_b_1()
-                            .border_color(rgb(0xc2d5ca))
-                            .child(text("Open game manual  ↗", 12., 0xf8f8eb)),
+                        DARK.button("previous-feature", "‹")
+                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
+                    )
+                    .child(text(
+                        format!("{} / {count}", self.feature + 1),
+                        11.,
+                        DARK.muted,
+                    ))
+                    .child(
+                        DARK.button("next-feature", "›")
+                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
+                    )
+                    .child(
+                        DARK.button(
+                            "pause-feature",
+                            if self.feature_paused {
+                                "Resume"
+                            } else {
+                                "Pause"
+                            },
+                        )
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.feature_paused = !s.feature_paused;
+                            s.feature_changed = Instant::now();
+                            cx.notify();
+                        })),
                     ),
             )
-            .on_click(|_, _, cx| cx.open_url(GUIDE))
+        })
     }
-    fn news(&self, cx: &mut Context<Self>) -> Div {
-        let mut body = div()
+
+    fn news(&self, wide: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut body = palette.card().gap_2().child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .child(serif("News & Topics", 25., palette.ink))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .when(!self.thumbnails.is_empty(), |s| {
+                            s.child(text("Images © SQUARE ENIX", 10., palette.muted))
+                        })
+                        .child(palette.link("all-news", "The Lodestone ↗", NEWS)),
+                ),
+        );
+        if self.stories.is_empty() {
+            let message = if self.offline {
+                "Offline mode · Lodestone news is paused."
+            } else if self.loading {
+                "Loading Lodestone news…"
+            } else {
+                "Lodestone news is currently unavailable."
+            };
+            body = body.child(text(message, 13., palette.muted).py_2());
+        }
+        let mut stories: Vec<_> = self.stories.iter().take(8).collect();
+        // Keep the lead headline, followed by the newest illustrated article.
+        if let Some(index) = stories
+            .iter()
+            .position(|story| self.thumbnails.contains_key(&story.url))
+            && index > 1
+        {
+            let article = stories.remove(index);
+            stories.insert(1, article);
+        }
+        let columns = if wide { 2 } else { 1 };
+        for (row, stories) in stories.chunks(columns).enumerate() {
+            let mut entries = div().flex().gap_3();
+            for (column, story) in stories.iter().enumerate() {
+                entries = entries.child(self.news_entry(story, row * columns + column, palette));
+            }
+            if stories.len() < columns {
+                entries = entries.child(div().flex_1());
+            }
+            body = body.child(entries);
+        }
+        body.when(self.feed_error.is_some() && !self.loading, |body| {
+            body.child(
+                palette
+                    .button("retry-news", "Retry news")
+                    .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
+            )
+        })
+    }
+
+    fn news_entry(
+        &self,
+        story: &bulletin::Story,
+        index: usize,
+        palette: &Palette,
+    ) -> Stateful<Div> {
+        let url = story.url.clone();
+        let art = self.thumbnails.get(&url);
+        let thumb = div()
+            .w(px(84.))
+            .h(px(39.))
+            .rounded_md()
+            .overflow_hidden()
+            .flex_none()
+            .bg(rgb(palette.raised))
             .flex()
-            .flex_col()
-            .bg(rgb(WHITE))
-            .border_1()
-            .border_color(rgb(RULE))
-            .px_4()
-            .py_2()
+            .items_center()
+            .justify_center()
+            .map(|body| match art {
+                Some(image) => {
+                    body.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                }
+                None => body.child(text(
+                    if story.category == "Maintenance" {
+                        "!"
+                    } else {
+                        "◆"
+                    },
+                    15.,
+                    palette.gold,
+                )),
+            });
+        palette
+            .control(("headline", index))
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .items_center()
+            .gap_3()
+            .p_1()
+            .hover(|s| s.bg(rgb(palette.hover)))
+            .child(thumb)
+            .child(
+                div()
+                    .min_w(px(0.))
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(palette.cap(story.category.clone()).line_height(px(14.)))
+                            .when(!story.date.is_empty(), |s| {
+                                s.child(
+                                    text(story.date.clone(), 11., palette.muted)
+                                        .line_height(px(14.)),
+                                )
+                            }),
+                    )
+                    .child(
+                        text(story.title.clone(), 14., palette.ink)
+                            .line_height(px(19.))
+                            .line_clamp(2),
+                    ),
+            )
+            .child(text("↗", 13., palette.link).pr_2().flex_none())
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    }
+
+    fn world_notice(&self) -> &'static str {
+        if self.offline {
+            "Offline mode · live status is paused"
+        } else if self.world_loading {
+            "Checking Lodestone…"
+        } else if self.world_failed {
+            if self.worlds.is_empty() {
+                "World status is currently unavailable"
+            } else {
+                "Showing last report · refresh failed"
+            }
+        } else if self.worlds.is_empty() {
+            "Waiting for Lodestone status"
+        } else {
+            "The Lodestone · refreshes every 3 min"
+        }
+    }
+
+    fn worlds_summary(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut body = palette
+            .card()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(serif("World status", 23., palette.ink))
+                    .child(
+                        palette
+                            .control("worlds-summary")
+                            .px_1()
+                            .py_1()
+                            .child(text("All worlds ›", 13., palette.link))
+                            .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Worlds, cx))),
+                    ),
+            )
+            .child(text(self.world_notice(), 11., palette.muted));
+        if let Some(region) = self.worlds.get(self.world_region) {
+            body = body.child(palette.cap(region.name.clone()).mt_2());
+            for center in &region.centers {
+                let (label, color) = center_status(center, palette);
+                body = body.child(
+                    div()
+                        .py_1()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(palette.dot(color))
+                        .child(text(center.name.clone(), 14., palette.ink).flex_1())
+                        .child(text(label, 12., palette.muted)),
+                );
+            }
+        }
+        body
+    }
+
+    fn installation(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let details = self.installation.as_ref();
+        let mut body = palette
+            .card()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .justify_between()
                     .items_center()
-                    .h(px(41.))
-                    .child(serif("News & Topics", 22., INK))
-                    .child(link("all-news", "The Lodestone  ↗", NEWS)),
+                    .child(serif("Installation", 23., palette.ink))
+                    .child(
+                        palette
+                            .control("refresh-install")
+                            .px_1()
+                            .py_1()
+                            .child(text("Check again", 12., palette.link))
+                            .on_click(cx.listener(|s, _, _, cx| s.refresh_installation(cx))),
+                    ),
             )
-            .child(line());
-        if self.offline || self.stories.is_empty() {
-            let notice = if self.offline {
-                "Offline mode · news updates are paused."
-            } else if self.loading {
-                "Loading the latest Lodestone headlines…"
-            } else {
-                "Live news is unavailable. You can still launch the game."
-            };
-            body = body.child(text(notice, 13., MUTED).my_3());
-            for (label, url) in [
-                ("Official notices  ↗", NEWS),
-                ("Patch archives  ↗", PATCHES),
-                ("World status  ↗", WORLDS),
-            ] {
-                body = body.child(link(label, label, url));
+            .child(text(
+                details.map_or("Checking local installation…", |game| game.state),
+                14.,
+                palette.ink,
+            ));
+        if let Some(game) = details {
+            body = body.child(text(game.runtime.clone(), 12., palette.muted));
+            if let Some(version) = &game.version {
+                body = body.child(text(
+                    format!("Installed build · {version}"),
+                    12.,
+                    palette.muted,
+                ));
             }
+        }
+        body = body.child(palette.line().my_2());
+        if let Some(patch) = &self.promotions.patch {
+            body.child(palette.cap("LATEST PUBLISHED PATCH"))
+                .child(palette.link(
+                    "latest-patch",
+                    format!("{} ↗", patch.title),
+                    patch.url.clone(),
+                ))
         } else {
-            for (i, item) in self.stories.iter().take(5).enumerate() {
-                let url = item.url.clone();
-                body = body.child(
-                    control(("headline", i))
-                        .min_h(px(34.))
+            body.child(palette.link("patch-archive", "Patch notes ↗", PATCHES))
+        }
+    }
+
+    fn home(&self, width: f32, height: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let stacked = width < 980.;
+        let hero_height = (height * 0.39).clamp(228., 340.);
+        let news_width = width - if stacked { 48. } else { 388. };
+        let main = div()
+            .min_w(px(0.))
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(self.hero(hero_height, cx))
+            .child(self.news(news_width >= 742., palette, cx));
+        let rail = div()
+            .flex()
+            .gap_4()
+            .when(!stacked, |s| s.flex_col().flex_none().w(px(324.)))
+            .child(
+                self.worlds_summary(palette, cx)
+                    .when(stacked, |s| s.flex_1()),
+            )
+            .child(self.installation(palette, cx).when(stacked, |s| s.flex_1()));
+
+        div()
+            .flex()
+            .gap_4()
+            .when(stacked, |s| s.flex_col())
+            .child(main)
+            .child(rail)
+    }
+
+    fn worlds_page(&self, width: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut page = div().flex().flex_col().gap_4().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(serif("World status", 34., palette.ink))
+                        .child(text(self.world_notice(), 13., palette.muted)),
+                )
+                .child(
+                    div()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .border_b_1()
-                        .border_color(rgb(0xe9e9e4))
-                        .hover(|s| s.bg(rgb(PAPER)))
-                        .child(text(item.date.clone(), 11., MUTED).w(px(72.)).flex_none())
-                        .child(
-                            text(item.category.clone(), 11., 0x6d5838)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .max_w(px(86.))
-                                .truncate(),
-                        )
-                        .child(text(item.title.clone(), 13., INK).flex_1().truncate())
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                        .when(!self.offline && !self.world_loading, |s| {
+                            s.child(
+                                palette
+                                    .button("refresh-worlds", "Refresh")
+                                    .on_click(cx.listener(|s, _, _, cx| s.refresh_worlds(cx))),
+                            )
+                        })
+                        .child(palette.link("open-worlds", "Official status ↗", WORLDS)),
+                ),
+        );
+        if let Some(region) = self.worlds.get(self.world_region) {
+            let mut selectors = div().flex().gap_2();
+            for (index, region) in self.worlds.iter().enumerate() {
+                selectors = selectors.child(
+                    palette
+                        .button(("world-region", index), region.name.clone())
+                        .when(index == self.world_region, |s| s.bg(rgb(palette.selected)))
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.world_region = index;
+                            cx.notify();
+                        })),
                 );
             }
+            page = page.child(selectors);
+            let columns = if width >= 1180. {
+                4
+            } else if width >= 980. {
+                3
+            } else {
+                2
+            };
+            for row in region.centers.chunks(columns) {
+                page = page.child(div().flex().gap_4().items_start().children(row.iter().map(
+                    |dc| {
+                        let (description, color) = center_status(dc, palette);
+                        palette
+                            .card()
+                            .flex_1()
+                            .gap_2()
+                            .max_w(px(600.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(palette.dot(color))
+                                    .child(serif(dc.name.clone(), 24., palette.ink).flex_1())
+                                    .child(text(description, 12., palette.muted)),
+                            )
+                            .child(palette.line())
+                            .children(dc.worlds.iter().map(|world| world_row(world, palette)))
+                    },
+                )));
+            }
         }
-        if self.feed_error.is_some() && !self.offline && !self.loading {
-            body = body.child(
-                button("retry", "Retry news")
-                    .mt_2()
-                    .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
-            );
-        }
-        body
+        page
     }
-    fn panel(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+
+    fn action_bar(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let steam = self.cfg.edition == Edition::Steam;
-        let native = self.cfg.native_backend;
-        let route = match (steam, native) {
-            (true, true) => "Steam · XLCore [XLM] setup required",
-            (true, false) if self.cfg.steam_trial => "Steam · Free Trial",
-            (true, false) => "Steam · Full Game",
-            (false, true) => "Windows · XIVLauncher.Core",
-            (false, false) => "Square Enix · Wine",
+        let route = match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
+            (true, true, _) => "Steam · XLCore [XLM]",
+            (true, false, true) => "Steam · Free Trial",
+            (true, false, false) => "Steam · Full Game",
+            (false, true, _) => "Windows · XIVLauncher.Core",
+            (false, false, _) => "Windows · Wine",
         };
-        let mut panel = div()
-            .w(px(if compact { 262. } else { 306. }))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_1()
-            .py_3()
-            .px_4()
-            .border_1()
-            .border_color(rgb(RULE))
-            .bg(rgba(0xfdfdfbf4))
-            .child(img(self.emblem.clone()).size(px(if compact { 42. } else { 54. })))
-            .child(serif(
-                "FINAL FANTASY XIV",
-                if compact { 21. } else { 26. },
-                INK,
-            ))
-            .child(text("—   O N L I N E   —", 10., GOLD))
-            .child(line());
-        let mut form = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .pt_2()
-            .child(cap("SERVICE ACCOUNT EDITION"))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(pair("Steam", steam).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Steam, cx)),
-                    ))
-                    .child(pair("Windows", !steam).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Windows, cx)),
-                    )),
-            )
-            .child(text(
-                match (steam, native) {
-                    (true, true) => {
-                        "Choose XLCore [XLM] in the game’s Steam compatibility settings first."
-                    }
-                    (true, false) => {
-                        "Uses the linked Steam account and your compatibility tool for FFXIV."
-                    }
-                    (false, true) => {
-                        "Uses your separate XIVLauncher.Core installation and its saved game path."
-                    }
-                    (false, false) => "Uses your Square Enix Windows installation through Wine.",
-                },
-                13.,
-                MUTED,
-            ));
-        form = form.child(
-            div()
-                .mt_1()
+        let play = if self.busy {
+            palette
+                .button("active-launch", "Launcher active")
+                .h(px(47.))
+                .w(px(190.))
+                .cursor_default()
+                .tab_stop(false)
+        } else {
+            palette
+                .control("play")
+                .h(px(47.))
+                .w(px(190.))
                 .flex()
                 .items_center()
-                .gap_2()
-                .child(div().size(px(5.)).rounded_full().bg(rgb(GOLD)))
-                .child(text(route, 12., MUTED)),
-        );
-        let mut play = control("play")
-            .h(px(46.))
-            .flex()
-            .justify_center()
-            .items_center()
-            .bg(rgb(if self.busy { 0x627469 } else { GREEN }))
-            .border_1()
-            .border_color(rgb(0x215d40))
-            .text_color(rgb(0xffffff))
-            .text_size(px(18.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(if self.busy {
-                "Launcher active"
-            } else {
-                "▶   Play"
-            });
-        if !self.busy {
-            play = play
-                .hover(|s| s.bg(rgb(0x1d603c)))
-                .on_click(cx.listener(|s, _, _, cx| s.launch(play_mode(&s.cfg), cx)));
-        }
-        form = form
-            .child(play)
-            .child(text(
-                if native {
-                    "Sign-in and patching take place in XIVLauncher.Core."
-                } else {
-                    "Sign in securely in the official launcher."
-                },
-                12.,
-                MUTED,
-            ))
-            .child(line())
-            .child(
-                control("installation")
-                    .flex()
-                    .justify_between()
-                    .py_1()
-                    .child(text("Installation & launcher settings", 13., LINK))
-                    .child(text("›", 16., LINK))
-                    .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Settings, cx))),
-            );
-        panel = panel.child(form);
-        panel.child(
-            div()
-                .mt_1()
-                .w_full()
-                .flex()
-                .justify_between()
-                .border_t_1()
-                .pt_2()
-                .border_color(rgb(RULE))
-                .child(link("mog", "Mog Station  ↗", "https://www.mogstation.com/"))
-                .child(link(
-                    "support",
-                    "Support  ↗",
-                    "https://support.na.square-enix.com/",
-                )),
-        )
-    }
-    fn home(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+                .justify_center()
+                .bg(gradient(135., 0x3e719b, 0x24476a))
+                .border_color(rgb(0x72b5dd))
+                .hover(|s| s.bg(gradient(135., 0x4f83ab, 0x2e567d)))
+                .child(text("▶   Play", 18., 0xffffff).font_weight(FontWeight::SEMIBOLD))
+                .on_click(cx.listener(|s, _, _, cx| s.launch(play_mode(&s.cfg), cx)))
+        };
         div()
-            .flex()
-            .gap_3()
-            .items_start()
-            .px_4()
-            .pt_4()
-            .pb_3()
+            .flex_none()
+            .bg(rgb(palette.surface))
+            .border_t_1()
+            .border_color(rgb(palette.rule))
+            .when(self.alert, |bar| {
+                bar.child(
+                    div().bg(rgb(palette.alert_fill)).child(
+                        div()
+                            .mx_auto()
+                            .max_w(px(1440.))
+                            .px_6()
+                            .py_2()
+                            .child(text(self.message.clone(), 13., palette.alert).line_clamp(3)),
+                    ),
+                )
+            })
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(0.))
+                    .mx_auto()
+                    .max_w(px(1440.))
+                    .w_full()
+                    .px_6()
+                    .py_3()
                     .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(self.banner(compact))
-                    .child(self.news(cx)),
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w(px(if compact { 188. } else { 225. }))
+                            .flex_none()
+                            .child(palette.cap("SERVICE ACCOUNT"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_1()
+                                    .child(palette.pair("Steam", steam).on_click(cx.listener(
+                                        |s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Steam, cx),
+                                    )))
+                                    .child(palette.pair("Windows", !steam).on_click(cx.listener(
+                                        |s, _, _, cx| {
+                                            s.set_cfg(|c| c.edition = Edition::Windows, cx)
+                                        },
+                                    ))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text(
+                                if self.busy {
+                                    self.message.clone()
+                                } else {
+                                    route.into()
+                                },
+                                14.,
+                                palette.ink,
+                            ))
+                            .when(!self.message.is_empty() && !self.alert, |s| {
+                                let caption = if self.busy {
+                                    "The selected launcher handles sign-in and downloads.".into()
+                                } else {
+                                    self.message.clone()
+                                };
+                                s.child(text(caption, 12., palette.muted).line_clamp(2))
+                            }),
+                    )
+                    .child(play),
             )
-            .child(self.panel(compact, cx))
     }
     fn field_row(
         &self,
         field: Field,
         label: &'static str,
         auto: &'static str,
+        palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
         let path = field.path(&self.cfg);
@@ -436,39 +880,61 @@ impl Launcher {
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| auto.to_owned());
-        let mut row = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .pt_2()
-            .pb_2()
-            .border_b_1()
-            .border_color(rgb(RULE))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .flex()
-                    .flex_col()
-                    .child(text(label, 14., INK))
-                    .child(text(val, 12., MUTED).truncate()),
-            );
+        let mut row = div().flex().items_center().gap_2().pt_2().pb_2().child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .child(text(label, 14., palette.ink))
+                .child(text(val, 12., palette.muted).truncate()),
+        );
         if path.is_some() {
             row = row.child(
-                control((label, 1usize))
+                palette
+                    .control((label, 1usize))
                     .px_2()
                     .py_1()
-                    .child(text("Reset", 12., LINK))
+                    .child(text("Reset", 12., palette.link))
                     .on_click(
                         cx.listener(move |s, _, _, cx| s.set_cfg(|c| field.set(c, None), cx)),
                     ),
             );
         }
         row.child(
-            button(label, "Browse…").on_click(cx.listener(move |s, _, _, cx| s.pick(field, cx))),
+            palette
+                .button(label, "Browse…")
+                .on_click(cx.listener(move |s, _, _, cx| s.pick(field, cx))),
         )
     }
-    fn settings(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+    fn settings(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let appearance =
+            palette
+                .card()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(serif("Appearance", 22., palette.ink))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .w(px(224.))
+                        .child(
+                            palette
+                                .pair("Light", self.cfg.theme == Theme::Light)
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.set_cfg(|c| c.theme = Theme::Light, cx)
+                                })),
+                        )
+                        .child(
+                            palette
+                                .pair("Dark", self.cfg.theme == Theme::Dark)
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.set_cfg(|c| c.theme = Theme::Dark, cx)
+                                })),
+                        ),
+                );
         let engine = self.cfg.native_backend;
         let cards = div().flex().gap_3();
         let cards = if compact {
@@ -476,27 +942,51 @@ impl Launcher {
         } else {
             cards.items_start()
         };
-        let card = || {
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_4()
-                .border_1()
-                .border_color(rgb(RULE))
-                .bg(rgb(WHITE))
-        };
-        let left=card().child(heading("Play options","Choose who handles account verification and updates."))
-          .child(cap("LAUNCHER ENGINE")).child(div().flex().gap_1().child(pair("Official",!engine).on_click(cx.listener(|s,_,_,cx|s.set_cfg(|c|c.native_backend=false,cx)))).child(pair("XIVLauncher.Core",engine).on_click(cx.listener(|s,_,_,cx|s.set_cfg(|c|c.native_backend=true,cx)))))
-          .child(text("To skip the Windows launcher UI, set up XIVLauncher.Core separately. For Steam accounts, install XLM and select XLCore [XLM] in Steam.",13.,MUTED))
-          .child(link("xl-help","XIVLauncher setup guide  ↗",XL_GUIDE)).child(line()).child(cap("STEAM LIBRARY ENTRY"))
-          .child(div().flex().gap_1().child(pair("Full Game",!self.cfg.steam_trial).on_click(cx.listener(|s,_,_,cx|s.set_cfg(|c|c.steam_trial=false,cx)))).child(pair("Free Trial",self.cfg.steam_trial).on_click(cx.listener(|s,_,_,cx|s.set_cfg(|c|c.steam_trial=true,cx)))))
-          .child(text("Select the entry you own in Steam. This setting does not convert your service account.",13.,MUTED));
+        let card = || palette.card().flex_1();
+        let left = card()
+            .child(palette.heading(
+                "Play options",
+                "Choose who handles account verification and updates.",
+            ))
+            .child(palette.cap("LAUNCHER ENGINE"))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(palette.pair("Official", !engine).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.native_backend = false, cx)),
+                    ))
+                    .child(palette.pair("XIVLauncher.Core", engine).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.native_backend = true, cx)),
+                    )),
+            )
+            .child(text(
+                "Set up XIVLauncher.Core separately. For Steam accounts, select XLCore [XLM] in the game’s Steam compatibility settings.",
+                13.,
+                palette.muted,
+            ))
+            .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
+            .child(palette.line())
+            .child(palette.cap("STEAM LIBRARY ENTRY"))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(palette.pair("Full Game", !self.cfg.steam_trial).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = false, cx)),
+                    ))
+                    .child(palette.pair("Free Trial", self.cfg.steam_trial).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = true, cx)),
+                    )),
+            )
+            .child(text(
+                "Select the library entry that matches your Steam service account.",
+                13.,
+                palette.muted,
+            ));
         let right =
             card()
-                .child(heading(
+                .child(palette.heading(
                     "Square Enix Windows edition",
                     "Use the same Wine prefix for installation and play.",
                 ))
@@ -504,18 +994,21 @@ impl Launcher {
                     Field::Prefix,
                     "Wine prefix",
                     "Wine default ($WINEPREFIX or ~/.wine)",
+                    palette,
                     cx,
                 ))
                 .child(self.field_row(
                     Field::Boot,
                     "Installed boot executable",
                     "Detect in the standard install folder",
+                    palette,
                     cx,
                 ))
                 .child(self.field_row(
                     Field::Setup,
                     "Website installer",
                     "Select your downloaded ffxivsetup.exe",
+                    palette,
                     cx,
                 ))
                 .child(
@@ -523,14 +1016,12 @@ impl Launcher {
                         .flex()
                         .gap_2()
                         .items_center()
-                        .child(button("run-setup", "Run installer").on_click(
+                        .child(palette.button("run-setup", "Run installer").on_click(
                             cx.listener(|s, _, _, cx| s.launch(LaunchMode::Installer, cx)),
                         ))
-                        .child(link("download", "Official download  ↗", DOWNLOAD)),
+                        .child(palette.link("download", "Official download  ↗", DOWNLOAD)),
                 );
         div()
-            .px_5()
-            .py_4()
             .flex()
             .flex_col()
             .gap_3()
@@ -539,94 +1030,153 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(serif("Launcher configuration", 27., INK))
+                    .child(serif("Launcher configuration", 34., palette.ink))
                     .child(
-                        button("back", "←  Back to Home")
+                        palette
+                            .button("back", "←  Back to Home")
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Home, cx))),
                     ),
             )
+            .child(appearance)
             .child(cards.child(left).child(right))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .items_center()
+                    .child(palette.link(
+                        "mog-station",
+                        "Mog Station ↗",
+                        "https://www.mogstation.com/",
+                    ))
+                    .child(palette.link(
+                        "support",
+                        "Square Enix support ↗",
+                        "https://support.na.square-enix.com/",
+                    ))
+                    .child(palette.link("community-settings", "Community ↗", COMMUNITY))
+                    .child(palette.link("store-settings", "Online Store ↗", STORE))
+                    .child(div().flex_1())
+                    .child(text(
+                        format!("Aethergate v{} · English (NA)", env!("CARGO_PKG_VERSION")),
+                        11.,
+                        palette.muted,
+                    )),
+            )
     }
 }
+
+fn center_status(center: &DataCenter, palette: &Palette) -> (String, u32) {
+    let count = center.worlds.len();
+    let online = center
+        .worlds
+        .iter()
+        .filter(|world| world.availability == Availability::Online)
+        .count();
+    let unknown = center
+        .worlds
+        .iter()
+        .filter(|world| world.availability == Availability::Unknown)
+        .count();
+    if unknown == count {
+        ("Status unknown".into(), palette.muted)
+    } else if online == count {
+        (format!("{online}/{count} online"), palette.online)
+    } else if online + unknown == count {
+        (format!("{online}/{count} confirmed online"), palette.muted)
+    } else {
+        (format!("{online}/{count} online"), palette.caution)
+    }
+}
+
+fn world_row(world: &World, palette: &Palette) -> Div {
+    let (availability, color) = match world.availability {
+        Availability::Online => ("Online", palette.online),
+        Availability::PartialMaintenance => ("Partial maintenance", palette.caution),
+        Availability::Maintenance => ("Maintenance", palette.alert),
+        Availability::Unknown => ("Unknown", palette.muted),
+    };
+    let classification = world.classification.as_deref().unwrap_or("");
+    let creation = match world.character_creation {
+        Some(true) => "New characters open",
+        Some(false) => "New characters restricted",
+        None => "",
+    };
+    let details = [classification, creation]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .child(palette.dot(color).mt_2())
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .child(text(world.name.clone(), 14., palette.ink).line_height(px(19.)))
+                .when(!details.is_empty(), |s| {
+                    s.child(text(details, 11., palette.muted).line_height(px(16.)))
+                }),
+        )
+        .child(text(availability, 12., color).line_height(px(19.)))
+}
+
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().width < px(950.);
+        let size = window.viewport_size();
+        let compact = size.width < px(980.);
+        let palette = match self.cfg.theme {
+            Theme::Light => &LIGHT,
+            Theme::Dark => &DARK,
+        };
+        let (id, page) = match self.page {
+            Page::Home => (
+                "home-scroll",
+                self.home(size.width.into(), size.height.into(), palette, cx),
+            ),
+            Page::Worlds => (
+                "worlds-scroll",
+                self.worlds_page(size.width.into(), palette, cx),
+            ),
+            Page::Settings => ("settings-scroll", self.settings(compact, palette, cx)),
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(PAPER))
+            .bg(gradient(135., palette.canvas, palette.surface))
             .font_family("Noto Sans")
             .text_size(px(14.))
-            .text_color(rgb(INK))
+            .text_color(rgb(palette.ink))
             .track_focus(&self.root_focus)
             .tab_group()
-            .on_key_down(cx.listener(
-                |s, e: &KeyDownEvent, w, cx| match e.keystroke.key.as_str() {
+            .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                match event.keystroke.key.as_str() {
                     "tab" => {
-                        if e.keystroke.modifiers.shift {
+                        if event.keystroke.modifiers.shift {
                             w.focus_prev()
                         } else {
                             w.focus_next()
                         }
                         cx.stop_propagation()
                     }
-                    "escape" if s.page == Page::Settings => s.navigate(Page::Home, cx),
+                    "escape" if s.page != Page::Home => s.navigate(Page::Home, cx),
                     _ => {}
-                },
-            ))
-            .child(self.header(compact, cx))
+                }
+            }))
+            .child(self.header(compact, palette, cx))
             .child(
                 div()
-                    .id("page-scroll")
-                    .min_h(px(0.))
+                    .id(id)
                     .flex_1()
+                    .min_h(px(0.))
                     .overflow_y_scroll()
-                    .child(match self.page {
-                        Page::Home => self.home(compact, cx),
-                        Page::Settings => self.settings(compact, cx),
-                    }),
+                    .child(div().w_full().max_w(px(1440.)).mx_auto().p_6().child(page)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .px_5()
-                    .py_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(rgb(RULE))
-                    .bg(rgb(if self.alert { 0xfff0e9 } else { WHITE }))
-                    .child(text(
-                        if self.alert { "!" } else { "◆" },
-                        12.,
-                        if self.alert { 0x994620 } else { GOLD },
-                    ))
-                    .child(text(
-                        self.message.clone(),
-                        13.,
-                        if self.alert { 0x873b1b } else { INK },
-                    )),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .justify_between()
-                    .px_5()
-                    .py_1()
-                    .bg(rgb(0x313c44))
-                    .child(text(
-                        "AETHERGATE    /    Unofficial Linux launcher",
-                        11.,
-                        0xe4e8e8,
-                    ))
-                    .child(text(
-                        format!("English (NA)   ·   v{}", env!("CARGO_PKG_VERSION")),
-                        11.,
-                        0xd2dbdd,
-                    )),
-            )
+            .child(self.action_bar(compact, palette, cx))
     }
 }

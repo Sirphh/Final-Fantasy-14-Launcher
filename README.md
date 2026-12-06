@@ -1,8 +1,8 @@
 # Aethergate
 
-A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). The Home screen follows the official launcher's layout: navigation across the top, a banner and Lodestone headlines on the left, and a play panel on the right. The artwork is original. No embedded browser or password form.
+A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home brings together rotating Lodestone features, the latest news, world status, and local installation details. The Play bar is available from Home, Worlds, and Config.
 
-![Aethergate on Linux](docs/home.png)
+![Aethergate on Linux in offline mode](docs/home.png)
 
 ## Start
 
@@ -28,16 +28,16 @@ Aethergate itself runs natively; **the game does not**. In official mode Steam/P
 ## Shortcuts
 
 ```sh
-./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or news request
-./target/release/ffxiv-native-launcher --offline  # native UI without fetching news
+./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or public feed requests
+./target/release/ffxiv-native-launcher --offline  # native UI with Lodestone feeds paused
 ./target/release/ffxiv-native-launcher --help
 ```
 
-`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. `--offline` only disables the news feed; playing the game still requires a connection. On Home, Tab/Shift+Tab move focus and Enter/Space activate a control. Escape returns from Config.
+`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds or Config.
 
 ## Requirements
 
-- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. The system `curl` command fetches the optional English (NA) headlines; launch still works without it.
+- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for public Lodestone content and world status.
 - For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree.
 - Steam + Proton, Wine, or XIVLauncher.Core/XLM is needed **only for the corresponding route**. Run the launcher and installer as your normal user.
 
@@ -53,10 +53,13 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Preferences & troubleshooting
 
+- Choose **Light** or **Dark** under **Config → Appearance**. The launcher applies your choice immediately and remembers it for the next start. Configs without a saved theme start in Dark.
 - Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
 - Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.
-- The public NA feed is loaded in the background, with a timeout and response-size limit. Feed failure offers official links and does not disable Play.
+- **Worlds** refreshes every three minutes and marks the last successful report if a refresh fails. [Lodestone Server Status](https://na.finalfantasyxiv.com/lodestone/worldstatus/)
+- **Installation** checks for local game files and their build marker, the selected executable, and a per-game Steam compatibility override where available. The selected external launcher manages patching and any download metrics it exposes. [Lodestone patch archive](https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/)
+- Official promotional images and article thumbnails load from the public Lodestone at runtime for noncommercial use. © SQUARE ENIX. [FFXIV Materials Usage Policy](https://support.na.square-enix.com/rule.php?id=5382&la=1&tag=authc)
 
 ## Development
 

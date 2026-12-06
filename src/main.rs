@@ -1,5 +1,7 @@
 mod bulletin;
 mod cli;
+mod install;
+mod lodestone;
 mod ui;
 
 use ffxiv_native_launcher::core::{
@@ -7,17 +9,22 @@ use ffxiv_native_launcher::core::{
 };
 use gpui::{prelude::*, *};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
-const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)   Open the native launcher\n  --offline     Open without fetching Lodestone news\n  --launch      Start the saved play route without opening the UI\n  --version     Print version\n  --help        Show this help";
+const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)   Open the native launcher\n  --offline     Open without fetching Lodestone content\n  --launch      Start the saved play route without opening the UI\n  --version     Print version\n  --help        Show this help";
+const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
+const WORLD_INTERVAL: Duration = Duration::from_secs(180);
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Page {
     Home,
+    Worlds,
     Settings,
 }
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -56,11 +63,24 @@ struct Launcher {
     offline: bool,
     loading: bool,
     stories: Vec<bulletin::Story>,
+    thumbnails: HashMap<String, lodestone::Artwork>,
     feed_error: Option<String>,
+    promotions: lodestone::Promotions,
+    feature: usize,
+    feature_revision: usize,
+    feature_changed: Instant,
+    feature_hovered: bool,
+    feature_paused: bool,
+    worlds: Vec<lodestone::Region>,
+    world_region: usize,
+    world_attempt: Option<Instant>,
+    world_loading: bool,
+    world_failed: bool,
+    installation: Option<install::Installation>,
+    installation_revision: usize,
     message: String,
     alert: bool,
     busy: bool,
-    hero: Arc<Image>,
     emblem: Arc<Image>,
     root_focus: FocusHandle,
 }
@@ -81,7 +101,7 @@ fn embedded(bytes: &[u8]) -> Arc<Image> {
 impl Launcher {
     fn new(offline: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (cfg, message, alert) = match LauncherConfig::try_load() {
-            Ok(cfg) => (cfg, "Choose your edition, then press Play.".into(), false),
+            Ok(cfg) => (cfg, String::new(), false),
             Err(e) => (
                 LauncherConfig::default(),
                 format!("Settings could not be read: {e}"),
@@ -98,19 +118,147 @@ impl Launcher {
             offline,
             loading: false,
             stories: vec![],
+            thumbnails: HashMap::new(),
             feed_error: None,
+            promotions: lodestone::Promotions {
+                features: Vec::new(),
+                patch: None,
+            },
+            feature: 0,
+            feature_revision: 0,
+            feature_changed: Instant::now(),
+            feature_hovered: false,
+            feature_paused: false,
+            worlds: Vec::new(),
+            world_region: 0,
+            world_attempt: None,
+            world_loading: false,
+            world_failed: false,
+            installation: None,
+            installation_revision: 0,
             message,
             alert,
             busy: false,
-            hero: embedded(include_bytes!("../assets/realm.png")),
             emblem: embedded(include_bytes!("../assets/crystal.png")),
             root_focus,
         };
+        view.refresh_installation(cx);
         if !offline {
+            view.refresh_promotions(cx);
             view.refresh(cx);
+            view.refresh_worlds(cx);
+            Self::start_timers(cx);
         }
         view
     }
+    fn refresh_promotions(&self, cx: &mut Context<Self>) {
+        let job = cx
+            .background_executor()
+            .spawn(async { lodestone::promotions() });
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |s, cx| {
+                s.promotions = result;
+                s.feature_changed = Instant::now();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_timers(cx: &mut Context<Self>) {
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            loop {
+                executor.timer(Duration::from_secs(1)).await;
+                let alive = view.update(cx, |s, cx| {
+                    if s.page == Page::Home
+                        && !s.feature_hovered
+                        && !s.feature_paused
+                        && s.feature_changed.elapsed() >= FEATURE_INTERVAL
+                        && s.promotions.features.len() > 1
+                    {
+                        s.change_feature(true, cx);
+                    }
+                    if s.world_attempt
+                        .is_some_and(|at| at.elapsed() >= WORLD_INTERVAL)
+                    {
+                        s.refresh_worlds(cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn change_feature(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let count = self.promotions.features.len();
+        if count < 2 {
+            return;
+        }
+        self.feature = if forward {
+            (self.feature + 1) % count
+        } else {
+            (self.feature + count - 1) % count
+        };
+        self.feature_revision = self.feature_revision.wrapping_add(1);
+        self.feature_changed = Instant::now();
+        cx.notify();
+    }
+
+    fn refresh_worlds(&mut self, cx: &mut Context<Self>) {
+        if self.offline || self.world_loading {
+            return;
+        }
+        self.world_loading = true;
+        self.world_attempt = Some(Instant::now());
+        let job = cx
+            .background_executor()
+            .spawn(async { lodestone::worlds() });
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |s, cx| {
+                s.world_loading = false;
+                s.world_failed = result.is_err();
+                if let Ok(worlds) = result {
+                    let selected = s.worlds.get(s.world_region).map(|region| &region.name);
+                    s.world_region = worlds
+                        .iter()
+                        .position(|region| Some(&region.name) == selected)
+                        .unwrap_or(0);
+                    s.worlds = worlds;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn refresh_installation(&mut self, cx: &mut Context<Self>) {
+        self.installation = None;
+        self.installation_revision = self.installation_revision.wrapping_add(1);
+        let revision = self.installation_revision;
+        let config = self.cfg.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { install::inspect(&config) });
+        cx.spawn(async move |view, cx| {
+            let installation = job.await;
+            let _ = view.update(cx, |s, cx| {
+                if s.installation_revision == revision {
+                    s.installation = Some(installation);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.offline || self.loading {
             return;
@@ -119,6 +267,7 @@ impl Launcher {
         let job = cx.background_executor().spawn(async { bulletin::fetch() });
         cx.spawn(async move |view, cx| {
             let result = job.await;
+            let stories = result.as_ref().ok().cloned();
             let _ = view.update(cx, |s, cx| {
                 s.loading = false;
                 match result {
@@ -130,6 +279,19 @@ impl Launcher {
                 }
                 cx.notify();
             });
+            if let Some(stories) = stories {
+                let art = cx
+                    .background_executor()
+                    .spawn(async move { lodestone::thumbnails(&stories) })
+                    .await;
+                let _ = view.update(cx, |s, cx| {
+                    for image in s.thumbnails.values() {
+                        cx.drop_image(image.clone(), None);
+                    }
+                    s.thumbnails = art;
+                    cx.notify();
+                });
+            }
         })
         .detach();
         cx.notify();
@@ -144,7 +306,15 @@ impl Launcher {
         change(&mut next);
         match next.save() {
             Ok(()) => {
+                let route_changed = next.edition != self.cfg.edition
+                    || next.native_backend != self.cfg.native_backend
+                    || next.steam_trial != self.cfg.steam_trial
+                    || next.wine_prefix != self.cfg.wine_prefix
+                    || next.official_launcher != self.cfg.official_launcher;
                 self.cfg = next;
+                if route_changed {
+                    self.refresh_installation(cx);
+                }
                 self.status("Settings saved.", false, cx);
             }
             Err(e) => self.status(format!("Settings not saved: {e}"), true, cx),
@@ -152,6 +322,8 @@ impl Launcher {
     }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
+        self.feature_hovered = false;
+        self.feature_changed = Instant::now();
         cx.notify();
     }
     fn pick(&mut self, field: Field, cx: &mut Context<Self>) {
@@ -205,7 +377,7 @@ impl Launcher {
                     let _=view.update(cx,|s,cx|s.status(format!("Handed off to {label}."),false,cx));
                     // A launcher can stay open for the whole game session. Reap it off the UI thread.
                     let result=cx.background_executor().spawn(async move {child.wait()}).await;
-                    let _=view.update(cx,|s,cx|{ s.busy=false; match result {
+                    let _=view.update(cx,|s,cx|{ s.busy=false; s.refresh_installation(cx); match result {
                         Ok(code) if !code.success()=>s.status(format!("{label} exited with {code}. Check the selected runtime and edition in Config."),true,cx),
                         Err(e)=>s.status(format!("Couldn't monitor {label}: {e}"),true,cx), _=>cx.notify(),
                     }});
@@ -275,7 +447,7 @@ fn main() -> ExitCode {
                     }
                 })
                 .detach();
-                let bounds = Bounds::centered(None, size(px(1080.), px(648.)), cx);
+                let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
                 let opts = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(760.), px(470.))),

@@ -36,9 +36,17 @@ pub enum Edition {
     Windows,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    Light,
+    #[default]
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
+    pub theme: Theme,
     pub edition: Edition,
     pub steam_trial: bool,
     pub native_backend: bool,
@@ -52,6 +60,7 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
+            theme: Theme::default(),
             edition: Edition::Steam,
             steam_trial: false,
             native_backend: false,
@@ -241,11 +250,6 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
         }
         // Steam accounts must launch the linked library entry. XLM is selected in Steam itself.
         LaunchMode::Steam | LaunchMode::Native => {
-            let app_id = if config.steam_trial {
-                "312060"
-            } else {
-                "39210"
-            };
             let mut plan = if config.steam_command.as_os_str() == "steam" {
                 installed_app(
                     "steam",
@@ -255,7 +259,8 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
             } else {
                 CommandSpec::new(resolve_program(&config.steam_command)?)
             };
-            plan.args.extend(["-applaunch".into(), app_id.into()]);
+            plan.args
+                .extend(["-applaunch".into(), config.steam_app_id().into()]);
             Ok(plan)
         }
         LaunchMode::Official | LaunchMode::Installer => wine_command(config, mode),
@@ -299,47 +304,73 @@ fn detect_boot(prefix: &Path) -> Option<PathBuf> {
     None
 }
 
-fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
-    let prefix = config
-        .wine_prefix
-        .clone()
-        .or_else(|| env::var_os("WINEPREFIX").map(PathBuf::from))
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".wine")))
-        .ok_or("Choose a Wine prefix in Config (HOME is unset).")?;
-    // Wine may create a fresh prefix on installation. Never create it while planning.
-    if !prefix.is_absolute() || (prefix.exists() && !prefix.is_dir()) {
-        return Err("Choose an absolute directory for the Wine prefix in Config.".into());
+impl LauncherConfig {
+    pub fn steam_app_id(&self) -> &'static str {
+        if self.steam_trial { "312060" } else { "39210" }
     }
-    let (target, expected) = if mode == LaunchMode::Installer {
-        (
-            config.official_installer.clone(),
-            "website installer (ffxivsetup.exe)",
-        )
-    } else {
-        (
-            config
-                .official_launcher
-                .clone()
-                .or_else(|| detect_boot(&prefix)),
+
+    fn resolve_wine_prefix(&self) -> Result<PathBuf, String> {
+        let prefix = self
+            .wine_prefix
+            .clone()
+            .or_else(|| env::var_os("WINEPREFIX").map(PathBuf::from))
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".wine")))
+            .ok_or("Choose a Wine prefix in Config (HOME is unset).")?;
+        // Wine may create a fresh prefix on installation. Never create it while planning.
+        if !prefix.is_absolute() || (prefix.exists() && !prefix.is_dir()) {
+            return Err("Choose an absolute directory for the Wine prefix in Config.".into());
+        }
+        Ok(prefix)
+    }
+
+    pub fn wine_boot(&self) -> Result<PathBuf, String> {
+        self.resolve_boot(&self.resolve_wine_prefix()?)
+    }
+
+    pub fn wine_runner(&self) -> Result<PathBuf, String> {
+        resolve_program(&self.wine_command).map_err(|e| format!("Wine: {e}"))
+    }
+
+    fn resolve_boot(&self, prefix: &Path) -> Result<PathBuf, String> {
+        let target = self
+            .official_launcher
+            .clone()
+            .or_else(|| detect_boot(prefix));
+        resolve_wine_target(
+            target,
             "installed boot executable (ffxivboot.exe or ffxivboot64.exe)",
+            is_boot,
         )
-    };
+    }
+}
+
+fn resolve_wine_target(
+    target: Option<PathBuf>,
+    expected: &str,
+    accepts_name: fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
     let target = target.ok_or_else(|| format!("Choose the {expected} in Config."))?;
-    if !target.is_absolute()
-        || !target.is_file()
-        || !(if mode == LaunchMode::Installer {
-            is_setup(&target)
-        } else {
-            is_boot(&target)
-        })
-    {
+    if !target.is_absolute() || !target.is_file() || !accepts_name(&target) {
         return Err(format!(
             "Choose an existing {expected} in Config: {}",
             target.display()
         ));
     }
-    let mut plan =
-        CommandSpec::new(resolve_program(&config.wine_command).map_err(|e| format!("Wine: {e}"))?);
+    Ok(target)
+}
+
+fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
+    let prefix = config.resolve_wine_prefix()?;
+    let target = if mode == LaunchMode::Installer {
+        resolve_wine_target(
+            config.official_installer.clone(),
+            "website installer (ffxivsetup.exe)",
+            is_setup,
+        )?
+    } else {
+        config.resolve_boot(&prefix)?
+    };
+    let mut plan = CommandSpec::new(config.wine_runner()?);
     plan.env
         .insert("WINEPREFIX".into(), prefix.into_os_string());
     plan.current_dir = target.parent().map(Path::to_owned);
