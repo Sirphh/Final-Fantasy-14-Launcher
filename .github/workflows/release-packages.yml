@@ -99,7 +99,7 @@ jobs:
             "${appimage[0]}" --appimage-extract >/dev/null
             test -f squashfs-root/aethergate.desktop
             test -f squashfs-root/aethergate.png
-            # This minimal container must exercise AppRun's bundled-library fallback.
+            # Exercise the bundled-library fallback in this minimal container.
             if /lib64/ld-linux-x86-64.so.2 --list squashfs-root/usr/bin/ffxiv-native-launcher >/dev/null 2>&1; then
               printf "AppImage fallback test requires a host without the launcher libraries.\n" >&2
               exit 1
