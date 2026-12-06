@@ -1,0 +1,75 @@
+# Aethergate
+
+A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). The Home screen follows the official launcher's layout: navigation across the top, a banner and Lodestone headlines on the left, and a play panel on the right. The artwork is original. No embedded browser or password form.
+
+![Aethergate on Linux](docs/home.png)
+
+## Start
+
+From the project directory:
+
+```sh
+cargo build --locked --release
+./target/release/ffxiv-native-launcher
+```
+
+Pick the edition **your account owns**, not the store you would like to use. Steam and Square Enix Windows licenses are not interchangeable.
+
+| Edition | First-time setup |
+| --- | --- |
+| **Steam** | Install FFXIV in Steam and enable Proton for the game. Choose **Steam** on Home. In **Config → Steam library entry**, select **Full Game** (`39210`) or **Free Trial** (`312060`). Press **Play**. The native Steam client is preferred; an installed Steam Flatpak also works. |
+| **Square Enix Windows** | Open **Config → Official download** to get [`ffxivsetup.exe` from Square Enix](https://na.finalfantasyxiv.com/windows/download/). Select the Wine prefix you want to use, browse to the downloaded file under **Website installer**, then choose **Run installer**. After installation, select **Windows → Play** on Home. Aethergate looks for `boot/ffxivboot.exe` or `boot/ffxivboot64.exe` under the standard install folders inside that prefix. For a custom install, choose the file under **Installed boot executable**. If already installed, skip the installer. |
+| **Optional: skip the Windows launcher UI** | Follow the [XIVLauncher Linux guide](https://goatcorp.github.io/faq/steamdeck.html), then choose **Config → XIVLauncher.Core**. For a Windows account, Aethergate opens your separately installed `xivlauncher-core`, `xivlauncher`, or `dev.goats.xivlauncher` Flatpak. Configure the game path there. For a Steam account, first set **Properties → Compatibility → XLCore [XLM]** in Steam. Aethergate starts the actual Steam library entry; it does not install XLM or change your Steam settings. |
+
+Aethergate itself runs natively; **the game does not**. In official mode Steam/Proton or Wine starts Square Enix's launcher, which handles login, MFA, patching, and the game. In XIVLauncher.Core mode the external engine performs those jobs. No game files, compatibility tools, account data, or Square Enix executables are bundled. Runtime compatibility depends on the selected runner and the current game launcher.
+
+[View the configuration screen](docs/settings.png)
+
+## Shortcuts
+
+```sh
+./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or news request
+./target/release/ffxiv-native-launcher --offline  # native UI without fetching news
+./target/release/ffxiv-native-launcher --help
+```
+
+`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. `--offline` only disables the news feed; playing the game still requires a connection. On Home, Tab/Shift+Tab move focus and Enter/Space activate a control. Escape returns from Config.
+
+## Requirements
+
+- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. The system `curl` command fetches the optional English (NA) headlines; launch still works without it.
+- For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree.
+- Steam + Proton, Wine, or XIVLauncher.Core/XLM is needed **only for the corresponding route**. Run the launcher and installer as your normal user.
+
+### Optional desktop menu entry
+
+With `~/.local/bin` on the desktop session's `PATH`, from the project root run:
+
+```sh
+install -Dm755 target/release/ffxiv-native-launcher ~/.local/bin/ffxiv-native-launcher
+install -Dm644 assets/crystal.svg ~/.local/share/icons/hicolor/scalable/apps/aethergate.svg
+install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aethergate.desktop
+```
+
+## Preferences & troubleshooting
+
+- Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
+- Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
+- If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.
+- The public NA feed is loaded in the background, with a timeout and response-size limit. Feed failure offers official links and does not disable Play.
+
+## Development
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked                                  # no game, desktop, or accounts needed
+cargo test --locked live_fetch -- --ignored          # optional; contacts the real public news service
+cargo test --locked --no-default-features             # backend only, without GPUI
+```
+
+On Linux, the native window was smoke-tested on X11 and Wayland. **Run installer** opened the official `ffxivsetup.exe` region/language screen under Wine 11.23 in an isolated prefix. The test stopped there; it did not install the game or sign in. On a fresh prefix, Wine may first ask to install Wine Mono.
+
+The backend tests run child processes against disposable directories and test executables. They verify arguments, file selection, Wine prefix/working directory, Flatpak selection, and config persistence; they are not a claim of an authenticated game session. See [the vendored patch note](vendor/README.md) for the GPUI transitive dependency workaround.
+
+Unofficial project. Not affiliated with Square Enix, Valve, or the XIVLauncher team. FINAL FANTASY XIV and related marks belong to their owners. Original code and illustrations: [MIT](LICENSE); vendored sources retain their licenses.

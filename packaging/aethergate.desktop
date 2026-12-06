@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Aethergate
+GenericName=FINAL FANTASY XIV Launcher
+Comment=Launch the Steam or Windows edition of FINAL FANTASY XIV
+Exec=ffxiv-native-launcher
+Icon=aethergate
+Terminal=false
+Categories=Game;RolePlaying;
+StartupWMClass=aethergate
+Actions=QuickLaunch;Offline;
+
+[Desktop Action QuickLaunch]
+Name=Play using saved settings
+Exec=ffxiv-native-launcher --launch
+
+[Desktop Action Offline]
+Name=Open without loading news
+Exec=ffxiv-native-launcher --offline
