@@ -50,11 +50,21 @@ pub struct LauncherConfig {
     pub edition: Edition,
     pub steam_trial: bool,
     pub native_backend: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub integrated_login: bool,
+    #[serde(skip_serializing_if = "default_companion_command")]
+    pub companion_command: PathBuf,
     pub steam_command: PathBuf,
     pub wine_command: PathBuf,
     pub official_launcher: Option<PathBuf>,
     pub official_installer: Option<PathBuf>,
     pub wine_prefix: Option<PathBuf>,
+}
+
+const COMPANION_COMMAND: &str = "xivlauncher-core-aethergate";
+
+fn default_companion_command(path: &Path) -> bool {
+    path == Path::new(COMPANION_COMMAND)
 }
 
 impl Default for LauncherConfig {
@@ -64,6 +74,8 @@ impl Default for LauncherConfig {
             edition: Edition::Steam,
             steam_trial: false,
             native_backend: false,
+            integrated_login: false,
+            companion_command: PathBuf::from(COMPANION_COMMAND),
             steam_command: PathBuf::from("steam"),
             wine_command: PathBuf::from("wine"),
             official_launcher: None,
@@ -152,7 +164,7 @@ pub fn config_path() -> std::io::Result<PathBuf> {
 }
 
 impl CommandSpec {
-    fn new(program: PathBuf) -> Self {
+    pub(crate) fn new(program: PathBuf) -> Self {
         Self {
             program,
             args: Vec::new(),
@@ -184,7 +196,7 @@ fn on_path(name: &Path) -> Option<PathBuf> {
         .find(|path| is_executable(path))
 }
 
-fn resolve_program(program: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve_program(program: &Path) -> Result<PathBuf, String> {
     if program.is_absolute() {
         if is_executable(program) {
             return Ok(program.to_owned());

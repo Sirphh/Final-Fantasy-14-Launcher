@@ -1,0 +1,796 @@
+diff --git a/src/XIVLauncher.Core/CompanionSession.cs b/src/XIVLauncher.Core/CompanionSession.cs
+new file mode 100644
+index 0000000..9736502
+--- /dev/null
++++ b/src/XIVLauncher.Core/CompanionSession.cs
+@@ -0,0 +1,292 @@
++/* SPDX-License-Identifier: GPL-3.0-only */
++using System.Net.Sockets;
++using System.Security.Cryptography;
++using System.Text.Json;
++using System.Threading.Channels;
++
++using XIVLauncher.Common.Game.Patch;
++using XIVLauncher.Core.Components.MainPage;
++
++namespace XIVLauncher.Core;
++
++/// <summary>One Aethergate launch on a private Linux Unix-domain socket.</summary>
++internal sealed class CompanionSession(Socket socket, uint? steamAppId) : IDisposable
++{
++    private const int Version = 1;
++    private const int MaxFrame = 8192;
++    internal const string SocketPrefix = "--aethergate-socket=";
++
++    private readonly NetworkStream stream = new(socket, ownsSocket: true) { WriteTimeout = 3000 };
++    private readonly CancellationTokenSource stop = new();
++    private readonly Channel<JsonDocument> replies = Channel.CreateBounded<JsonDocument>(1);
++    private readonly object sendLock = new();
++    private readonly byte[] incoming = new byte[4096];
++    private int offset;
++    private int count;
++    private int nextPromptId;
++    private bool done;
++
++    public uint? SteamAppId { get; } = steamAppId;
++    public string FailureCode { get; private set; } = "setup";
++
++    public static async Task<int> Run(string path)
++    {
++        try
++        {
++            if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(path))
++                return 2;
++
++            uint? appId = null;
++            if (CoreEnvironmentSettings.IsSteamCompatTool)
++            {
++                if (!uint.TryParse(Environment.GetEnvironmentVariable("STEAM_COMPAT_APP_ID"), out var app)
++                    || app is not (Program.STEAM_APP_ID or Program.STEAM_APP_ID_FT))
++                    return 2;
++                appId = app;
++            }
++
++            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
++            using var handshake = new CancellationTokenSource(TimeSpan.FromSeconds(5));
++            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), handshake.Token).ConfigureAwait(false);
++            using var session = new CompanionSession(socket, appId);
++            session.Send(new { type = "hello", version = Version, capabilities = new[] { "login", "patch", "cancel_prompt" }, steam_app_id = appId });
++            using var start = await session.ReadFrame(handshake.Token).ConfigureAwait(false);
++            if (start.RootElement.GetProperty("type").GetString() != "start"
++                || start.RootElement.GetProperty("version").GetInt32() != Version)
++                return 2;
++
++            var reader = session.ReadReplies();
++            try
++            {
++                await Program.RunCompanion(session).ConfigureAwait(false);
++                session.Finish(new { type = "finished" });
++                return 0;
++            }
++            catch (OperationCanceledException) when (session.stop.IsCancellationRequested)
++            {
++                session.Finish(new { type = "cancelled" });
++                return 0;
++            }
++            catch (CompanionFailure exception)
++            {
++                session.Fail(exception.Code);
++                return 1;
++            }
++            catch (XIVLauncher.Common.Game.Exceptions.SteamException)
++            {
++                session.Fail("steam");
++                return 1;
++            }
++            catch (Exception)
++            {
++                // Upstream exceptions can include raw login responses or identifiers.
++                session.Fail(session.FailureCode);
++                return 1;
++            }
++            finally
++            {
++                session.stop.Cancel();
++                await reader.ConfigureAwait(false);
++            }
++        }
++        catch (Exception)
++        {
++            return 2;
++        }
++    }
++
++    public async Task SignIn(LauncherApp app, MainPage launcher)
++    {
++        var current = app.Accounts.CurrentAccount;
++        var steam = SteamAppId.HasValue;
++        var trial = SteamAppId == Program.STEAM_APP_ID_FT;
++        var useSaved = app.Settings.IsAutologin == true && current is { SavePassword: true }
++            && current.UseSteamServiceAccount == steam && (!steam || current.IsFreeTrial == trial);
++        var password = useSaved ? current!.Password : null;
++        string username;
++        bool useOtp;
++        if (!string.IsNullOrEmpty(password))
++        {
++            username = current!.UserName;
++            useOtp = current.UseOtp;
++            trial = current.IsFreeTrial;
++        }
++        else
++        {
++            using var reply = await Prompt("account").ConfigureAwait(false);
++            var data = reply.RootElement;
++            username = data.GetProperty("username").GetString() ?? "";
++            password = data.GetProperty("password").GetString() ?? "";
++            useOtp = data.GetProperty("use_otp").GetBoolean();
++            trial = steam ? trial : data.GetProperty("free_trial").GetBoolean();
++            if (string.IsNullOrWhiteSpace(username) || username.Length > 512 || password.Length is 0 or > 512)
++                throw new CompanionFailure("login");
++        }
++
++        Checkpoint();
++        if (!await launcher.Login(username, password, useOtp, steam, trial, useSaved, LoginAction.Game).ConfigureAwait(false))
++            throw new CompanionFailure(FailureCode);
++    }
++
++    public async Task<string?> Otp()
++    {
++        using var reply = await Prompt("otp").ConfigureAwait(false);
++        var code = reply.RootElement.GetProperty("code").GetString();
++        if (code is not { Length: 6 } || !code.All(char.IsAsciiDigit))
++            throw new CompanionFailure("login");
++        return code;
++    }
++
++    public void Checkpoint() => stop.Token.ThrowIfCancellationRequested();
++
++    public void Status(string stage, string failureCode)
++    {
++        Checkpoint();
++        FailureCode = failureCode;
++        Send(new { type = "status", stage });
++    }
++
++    public void Progress(PatchManager patcher)
++    {
++        var total = patcher.Downloads.Sum(d => d.Patch.Length);
++        var remaining = patcher.AllDownloadsLength;
++        var speed = patcher.Speeds.Sum();
++        // The upstream counters are sampled while the download workers are running.
++        long? remainingBytes = remaining >= 0 && remaining <= total ? remaining : null;
++        Send(new
++        {
++            type = "patch",
++            progress = remainingBytes.HasValue && total > 0 ? (double?)1 - (double)remaining / total : null,
++            remaining_bytes = remainingBytes,
++            bytes_per_second = double.IsFinite(speed) && speed > 0 && speed <= long.MaxValue ? (long?)speed : null,
++        });
++    }
++
++    public void GameStarted() => Send(new { type = "game_started" });
++
++    public void Fail(string code) => Finish(new { type = "error", code });
++
++    private async Task<JsonDocument> Prompt(string type)
++    {
++        Checkpoint();
++        var id = ++nextPromptId;
++        Send(new { type, id });
++        var reply = await replies.Reader.ReadAsync(stop.Token).ConfigureAwait(false);
++        try
++        {
++            if (reply.RootElement.GetProperty("type").GetString() != type
++                || reply.RootElement.GetProperty("id").GetInt32() != id)
++                throw new CompanionFailure("login");
++            return reply;
++        }
++        catch
++        {
++            reply.Dispose();
++            throw;
++        }
++    }
++
++    private async Task ReadReplies()
++    {
++        try
++        {
++            while (!stop.IsCancellationRequested)
++            {
++                var reply = await ReadFrame(stop.Token).ConfigureAwait(false);
++                if (reply.RootElement.TryGetProperty("type", out var type)
++                    && type.ValueKind == JsonValueKind.String && type.GetString() != "cancel"
++                    && replies.Writer.TryWrite(reply))
++                    continue;
++
++                reply.Dispose();
++                break;
++            }
++        }
++        catch (Exception)
++        {
++            // EOF, malformed input, or the frontend closed.
++        }
++        finally
++        {
++            stop.Cancel();
++            replies.Writer.TryComplete();
++        }
++    }
++
++    private async Task<JsonDocument> ReadFrame(CancellationToken token)
++    {
++        var data = new byte[MaxFrame];
++        try
++        {
++            for (var i = 0; i < data.Length; i++)
++            {
++                if (offset == count)
++                {
++                    count = await stream.ReadAsync(incoming, token).ConfigureAwait(false);
++                    offset = 0;
++                    if (count == 0)
++                        throw new EndOfStreamException();
++                }
++                var value = incoming[offset];
++                incoming[offset++] = 0;
++                if (value == (byte)'\n')
++                {
++                    // Parse from a span so JsonDocument owns the parsed data.
++                    var reader = new Utf8JsonReader(data.AsSpan(0, i));
++                    var result = JsonDocument.ParseValue(ref reader);
++                    if (!reader.Read())
++                        return result;
++                    result.Dispose();
++                    throw new JsonException("Trailing frame data");
++                }
++                data[i] = value;
++            }
++            throw new IOException("Oversized message");
++        }
++        finally
++        {
++            CryptographicOperations.ZeroMemory(data);
++        }
++    }
++
++    private void Finish(object message)
++    {
++        lock (sendLock)
++        {
++            Send(message);
++            done = true;
++        }
++    }
++
++    private void Send(object message)
++    {
++        lock (sendLock)
++        {
++            if (done)
++                return;
++            try
++            {
++                stream.Write(JsonSerializer.SerializeToUtf8Bytes(message));
++                stream.WriteByte((byte)'\n');
++            }
++            catch (IOException)
++            {
++                stop.Cancel();
++            }
++        }
++    }
++
++    public void Dispose()
++    {
++        stream.Dispose();
++        stop.Dispose();
++        while (replies.Reader.TryRead(out var pending))
++            pending.Dispose();
++        CryptographicOperations.ZeroMemory(incoming);
++    }
++}
++
++internal sealed class CompanionFailure(string code) : Exception
++{
++    public string Code { get; } = code;
++}
+diff --git a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
+index 3943c15..e7532a1 100644
+--- a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
++++ b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
+@@ -27,15 +27,18 @@ namespace XIVLauncher.Core.Components.MainPage;
+ 
+ public class MainPage : Page
+ {
+-    private readonly LoginFrame loginFrame;
+-    private readonly NewsFrame newsFrame;
+-    private readonly ActionButtons actionButtons;
++    private readonly LoginFrame loginFrame = null!;
++    private readonly NewsFrame newsFrame = null!;
++    private readonly ActionButtons actionButtons = null!;
+ 
+     public bool IsLoggingIn { get; private set; }
+ 
+     public MainPage(LauncherApp app)
+         : base(app)
+     {
++        if (app.Companion is not null)
++            return;
++
+         this.loginFrame = new LoginFrame(this);
+         this.newsFrame = new NewsFrame(app);
+ 
+@@ -61,7 +64,7 @@ public class MainPage : Page
+         Troubleshooting.LogTroubleshooting();
+     }
+ 
+-    public AccountSwitcher AccountSwitcher { get; private set; }
++    public AccountSwitcher AccountSwitcher { get; private set; } = null!;
+ 
+     public void DoAutoLoginIfApplicable()
+     {
+@@ -187,11 +190,13 @@ public class MainPage : Page
+             return false;
+         }
+ 
++        App.Companion?.Status("checking", "patch");
+         var bootRes = await HandleBootCheck().ConfigureAwait(false);
+ 
+         if (!bootRes)
+             return false;
+ 
++        App.Companion?.Status("signing_in", "login");
+         var otp = string.Empty;
+ 
+         if (isOtp && App.UniqueIdCache.HasValidCache(username) && App.Settings.IsUidCacheEnabled == false)
+@@ -209,10 +214,13 @@ public class MainPage : Page
+         if (otp == null)
+             return false;
+ 
+-        PersistAccount(username, password, isOtp, isSteam, isFreeTrial);
++        App.Companion?.Status("signing_in", "login");
++        if (App.Companion is null)
++            PersistAccount(username, password, isOtp, isSteam, isFreeTrial);
+ 
+         var loginResult = await TryLoginToGame(username, password, otp, isSteam, isFreeTrial, action).ConfigureAwait(false);
+ 
++        App.Companion?.Checkpoint();
+         return await TryProcessLoginResult(loginResult, isSteam, action).ConfigureAwait(false);
+     }
+ 
+@@ -233,6 +241,8 @@ public class MainPage : Page
+ 
+         if (gateStatus == null)
+         {
++            if (App.Companion is not null)
++                throw new CompanionFailure("maintenance");
+             App.ShowMessageBlocking("Login servers could not be reached or maintenance is in progress. This might be a problem with your connection.");
+             return null!;
+         }
+@@ -240,7 +250,7 @@ public class MainPage : Page
+ 
+         try
+         {
+-            var enableUidCache = App.Settings.IsUidCacheEnabled ?? false;
++            var enableUidCache = App.Companion is null && App.Settings.IsUidCacheEnabled == true;
+             var gamePath = App.Settings.GamePath!;
+             var language = App.Settings.ClientLanguage ?? ClientLanguage.English;
+ 
+@@ -264,11 +274,17 @@ public class MainPage : Page
+ 
+         if (loginResult.State == Launcher.LoginState.NoService)
+         {
++            if (App.Companion is not null)
++                throw new CompanionFailure("no_service");
++
+             throw new OauthLoginException(preErrorMsg + Strings.LoginNoServiceAccountError + postErrorMsg);
+         }
+ 
+         if (loginResult.State == Launcher.LoginState.NoTerms)
+         {
++            if (App.Companion is not null)
++                throw new CompanionFailure("no_terms");
++
+             throw new OauthLoginException(preErrorMsg + Strings.LoginTermsNotAcceptedError + postErrorMsg);
+         }
+ 
+@@ -286,6 +302,9 @@ public class MainPage : Page
+          */
+         if (loginResult.State == Launcher.LoginState.NeedsPatchBoot)
+         {
++            if (App.Companion is not null)
++                throw new CompanionFailure("boot_conflict");
++
+             throw new OauthLoginException(preErrorMsg + "Boot conflict, need reinstall" + postErrorMsg);
+         }
+ 
+@@ -351,14 +370,19 @@ public class MainPage : Page
+         switch (gateStatus)
+         {
+             case null:
++                if (App.Companion is not null)
++                    throw new CompanionFailure("maintenance");
+                 App.ShowMessageBlocking("Login servers could not be reached or maintenance is in progress. This might be a problem with your connection.");
+                 return false;
+             case false:
++                if (App.Companion is not null)
++                    throw new CompanionFailure("maintenance");
+                 App.ShowMessageBlocking("Maintenance is in progress.");
+                 return false;
+         }
+ #endif
+ 
++        App.Companion?.Status("starting_game", "launch");
+         Debug.Assert(loginResult.State == Launcher.LoginState.Ok);
+ 
+         while (true)
+@@ -595,6 +619,7 @@ public class MainPage : Page
+         }
+ 
+         IGameRunner runner;
++        var encryptArgs = App.Companion is not null || App.Settings.IsEncryptArgs.GetValueOrDefault(true);
+ 
+         // Set LD_PRELOAD to value of XL_PRELOAD if we're running as a steam compatibility tool.
+         // This check must be done before the FixLDP check so that it will still work.
+@@ -731,7 +756,7 @@ public class MainPage : Page
+             // SE has its own way of encoding spaces when encrypting arguments, which interferes 
+             // with quoting, but they are necessary when passing paths unencrypted
+             var userPath = Program.CompatibilityTools.UnixToWinePath(App.Settings.GameConfigPath!.FullName);
+-            if (App.Settings.IsEncryptArgs.GetValueOrDefault(true))
++            if (encryptArgs)
+                 gameArgs += $" UserPath={userPath}";
+             else
+                 gameArgs += $" UserPath=\"{userPath}\"";
+@@ -744,6 +769,7 @@ public class MainPage : Page
+         }
+ 
+         // We won't do any sanity checks here anymore, since that should be handled in StartLogin
++        App.Companion?.Checkpoint();
+         var launchedProcess = App.Launcher.LaunchGame(runner,
+             loginResult.UniqueId,
+             loginResult.OauthLogin.Region,
+@@ -752,18 +778,17 @@ public class MainPage : Page
+             gameArgs,
+             App.Settings.GamePath,
+             App.Settings.ClientLanguage.GetValueOrDefault(ClientLanguage.English),
+-            App.Settings.IsEncryptArgs.GetValueOrDefault(true),
++            encryptArgs,
+             App.Settings.DpiAwareness.GetValueOrDefault(DpiAwareness.Unaware));
+ 
+         // Hide the launcher if not Steam Deck or if using as a compatibility tool (XLM)
+         // Show the Steam Deck prompt if on steam deck and not using as a compatibility tool
+-        if (!Program.IsSteamDeckHardware || CoreEnvironmentSettings.IsSteamCompatTool)
+-        {
+-            Hide();
+-        }
+-        else
++        if (App.Companion is null)
+         {
+-            App.State = LauncherApp.LauncherState.SteamDeckPrompt;
++            if (!Program.IsSteamDeckHardware || CoreEnvironmentSettings.IsSteamCompatTool)
++                Hide();
++            else
++                App.State = LauncherApp.LauncherState.SteamDeckPrompt;
+         }
+ 
+         if (launchedProcess == null)
+@@ -790,6 +815,17 @@ public class MainPage : Page
+             throw;
+         }
+ 
++        if (App.Companion is not null)
++        {
++            if (launchedProcess.HasExited)
++            {
++                addonMgr.StopAddons();
++                launchedProcess.Dispose();
++                throw new CompanionFailure("launch");
++            }
++            App.Companion.GameStarted();
++        }
++
+         Log.Debug("Waiting for game to exit");
+ 
+         await Task.Run(() => launchedProcess!.WaitForExit()).ConfigureAwait(false);
+@@ -874,6 +910,8 @@ public class MainPage : Page
+         }
+         catch (Exception ex)
+         {
++            if (App.Companion is not null)
++                throw;
+             App.ShowExceptionBlocking(ex, "PatchBoot");
+             Environment.Exit(0);
+ 
+@@ -905,6 +943,7 @@ public class MainPage : Page
+         }
+ #endif
+ 
++        App.Companion?.Status("checking", "patch");
+         if (GameHelpers.CheckIsGameOpen())
+         {
+             App.ShowMessageBlocking(Strings.CannotPatchGameOpenError, "XIVLauncher");
+@@ -912,10 +951,14 @@ public class MainPage : Page
+             return false;
+         }
+ 
+-        using var installer = new PatchInstaller(App.Settings.GamePath, App.Settings.KeepPatches ?? false);
++        using var installer = new PatchInstaller(App.Settings.GamePath, App.Settings.KeepPatches ?? false,
++            exitOnFailure: App.Companion is null);
+         using var acquisition = new AriaPatchAcquisition(new FileInfo(Path.Combine(App.Storage.GetFolder("logs").FullName, "aria2.log")));
+         Program.Patcher = new PatchManager(acquisition, App.Settings.PatchSpeedLimit, repository, pendingPatches, App.Settings.GamePath,
+-                                           App.Settings.PatchPath, installer, App.Launcher, sid);
++                                           App.Settings.PatchPath, installer, App.Launcher, sid, returnOnFailure: App.Companion is not null);
++        if (App.Companion is not null)
++            return await PatchCompanion(Program.Patcher, installer).ConfigureAwait(false);
++
+         Program.Patcher.OnFail += PatcherOnFail;
+         installer.OnFail += this.InstallerOnFail;
+ 
+@@ -1012,6 +1055,36 @@ public class MainPage : Page
+         return false;
+     }
+ 
++    private async Task<bool> PatchCompanion(PatchManager patcher, PatchInstaller installer)
++    {
++        var installerFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
++        installer.OnFail += () => installerFailure.TrySetResult();
++        try
++        {
++            // Run the synchronous installer startup away from progress reporting.
++            var install = Task.Run(() => patcher.PatchAsync(false));
++            while (!install.IsCompleted)
++            {
++                App.Companion!.Progress(patcher);
++                await Task.WhenAny(install, Task.Delay(500)).ConfigureAwait(false);
++            }
++
++            if (!await install.ConfigureAwait(false) || installerFailure.Task.IsCompleted)
++                throw new CompanionFailure("patch");
++            App.Companion!.Progress(patcher);
++            App.Companion.Checkpoint();
++            return true;
++        }
++        catch (NotEnoughSpaceException)
++        {
++            throw new CompanionFailure("patch_space");
++        }
++        finally
++        {
++            Program.Patcher = null;
++        }
++    }
++
+     private void PatcherOnFail(PatchListEntry patch, string context)
+     {
+         App.ShowMessageBlocking(string.Format(Strings.CannotVerifyGameFilesError, context, patch.VersionId), Strings.XIVLauncherError);
+diff --git a/src/XIVLauncher.Core/LauncherApp.cs b/src/XIVLauncher.Core/LauncherApp.cs
+index 7799452..f3cd26f 100644
+--- a/src/XIVLauncher.Core/LauncherApp.cs
++++ b/src/XIVLauncher.Core/LauncherApp.cs
+@@ -53,6 +53,9 @@ public class LauncherApp : Component
+         get => this.state;
+         set
+         {
++            if (Companion is not null)
++                return;
++
+             // If we are coming from the settings, we should reload the news, as the client language might have changed
+             if (this.state == LauncherState.Settings)
+             {
+@@ -109,34 +112,47 @@ public class LauncherApp : Component
+     public ISteam? Steam => Program.Steam;
+     public Storage Storage { get; private set; }
+ 
+-    public LoadingPage LoadingPage { get; }
++    public LoadingPage LoadingPage { get; } = null!;
+ 
+     public AccountManager Accounts;
+-    public CommonUniqueIdCache UniqueIdCache;
++    public IUniqueIdCache UniqueIdCache;
++    internal CompanionSession? Companion { get; }
+ 
+     private readonly MainPage mainPage;
+-    private readonly SettingsPage setPage;
+-    private readonly OtpEntryPage otpEntryPage;
+-    private readonly FtsPage ftsPage;
+-    private readonly SteamDeckPromptPage steamDeckPromptPage;
++    private readonly SettingsPage setPage = null!;
++    private readonly OtpEntryPage otpEntryPage = null!;
++    private readonly FtsPage ftsPage = null!;
++    private readonly SteamDeckPromptPage steamDeckPromptPage = null!;
+ 
+-    private readonly Background background = new();
++    private readonly Background background = null!;
+ 
+     public LauncherApp(Storage storage, string frontierUrl, string? cutOffBootver)
++        : this(storage, frontierUrl, cutOffBootver, null)
++    {
++    }
++
++    internal LauncherApp(Storage storage, string frontierUrl, string? cutOffBootver, CompanionSession? companion)
+     {
++        this.Companion = companion;
+         this.Storage = storage;
+ 
+         this.Accounts = new AccountManager(this.Storage.GetFile("accounts.json"));
+-        this.UniqueIdCache = new CommonUniqueIdCache(this.Storage.GetFile("uidCache.json"));
++        this.UniqueIdCache = companion is null
++            ? new CommonUniqueIdCache(this.Storage.GetFile("uidCache.json"))
++            : new Configuration.UniqueIdCache();
+ 
+         this.Launcher = new Launcher(Program.Steam, UniqueIdCache, frontierUrl, Program.Config.AcceptLanguage ?? ApiHelpers.GenerateAcceptLanguage());
+ 
+         this.mainPage = new MainPage(this);
+-        this.setPage = new SettingsPage(this);
+-        this.otpEntryPage = new OtpEntryPage(this);
+-        this.LoadingPage = new LoadingPage(this);
+-        this.ftsPage = new FtsPage(this);
+-        this.steamDeckPromptPage = new SteamDeckPromptPage(this);
++        if (companion is null)
++        {
++            this.background = new Background();
++            this.setPage = new SettingsPage(this);
++            this.otpEntryPage = new OtpEntryPage(this);
++            this.LoadingPage = new LoadingPage(this);
++            this.ftsPage = new FtsPage(this);
++            this.steamDeckPromptPage = new SteamDeckPromptPage(this);
++        }
+ 
+         if (!EnvironmentSettings.IsNoKillswitch && !string.IsNullOrEmpty(cutOffBootver))
+         {
+@@ -145,6 +161,10 @@ public class LauncherApp : Component
+ 
+             if (bootver > cutoff)
+             {
++                if (companion is not null)
++                    throw new CompanionFailure("maintenance");
++
++
+                 this.ShowMessage("XIVLauncher is unavailable at this time as there were changes to the login process during a recent patch." +
+                                 "\n\nWe need to adjust to these changes and verify that our adjustments are safe before we can re-enable the launcher." +
+                                 "\n\nYou can use the Official Launcher instead until XIVLauncher has been updated.",
+@@ -153,15 +173,21 @@ public class LauncherApp : Component
+             }
+         }
+ 
+-        this.RunStartupTasks();
++        if (companion is null)
++            this.RunStartupTasks();
+ 
+ #if DEBUG
+         IsDebug = true;
+ #endif
+     }
+ 
++    internal Task RunCompanion() => Companion!.SignIn(this, this.mainPage);
++
+     public void ShowMessage(string text, string title = "XIVLauncher", string modalButtonText = "OK", Action? modalPressedAction = default)
+     {
++        if (Companion is not null)
++            throw new CompanionFailure(Companion.FailureCode);
++
+         if (this.isModalDrawing)
+             throw new InvalidOperationException("Cannot open modal while another modal is open");
+ 
+@@ -187,6 +213,9 @@ public class LauncherApp : Component
+ 
+     public void ShowMessageBlocking(string text, string title = "XIVLauncher", bool canContinue = true)
+     {
++        if (Companion is not null)
++            throw new CompanionFailure(Companion.FailureCode);
++
+         if (!this.modalWaitHandle.WaitOne(0) && this.isModalDrawing)
+             throw new InvalidOperationException("Cannot open modal while another modal is open");
+ 
+@@ -219,12 +248,18 @@ public class LauncherApp : Component
+ 
+     public void AskForOtp()
+     {
++        if (Companion is not null)
++            return;
++
+         this.otpEntryPage.Reset();
+         this.State = LauncherState.OtpEntry;
+     }
+ 
+     public async Task<string?> WaitForOtpAsync()
+     {
++        if (Companion is not null)
++            return await Companion.Otp().ConfigureAwait(false);
++
+         var result = await this.otpEntryPage.GetResultAsync().ConfigureAwait(false);
+         this.otpEntryPage.StopOtpListener();
+         return result;
+@@ -232,6 +267,9 @@ public class LauncherApp : Component
+ 
+     public void StartLoading(string line1, string line2 = "", string line3 = "", bool isIndeterminate = true, bool canCancel = false, bool canDisableAutoLogin = false)
+     {
++        if (Companion is not null)
++            return;
++
+         this.State = LauncherState.Loading;
+         this.LoadingPage.Line1 = line1;
+         this.LoadingPage.Line2 = line2;
+diff --git a/src/XIVLauncher.Core/Program.cs b/src/XIVLauncher.Core/Program.cs
+index 97b2e67..fd0b441 100644
+--- a/src/XIVLauncher.Core/Program.cs
++++ b/src/XIVLauncher.Core/Program.cs
+@@ -178,7 +178,75 @@ sealed class Program
+         };
+     }
+ 
+-    private static void Main(string[] args)
++    private static int Main(string[] args)
++    {
++        var request = args.FirstOrDefault(arg => arg.StartsWith(CompanionSession.SocketPrefix, StringComparison.Ordinal));
++        var socket = request?[CompanionSession.SocketPrefix.Length..]
++                     ?? Environment.GetEnvironmentVariable("AETHERGATE_XLCORE_SOCKET");
++        if (socket is not null)
++        {
++            Environment.SetEnvironmentVariable("AETHERGATE_XLCORE_SOCKET", null);
++            return CompanionSession.Run(socket).GetAwaiter().GetResult();
++        }
++
++        RunGui(args);
++        return 0;
++    }
++
++    internal static async Task RunCompanion(CompanionSession session)
++    {
++        session.Status("preparing", "setup");
++        storage = new Storage(APP_NAME);
++        // The shared installation can only have one companion login or patch running.
++        FileStream sessionLock;
++        try
++        {
++            sessionLock = new FileStream(storage.GetFile("aethergate.lock").FullName, FileMode.OpenOrCreate,
++                FileAccess.ReadWrite, FileShare.None);
++        }
++        catch (IOException)
++        {
++            throw new CompanionFailure("busy");
++        }
++        using var held = sessionLock;
++
++        // Do not install a log sink for this mode. The native UI gets allowlisted errors.
++        LoadConfig(storage);
++        var keyring = new KeychainSecretProvider();
++        Secrets = keyring.IsAvailable ? keyring : new DummySecretProvider();
++        if (session.SteamAppId is uint app)
++        {
++            Steam = new UnixSteam();
++            try
++            {
++                Steam.Initialize(app);
++            }
++            catch (Exception)
++            {
++                throw new CompanionFailure("steam");
++            }
++            if (!Steam.IsValid)
++                throw new CompanionFailure("steam");
++        }
++        try
++        {
++            DalamudLoadInfo = new DalamudOverlayInfoProxy();
++            DalamudUpdater = CreateDalamudUpdater();
++            DalamudUpdater.Run(Config.DalamudBetaKind, Config.DalamudBetaKey);
++            CreateCompatToolsInstance();
++            var client = await LauncherClientConfig.GetAsync().ConfigureAwait(false);
++            session.Checkpoint();
++            var launcher = new LauncherApp(storage, client.frontierUrl, client.cutOffBootver, session);
++            await launcher.RunCompanion().ConfigureAwait(false);
++        }
++        finally
++        {
++            if (Steam?.IsValid == true)
++                Steam.Shutdown();
++        }
++    }
++
++    private static void RunGui(string[] args)
+     {
+         mainArgs = args;
+         storage = new Storage(APP_NAME);

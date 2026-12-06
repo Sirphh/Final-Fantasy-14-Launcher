@@ -760,9 +760,124 @@ impl Launcher {
         page
     }
 
+    fn sign_in_prompt(&self, prompt: &Prompt, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let field = |name, input: &Entity<sign_in::Input>| {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text(name, 12., palette.muted))
+                .child(input.clone())
+        };
+        let form = match prompt {
+            Prompt::Account {
+                username,
+                password,
+                use_otp,
+                windows_trial,
+                ..
+            } => div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(field("Square Enix ID", username))
+                        .child(field("Password", password)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            palette
+                                .pair(
+                                    if *use_otp {
+                                        "One-time password ✓"
+                                    } else {
+                                        "One-time password"
+                                    },
+                                    *use_otp,
+                                )
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    if let Some(Prompt::Account { use_otp, .. }) = s
+                                        .sign_in
+                                        .as_mut()
+                                        .and_then(|sign_in| sign_in.prompt.as_mut())
+                                    {
+                                        *use_otp = !*use_otp;
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .when_some(*windows_trial, |row, trial| {
+                            row.child(
+                                palette
+                                    .pair(
+                                        if trial {
+                                            "Windows Free Trial ✓"
+                                        } else {
+                                            "Windows Free Trial"
+                                        },
+                                        trial,
+                                    )
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        if let Some(Prompt::Account {
+                                            windows_trial: Some(trial),
+                                            ..
+                                        }) = s
+                                            .sign_in
+                                            .as_mut()
+                                            .and_then(|sign_in| sign_in.prompt.as_mut())
+                                        {
+                                            *trial = !*trial;
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                        }),
+                ),
+            Prompt::Otp { code, .. } => div()
+                .flex()
+                .max_w(px(320.))
+                .child(field("One-time password", code)),
+        };
+        div()
+            .mx_auto()
+            .max_w(px(1440.))
+            .px_6()
+            .pt_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(text(
+                match prompt {
+                    Prompt::Account { .. } => "Sign in to Square Enix",
+                    Prompt::Otp { .. } => "Enter your six-digit one-time password",
+                },
+                15.,
+                palette.ink,
+            ))
+            .child(form)
+            .child(
+                palette
+                    .button("submit-sign-in", "Continue")
+                    .max_w(px(158.))
+                    .on_click(cx.listener(|s, _, _, cx| s.submit_prompt(cx))),
+            )
+    }
+
     fn action_bar(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let steam = self.cfg.edition == Edition::Steam;
+        let integrated = self.cfg.native_backend && self.cfg.integrated_login;
         let route = match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
+            (true, true, _) if integrated => "Steam · Integrated sign-in",
+            (false, true, _) if integrated => "Windows · Integrated sign-in",
             (true, true, _) => "Steam · XLCore [XLM]",
             (true, false, true) => "Steam · Free Trial",
             (true, false, false) => "Steam · Full Game",
@@ -771,7 +886,14 @@ impl Launcher {
         };
         let play = if self.busy {
             palette
-                .button("active-launch", "Launcher active")
+                .button(
+                    "active-launch",
+                    if self.sign_in.is_some() {
+                        "Play in progress"
+                    } else {
+                        "Launcher active"
+                    },
+                )
                 .h(px(47.))
                 .w(px(190.))
                 .cursor_default()
@@ -788,13 +910,20 @@ impl Launcher {
                 .border_color(rgb(0x72b5dd))
                 .hover(|s| s.bg(gradient(135., 0x4f83ab, 0x2e567d)))
                 .child(text("▶   Play", 18., 0xffffff).font_weight(FontWeight::SEMIBOLD))
-                .on_click(cx.listener(|s, _, _, cx| s.launch(play_mode(&s.cfg), cx)))
+                .on_click(cx.listener(|s, _, _, cx| s.play(cx)))
         };
+        let prompt = self
+            .sign_in
+            .as_ref()
+            .and_then(|state| state.prompt.as_ref());
         div()
             .flex_none()
             .bg(rgb(palette.surface))
             .border_t_1()
             .border_color(rgb(palette.rule))
+            .when_some(prompt, |bar, prompt| {
+                bar.child(self.sign_in_prompt(prompt, palette, cx))
+            })
             .when(self.alert, |bar| {
                 bar.child(
                     div().bg(rgb(palette.alert_fill)).child(
@@ -803,7 +932,24 @@ impl Launcher {
                             .max_w(px(1440.))
                             .px_6()
                             .py_2()
-                            .child(text(self.message.clone(), 13., palette.alert).line_clamp(3)),
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                text(self.message.clone(), 13., palette.alert)
+                                    .flex_1()
+                                    .line_clamp(3),
+                            )
+                            .when(self.integrated_fallback.is_some() && !self.busy, |row| {
+                                row.child(
+                                    palette
+                                        .button("external-fallback", "Open external launcher")
+                                        .flex_none()
+                                        .on_click(cx.listener(|s, _, _, cx| {
+                                            s.launch_external_fallback(cx)
+                                        })),
+                                )
+                            }),
                     ),
                 )
             })
@@ -847,7 +993,7 @@ impl Launcher {
                             .flex_col()
                             .gap_1()
                             .child(text(
-                                if self.busy {
+                                if self.busy && prompt.is_none() {
                                     self.message.clone()
                                 } else {
                                     route.into()
@@ -855,15 +1001,54 @@ impl Launcher {
                                 14.,
                                 palette.ink,
                             ))
-                            .when(!self.message.is_empty() && !self.alert, |s| {
-                                let caption = if self.busy {
-                                    "The selected launcher handles sign-in and downloads.".into()
-                                } else {
-                                    self.message.clone()
-                                };
-                                s.child(text(caption, 12., palette.muted).line_clamp(2))
-                            }),
+                            .when_some(self.sign_in.as_ref(), |s, state| {
+                                s.when_some(state.progress, |row, progress| {
+                                    row.child(
+                                        div()
+                                            .h(px(4.))
+                                            .w_full()
+                                            .bg(rgb(palette.rule))
+                                            .rounded_md()
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(progress as f32))
+                                                    .bg(rgb(palette.focus))
+                                                    .rounded_md(),
+                                            ),
+                                    )
+                                })
+                                .when(
+                                    !state.details.is_empty(),
+                                    |row| {
+                                        row.child(
+                                            text(state.details.clone(), 12., palette.muted)
+                                                .line_clamp(2),
+                                        )
+                                    },
+                                )
+                            })
+                            .when(
+                                self.sign_in.is_none()
+                                    && !self.message.is_empty()
+                                    && !self.alert
+                                    && !self.busy,
+                                |s| {
+                                    s.child(
+                                        text(self.message.clone(), 12., palette.muted)
+                                            .line_clamp(2),
+                                    )
+                                },
+                            ),
                     )
+                    .when(self.sign_in.as_ref().is_some_and(|s| s.can_cancel), |row| {
+                        row.child(
+                            palette
+                                .button("cancel-sign-in", "Cancel")
+                                .flex_none()
+                                .on_click(cx.listener(|s, _, _, cx| s.cancel_sign_in(cx))),
+                        )
+                    })
                     .child(play),
             )
     }
@@ -936,6 +1121,7 @@ impl Launcher {
                         ),
                 );
         let engine = self.cfg.native_backend;
+        let integrated = engine && self.cfg.integrated_login;
         let cards = div().flex().gap_3();
         let cards = if compact {
             cards.flex_col()
@@ -952,16 +1138,20 @@ impl Launcher {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap_1()
                     .child(palette.pair("Official", !engine).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.native_backend = false, cx)),
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = false; c.integrated_login = false; }, cx)),
                     ))
-                    .child(palette.pair("XIVLauncher.Core", engine).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.native_backend = true, cx)),
+                    .child(palette.pair("External XIVLauncher.Core", engine && !integrated).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = false; }, cx)),
+                    ))
+                    .child(palette.pair("Integrated sign-in", integrated).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = true; }, cx)),
                     )),
             )
             .child(text(
-                "Set up XIVLauncher.Core separately. For Steam accounts, select XLCore [XLM] in the game’s Steam compatibility settings.",
+                "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM]. Flatpak Steam uses the external launcher.",
                 13.,
                 palette.muted,
             ))
@@ -1127,6 +1317,13 @@ fn world_row(world: &World, palette: &Palette) -> Div {
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(state) = &mut self.sign_in
+            && std::mem::take(&mut state.focus_prompt)
+            && let Some(prompt) = &state.prompt
+        {
+            let focus = prompt.first().read(cx).focus.clone();
+            window.defer(cx, move |window, _| focus.focus(window));
+        }
         let size = window.viewport_size();
         let compact = size.width < px(980.);
         let palette = match self.cfg.theme {
@@ -1163,6 +1360,26 @@ impl Render for Launcher {
                             w.focus_next()
                         }
                         cx.stop_propagation()
+                    }
+                    "escape" if s.sign_in.as_ref().is_some_and(|session| session.can_cancel) => {
+                        s.cancel_sign_in(cx)
+                    }
+                    "enter"
+                        if s.sign_in
+                            .as_ref()
+                            .and_then(|session| session.prompt.as_ref())
+                            .is_some_and(|prompt| match prompt {
+                                Prompt::Account {
+                                    username, password, ..
+                                } => {
+                                    username.read(cx).focus.is_focused(w)
+                                        || password.read(cx).focus.is_focused(w)
+                                }
+                                Prompt::Otp { code, .. } => code.read(cx).focus.is_focused(w),
+                            }) =>
+                    {
+                        s.submit_prompt(cx);
+                        cx.stop_propagation();
                     }
                     "escape" if s.page != Page::Home => s.navigate(Page::Home, cx),
                     _ => {}

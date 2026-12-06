@@ -1,0 +1,148 @@
+diff --git a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs b/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
+index 8e225d61..c177dd71 100644
+--- a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
++++ b/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
+@@ -12,7 +12,7 @@ using XIVLauncher.Common.Util;
+ 
+ namespace XIVLauncher.Common.Game.Patch
+ {
+-    public class PatchInstaller(DirectoryInfo gamePath, bool keepPatches) : IDisposable
++    public class PatchInstaller(DirectoryInfo gamePath, bool keepPatches, bool exitOnFailure = true) : IDisposable
+     {
+         private IRpc rpc;
+ 
+@@ -108,8 +108,11 @@ namespace XIVLauncher.Common.Game.Patch
+                     State = InstallerState.Failed;
+                     OnFail?.Invoke();
+ 
+-                    Stop();
+-                    Environment.Exit(0);
++                    if (exitOnFailure)
++                    {
++                        Stop();
++                        Environment.Exit(0);
++                    }
+                     break;
+ 
+                 default:
+diff --git a/src/XIVLauncher.Common/Game/Patch/PatchManager.cs b/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
+index ab15a5e4..a8a03892 100644
+--- a/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
++++ b/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
+@@ -69,15 +69,17 @@ namespace XIVLauncher.Common.Game.Patch
+ 
+         public bool DownloadsDone { get; private set; }
+ 
+-        public bool IsCancelling { get; private set; }
++        private volatile bool isCancelling;
++        public bool IsCancelling { get => isCancelling; private set => isCancelling = value; }
+ 
+         public long AllDownloadsLength => GetDownloadLength();
+ 
+-        private bool hasError = false;
++        private int hasError;
++        private readonly bool returnOnFailure;
+ 
+         public event Action<PatchListEntry, string>? OnFail;
+ 
+-        public PatchManager(IPatchAcquisition acquisition, long speedLimitBps, Repository repo, IEnumerable<PatchListEntry> patches, DirectoryInfo gamePath, DirectoryInfo patchStore, PatchInstaller installer, Launcher launcher, string sid)
++        public PatchManager(IPatchAcquisition acquisition, long speedLimitBps, Repository repo, IEnumerable<PatchListEntry> patches, DirectoryInfo gamePath, DirectoryInfo patchStore, PatchInstaller installer, Launcher launcher, string sid, bool returnOnFailure = false)
+         {
+             Debug.Assert(patches != null);
+ 
+@@ -89,6 +91,7 @@ namespace XIVLauncher.Common.Game.Patch
+             this.installer = installer;
+             this.launcher = launcher;
+             this.sid = sid;
++            this.returnOnFailure = returnOnFailure;
+ 
+             if (!this.patchStore.Exists)
+                 this.patchStore.Create();
+@@ -188,21 +191,10 @@ namespace XIVLauncher.Common.Game.Patch
+ 
+             acquisitionTask.Complete += (_, args) =>
+             {
+-                void HandleError(string context)
+-                {
+-                    if (this.hasError)
+-                        return;
+-
+-                    this.hasError = true;
+-
+-                    CancelAllDownloads();
+-                    OnFail?.Invoke(download.Patch, context);
+-                }
+-
+                 if (args == AcquisitionResult.Error)
+                 {
+                     Log.Error("Download failed for {VersionId}", download.Patch.VersionId);
+-                    HandleError("Download");
++                    ReportDownloadFailure(download.Patch, "Download");
+                     return;
+                 }
+ 
+@@ -225,7 +217,8 @@ namespace XIVLauncher.Common.Game.Patch
+                 if (checkResult != HashCheckResult.Pass)
+                 {
+                     Log.Error("CheckPatchValidity failed with {Result} for {VersionId} after DL", checkResult, download.Patch.VersionId);
+-                    HandleError($"ValidityCheck ({checkResult})");
++                    this.downloadFinalizationLock.ReleaseMutex();
++                    ReportDownloadFailure(download.Patch, $"ValidityCheck ({checkResult})");
+                     return;
+                 }
+ 
+@@ -245,6 +238,24 @@ namespace XIVLauncher.Common.Game.Patch
+             await acquisitionTask.StartAsync();
+         }
+ 
++        private void ReportDownloadFailure(PatchListEntry patch, string context)
++        {
++            if (Interlocked.Exchange(ref this.hasError, 1) != 0)
++                return;
++
++            if (this.returnOnFailure)
++            {
++                // Leave in-progress file application to finish. Acquisition is disposed by
++                // the caller after both queues leave; avoid waiting on our own callback.
++                this.IsCancelling = true;
++            }
++            else
++            {
++                CancelAllDownloads();
++            }
++            OnFail?.Invoke(patch, context);
++        }
++
+         private void CancelAllDownloads()
+         {
+             foreach (var task in this.AcquisitionTasks)
+@@ -302,7 +313,9 @@ namespace XIVLauncher.Common.Game.Patch
+                         catch (Exception ex)
+                         {
+                             Log.Error(ex, "Exception in DownloadPatchAsync");
+-                            throw;
++                            if (!this.returnOnFailure)
++                                throw;
++                            ReportDownloadFailure(toDl.Patch, "Download");
+                         }
+                     });
+                 }
+@@ -359,13 +372,14 @@ namespace XIVLauncher.Common.Game.Patch
+ 
+                 while (this.installer.State != PatchInstaller.InstallerState.Ready)
+                 {
++                    if (this.installer.State == PatchInstaller.InstallerState.Failed)
++                    {
++                        this.IsCancelling = true;
++                        return;
++                    }
+                     Thread.Sleep(100);
+                 }
+ 
+-                // TODO need to handle this better
+-                if (this.installer.State == PatchInstaller.InstallerState.Failed)
+-                    return;
+-
+                 Log.Information($"Patch at {CurrentInstallIndex} installed");
+ 
+                 IsInstallerBusy = false;

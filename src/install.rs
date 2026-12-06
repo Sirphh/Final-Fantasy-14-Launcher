@@ -44,10 +44,17 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             }
         }
         Edition::Windows if config.native_backend => {
-            let runtime = match build_command(config, play_mode(config)) {
-                Ok(plan) if is_flatpak(&plan) => "XIVLauncher.Core (Flatpak)",
-                Ok(_) => "XIVLauncher.Core detected",
-                Err(_) => "XIVLauncher.Core executable not found",
+            let runtime = if config.integrated_login {
+                match ffxiv_native_launcher::integrated::companion(config) {
+                    Ok(_) => "Integrated companion detected",
+                    Err(_) => "Integrated companion executable unavailable",
+                }
+            } else {
+                match build_command(config, play_mode(config)) {
+                    Ok(plan) if is_flatpak(&plan) => "XIVLauncher.Core (Flatpak)",
+                    Ok(_) => "XIVLauncher.Core detected",
+                    Err(_) => "XIVLauncher.Core executable not found",
+                }
             };
             Installation {
                 state: "Installation managed by XIVLauncher.Core",
@@ -86,6 +93,23 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             }
         }
     }
+}
+
+pub fn integrated_steam(config: &LauncherConfig) -> Result<CommandSpec, String> {
+    let plan = ffxiv_native_launcher::integrated::companion(config)?;
+    let ready = steam_roots(Some(&plan)).into_iter().any(|root| {
+        steam_tool(&root, config.steam_app_id()).as_deref() == Some("xlm")
+            && root
+                .join("compatibilitytools.d/XLM/prelaunch.d/aethergate.sh")
+                .is_file()
+            && root
+                .join("compatibilitytools.d/XLM/aethergate/xlcore/XIVLauncher.Core")
+                .is_file()
+    });
+    if !ready {
+        return Err("Select XLCore [XLM] for this Steam library entry and install the Aethergate hook and companion in native Steam.".into());
+    }
+    Ok(plan)
 }
 
 fn is_flatpak(plan: &CommandSpec) -> bool {

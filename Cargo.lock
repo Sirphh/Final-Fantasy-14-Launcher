@@ -1625,15 +1625,19 @@ dependencies = [
 name = "ffxiv-native-launcher"
 version = "0.1.0"
 dependencies = [
+ "async-channel 2.5.0",
  "gpui",
  "html5ever",
  "image",
  "keyvalues-parser",
+ "libc",
  "markup5ever_rcdom",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 0.8.23",
  "url",
+ "zeroize",
 ]
 
 [[package]]

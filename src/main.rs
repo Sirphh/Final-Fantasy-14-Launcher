@@ -2,17 +2,19 @@ mod bulletin;
 mod cli;
 mod install;
 mod lodestone;
+mod sign_in;
 mod ui;
 
 use ffxiv_native_launcher::core::{
     Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
 };
+use ffxiv_native_launcher::integrated::{self, Event, Response, Stage};
 use gpui::{prelude::*, *};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::Arc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -81,8 +83,42 @@ struct Launcher {
     message: String,
     alert: bool,
     busy: bool,
+    sign_in: Option<SignIn>,
+    integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
     root_focus: FocusHandle,
+}
+
+struct SignIn {
+    responses: mpsc::Sender<Response>,
+    prompt: Option<Prompt>,
+    can_cancel: bool,
+    focus_prompt: bool,
+    progress: Option<f64>,
+    details: String,
+}
+
+enum Prompt {
+    Account {
+        id: u32,
+        username: Entity<sign_in::Input>,
+        password: Entity<sign_in::Input>,
+        use_otp: bool,
+        windows_trial: Option<bool>,
+    },
+    Otp {
+        id: u32,
+        code: Entity<sign_in::Input>,
+    },
+}
+
+impl Prompt {
+    fn first(&self) -> &Entity<sign_in::Input> {
+        match self {
+            Self::Account { username, .. } => username,
+            Self::Otp { code, .. } => code,
+        }
+    }
 }
 
 fn play_mode(cfg: &LauncherConfig) -> LaunchMode {
@@ -139,6 +175,8 @@ impl Launcher {
             message,
             alert,
             busy: false,
+            sign_in: None,
+            integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
             root_focus,
         };
@@ -302,16 +340,21 @@ impl Launcher {
         cx.notify();
     }
     fn set_cfg(&mut self, change: impl FnOnce(&mut LauncherConfig), cx: &mut Context<Self>) {
+        if self.sign_in.is_some() {
+            return;
+        }
         let mut next = self.cfg.clone();
         change(&mut next);
         match next.save() {
             Ok(()) => {
                 let route_changed = next.edition != self.cfg.edition
                     || next.native_backend != self.cfg.native_backend
+                    || next.integrated_login != self.cfg.integrated_login
                     || next.steam_trial != self.cfg.steam_trial
                     || next.wine_prefix != self.cfg.wine_prefix
                     || next.official_launcher != self.cfg.official_launcher;
                 self.cfg = next;
+                self.integrated_fallback = None;
                 if route_changed {
                     self.refresh_installation(cx);
                 }
@@ -358,13 +401,218 @@ impl Launcher {
         })
         .detach();
     }
+    fn play(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.integrated_fallback = None;
+        if self.cfg.native_backend && self.cfg.integrated_login {
+            self.start_sign_in(cx);
+        } else {
+            self.launch(play_mode(&self.cfg), cx);
+        }
+    }
+
+    fn start_sign_in(&mut self, cx: &mut Context<Self>) {
+        let cfg = self.cfg.clone();
+        let (responses, input) = mpsc::channel();
+        let (output, events) = async_channel::bounded(16);
+        self.busy = true;
+        self.sign_in = Some(SignIn {
+            responses,
+            prompt: None,
+            can_cancel: true,
+            focus_prompt: false,
+            progress: None,
+            details: String::new(),
+        });
+        self.status("Connecting to XIVLauncher.Core…", false, cx);
+        let job = cx.background_executor().spawn(async move {
+            let plan = if cfg.edition == Edition::Steam {
+                install::integrated_steam(&cfg)
+            } else {
+                integrated::companion(&cfg)
+            }?;
+            integrated::run(&cfg, plan, input, |event| {
+                output.send_blocking(event).is_ok()
+            })
+        });
+
+        let fallback = self.cfg.clone();
+        cx.spawn(async move |view, cx| {
+            while let Ok(event) = events.recv().await {
+                if view.update(cx, |s, cx| s.sign_in_event(event, cx)).is_err() {
+                    return;
+                }
+            }
+            let result = job.await;
+            let _ = view.update(cx, |s, cx| {
+                s.busy = false;
+                s.sign_in = None;
+                if let Err(error) = result {
+                    s.status(error, true, cx);
+                }
+                if s.alert {
+                    s.integrated_fallback = Some(fallback);
+                }
+                s.refresh_installation(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn sign_in_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.sign_in else {
+            return;
+        };
+        session.prompt = None;
+        session.progress = None;
+        session.details.clear();
+        session.can_cancel = false;
+        let message = match event {
+            Event::Hello { .. } => return,
+            Event::Status { stage } => match stage {
+                Stage::Preparing => "Preparing XIVLauncher.Core…",
+                Stage::Checking => "Checking for updates…",
+                Stage::SigningIn => "Signing in…",
+                Stage::StartingGame => "Starting the game…",
+            },
+            Event::Account { id } => {
+                session.prompt = Some(Prompt::Account {
+                    id,
+                    username: cx.new(|cx| sign_in::Input::new(false, false, cx)),
+                    password: cx.new(|cx| sign_in::Input::new(true, false, cx)),
+                    use_otp: false,
+                    windows_trial: (self.cfg.edition == Edition::Windows).then_some(false),
+                });
+                session.can_cancel = true;
+                session.focus_prompt = true;
+                "Sign in to Square Enix"
+            }
+            Event::Otp { id } => {
+                session.prompt = Some(Prompt::Otp {
+                    id,
+                    code: cx.new(|cx| sign_in::Input::new(true, true, cx)),
+                });
+                session.can_cancel = true;
+                session.focus_prompt = true;
+                "Enter your six-digit one-time password"
+            }
+            Event::Patch {
+                progress,
+                bytes_per_second,
+                remaining_bytes,
+            } => {
+                session.progress = progress.filter(|p| (0.0..=1.0).contains(p));
+                let speed = bytes_per_second.filter(|&speed| speed > 0);
+                let mut metrics = Vec::new();
+                if let Some(progress) = session.progress {
+                    metrics.push(format!("{:.0}%", progress * 100.0));
+                }
+                if let Some(remaining) = remaining_bytes {
+                    metrics.push(format!("{} remaining", download_size(remaining)));
+                }
+                if let Some(speed) = speed {
+                    metrics.push(format!("{}/s", download_size(speed)));
+                    if let Some(remaining) = remaining_bytes.filter(|&n| n > 0) {
+                        let seconds = remaining.div_ceil(speed);
+                        let eta = if seconds < 60 {
+                            format!("{seconds}s")
+                        } else if seconds < 3600 {
+                            format!("{}m {}s", seconds / 60, seconds % 60)
+                        } else {
+                            format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+                        };
+                        metrics.push(format!("ETA {eta}"));
+                    }
+                }
+                session.details = metrics.join(" · ");
+                if remaining_bytes == Some(0) {
+                    "Applying updates…"
+                } else {
+                    "Updating the game…"
+                }
+            }
+            Event::Error { code } => {
+                self.status(code.message(), true, cx);
+                return;
+            }
+            Event::Cancelled => "Sign-in cancelled.",
+            Event::GameStarted => "Game started.",
+            Event::Finished => "Game session ended.",
+        };
+        self.status(message, false, cx);
+    }
+
+    fn submit_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.sign_in else {
+            return;
+        };
+        let response = match &session.prompt {
+            Some(Prompt::Account {
+                id,
+                username,
+                password,
+                use_otp,
+                windows_trial,
+            }) => {
+                if username.read(cx).value().trim().is_empty()
+                    || password.read(cx).value().is_empty()
+                {
+                    self.status("Enter your Square Enix ID and password.", true, cx);
+                    return;
+                }
+                Response::Account {
+                    id: *id,
+                    username: username.update(cx, |input, _| input.take()),
+                    password: password.update(cx, |input, _| input.take()),
+                    use_otp: *use_otp,
+                    free_trial: windows_trial.unwrap_or(false),
+                }
+            }
+            Some(Prompt::Otp { id, code }) => {
+                if code.read(cx).value().len() != 6 {
+                    self.status("Enter all six digits of your one-time password.", true, cx);
+                    return;
+                }
+                Response::Otp {
+                    id: *id,
+                    code: code.update(cx, |input, _| input.take()),
+                }
+            }
+            None => return,
+        };
+        session.prompt = None;
+        session.can_cancel = false;
+        let _ = session.responses.send(response);
+        self.status("Continuing sign-in…", false, cx);
+    }
+
+    fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.sign_in.as_mut().filter(|session| session.can_cancel) {
+            session.prompt = None;
+            session.can_cancel = false;
+            let _ = session.responses.send(Response::Cancel);
+            self.status("Cancelling sign-in…", false, cx);
+        }
+    }
+
+    fn launch_external_fallback(&mut self, cx: &mut Context<Self>) {
+        if let Some(cfg) = self.integrated_fallback.take() {
+            self.launch_config(cfg, LaunchMode::Native, cx);
+        }
+    }
+
     fn launch(&mut self, mode: LaunchMode, cx: &mut Context<Self>) {
+        self.launch_config(self.cfg.clone(), mode, cx);
+    }
+
+    fn launch_config(&mut self, cfg: LauncherConfig, mode: LaunchMode, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         self.busy = true;
         self.status("Starting the selected launcher…", false, cx);
-        let cfg = self.cfg.clone();
         let steam_account = cfg.edition == Edition::Steam;
         let job = cx
             .background_executor()
@@ -385,6 +633,21 @@ impl Launcher {
             }
         }).detach();
     }
+}
+
+fn download_size(bytes: u64) -> String {
+    let mut size = bytes as f64;
+    for unit in ["B", "KiB", "MiB", "GiB"] {
+        if size < 1024.0 || unit == "GiB" {
+            return if unit == "B" {
+                format!("{bytes} B")
+            } else {
+                format!("{size:.1} {unit}")
+            };
+        }
+        size /= 1024.0;
+    }
+    unreachable!()
 }
 
 fn valid_pick(field: Field, path: &Path) -> bool {
