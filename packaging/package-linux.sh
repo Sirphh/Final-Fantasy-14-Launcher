@@ -80,7 +80,23 @@ build_appimage() {
     install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/aethergate/LICENSE"
     cp "$root/usr/share/applications/aethergate.desktop" "$root/aethergate.desktop"
     cp "$repo/assets/crystal.png" "$root/aethergate.png"
-    ln -s usr/bin/ffxiv-native-launcher "$root/AppRun"
+    cat > "$root/AppRun" <<'EOF'
+#!/bin/sh
+set -eu
+
+appdir=$(dirname -- "$(readlink -f -- "$0")")
+binary="$appdir/usr/bin/ffxiv-native-launcher"
+loader=/lib64/ld-linux-x86-64.so.2
+
+# The host libraries can interpret the host's keyboard and Compose data.
+if "$loader" --list "$binary" >/dev/null 2>&1; then
+    exec "$binary" "$@"
+fi
+
+# Use the bundled libraries for this process without changing the environment of its children.
+exec "$loader" --library-path "$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$binary" "$@"
+EOF
+    chmod 755 "$root/AppRun"
 
     mkdir -p "$root/usr/lib"
     for soname in "${!bundled_libraries[@]}"; do
@@ -89,9 +105,6 @@ build_appimage() {
         install -m644 "$lib" "$root/usr/lib/$soname"
         install -Dm644 "/usr/share/doc/$package/copyright" "$root/usr/share/doc/$package/copyright"
     done
-    # Resolve bundled libraries locally without passing LD_LIBRARY_PATH to external launchers.
-    patchelf --force-rpath --set-rpath '$ORIGIN/../lib' "$root/usr/bin/ffxiv-native-launcher"
-
     curl --fail --silent --show-error --location --retry 3 -o "$tool" \
         https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
     curl --fail --silent --show-error --location --retry 3 -o "$runtime" \

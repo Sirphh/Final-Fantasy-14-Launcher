@@ -52,7 +52,7 @@ jobs:
               apt-get install -y --no-install-recommends build-essential clang pkg-config \
                 libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
                 libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev \
-                desktop-file-utils dpkg-dev patchelf
+                desktop-file-utils dpkg-dev
               cargo build --locked --release
               install -m755 "$CARGO_TARGET_DIR/release/ffxiv-native-launcher" /out/bin/ffxiv-native-launcher
               desktop-file-validate packaging/aethergate.desktop
@@ -99,6 +99,11 @@ jobs:
             "${appimage[0]}" --appimage-extract >/dev/null
             test -f squashfs-root/aethergate.desktop
             test -f squashfs-root/aethergate.png
+            # This minimal container must exercise AppRun's bundled-library fallback.
+            if /lib64/ld-linux-x86-64.so.2 --list squashfs-root/usr/bin/ffxiv-native-launcher >/dev/null 2>&1; then
+              printf "AppImage fallback test requires a host without the launcher libraries.\n" >&2
+              exit 1
+            fi
             help=$(APPIMAGE_EXTRACT_AND_RUN=1 "${appimage[0]}" --help)
             [[ $help == *--offline* ]]
           '
