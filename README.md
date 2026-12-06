@@ -6,7 +6,17 @@ A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](
 
 ## Start
 
-From the project directory:
+Download the x86-64 package for your Linux distribution from [GitHub Releases](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases). In your download directory, replace `<version>` with the version in the filename.
+
+| Format | Install or run |
+| --- | --- |
+| **AppImage** | Run `chmod +x Aethergate-<version>-x86_64.AppImage`, then `./Aethergate-<version>-x86_64.AppImage`. On a system without FUSE, prefix the second command with `APPIMAGE_EXTRACT_AND_RUN=1`. |
+| **Debian / Ubuntu** | Run `sudo apt install ./aethergate_<version>-1_amd64.deb`, then open **Aethergate** from the desktop menu. |
+| **Fedora** | Run `sudo dnf install ./aethergate-<version>-1.x86_64.rpm`, then open **Aethergate** from the desktop menu. |
+
+The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configuration, and XKB keyboard layout data. The `SHA256SUMS` release asset contains the SHA-256 hash for each package.
+
+To build from source, run:
 
 ```sh
 cargo build --locked --release
@@ -64,6 +74,12 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 - Official promotional images and article thumbnails load from the public Lodestone at runtime for noncommercial use. © SQUARE ENIX. [FFXIV Materials Usage Policy](https://support.na.square-enix.com/rule.php?id=5382&la=1&tag=authc)
 
 ## Development
+
+### Publishing packages
+
+Set the release version in `Cargo.toml` and update `Cargo.lock`. Publish a GitHub Release from a commit containing the packaging workflow, with a matching tag such as `v0.1.0` or `v0.2.0-rc.1`. The **Linux release packages** workflow attaches the AppImage, DEB, RPM, and `SHA256SUMS` to the published release. Post-publication uploads require mutable releases. A manual run from the Actions tab builds the same packages and makes them available from the run’s **Artifacts** section.
+
+### Local checks
 
 ```sh
 cargo fmt --all --check
