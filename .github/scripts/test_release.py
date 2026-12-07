@@ -1,10 +1,12 @@
+from contextlib import redirect_stderr
 from datetime import date
+import io
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from release import changelog_entry, next_version, version_key
+from release import changelog_entry, next_version, normalize_github_url, version_key
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -86,7 +88,128 @@ class ReleaseVersionTests(unittest.TestCase):
             notes = (root / "notes.md").read_text()
             self.assertIn("Add beta feature", notes)
             self.assertIn("Polish release", notes)
+            self.assertIn("compare/v1.0.0...v1.1.0", notes)
             self.assertIn("## [1.0.0]", (root / "CHANGELOG.md").read_text())
+
+    def test_ordinary_commit_fallback_and_omits_empty_sections(self):
+        entry = changelog_entry(
+            "0.4.0",
+            [
+                "Support custom artwork rotation",
+                "Improve Wayland window sizing",
+                "Codex/cinematic launcher (#3)",
+                "Resolve crash when opening settings",
+                "Fix clippy warnings",
+                "Update GitHub Actions workflow",
+                "Add unit tests for config",
+                "Bump gpui from 0.2.1 to 0.2.2",
+                "Release Aethergate 0.3.0",
+                "Merge pull request #12 from Sirphh/theme-updates",
+            ],
+            "",
+            date(2026, 12, 7),
+            previous="v0.3.0",
+            repo_url="https://github.com/Sirphh/Final-Fantasy-14-Launcher",
+        )
+        self.assertIn("### Added\n\n- Support custom artwork rotation", entry)
+        self.assertIn("### Changed\n\n- Improve Wayland window sizing\n- Codex/cinematic launcher (#3)", entry)
+        self.assertIn("### Fixed\n\n- Resolve crash when opening settings", entry)
+        self.assertNotIn("### Security", entry)
+        self.assertNotIn("### Removed", entry)
+        self.assertNotIn("- None.", entry)
+        for internal in ("clippy", "GitHub Actions", "unit tests", "Bump gpui", "Release Aethergate", "Merge pull request"):
+            self.assertNotIn(internal, entry)
+        self.assertIn(
+            "**Full changelog:** [v0.3.0...v0.4.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.3.0...v0.4.0)",
+            entry,
+        )
+        self.assertEqual(
+            normalize_github_url("git@github.com:Sirphh/Final-Fantasy-14-Launcher.git"),
+            "https://github.com/Sirphh/Final-Fantasy-14-Launcher",
+        )
+        self.assertEqual(
+            normalize_github_url("https://github.com/Sirphh/Final-Fantasy-14-Launcher.git"),
+            "https://github.com/Sirphh/Final-Fantasy-14-Launcher",
+        )
+
+    def test_v0_2_1_to_v0_3_0_commit_regression(self):
+        commits = [
+            "chore(release): v0.3.0",
+            "Handle companion disconnects during cancellation",
+            "Add guided setup, updates and automated releases",
+            "Add launcher themes and responsive Home controls",
+        ]
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            entry = changelog_entry(
+                "0.3.0",
+                commits,
+                "Release highlights.",
+                date(2026, 12, 7),
+                previous="v0.2.1",
+                repo_url="https://github.com/Sirphh/Final-Fantasy-14-Launcher",
+            )
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertIn("Release highlights.", entry)
+        self.assertIn(
+            "### Added\n\n"
+            "- Add guided setup, updates and automated releases\n"
+            "- Add launcher themes and responsive Home controls",
+            entry,
+        )
+        self.assertIn(
+            "### Fixed\n\n- Handle companion disconnects during cancellation",
+            entry,
+        )
+        for empty in ("### Changed", "### Security", "### Removed", "- None.", "chore(release)"):
+            self.assertNotIn(empty, entry)
+        self.assertIn(
+            "**Full changelog:** [v0.2.1...v0.3.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.2.1...v0.3.0)",
+            entry,
+        )
+
+    def test_warns_when_no_meaningful_changes_detected(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            entry = changelog_entry(
+                "0.3.1",
+                ["ci: Refresh workflow cache", "Release Aethergate 0.3.0"],
+                "",
+                date(2026, 12, 7),
+                previous="v0.3.0",
+            )
+        self.assertIn("Warning: no meaningful changes detected", stderr.getvalue())
+        self.assertNotIn("- None.", entry)
+        self.assertNotIn("### Added", entry)
+        self.assertIn("compare/v0.3.0...v0.3.1", entry)
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            manual = changelog_entry("0.3.1", ["ci: Refresh workflow cache"], "Manual note.", date(2026, 12, 7))
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertIn("Manual note.", manual)
+
+        script = Path(__file__).resolve().with_name("release.py")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def run(*args):
+                return subprocess.run(args, cwd=root, check=True, text=True, capture_output=True)
+
+            (root / "Cargo.toml").write_text('[package]\nname = "aethergate"\nversion = "0.3.0"\n')
+            (root / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "aethergate"\nversion = "0.3.0"\n')
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.3.0]\n")
+            run("git", "init")
+            run("git", "remote", "add", "origin", "git@github.com:example/aethergate.git")
+            run("git", "add", ".")
+            commit = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit")
+            run(*commit, "-m", "Initial")
+            run("git", "tag", "v0.3.0")
+            run(*commit, "--allow-empty", "-m", "ci: Update workflow cache")
+            prepared = run("python3", str(script), "prepare", "patch", "stable", "--notes-file", "notes.md")
+            self.assertEqual(prepared.stdout.strip(), "0.3.1")
+            self.assertIn("Warning: no meaningful changes detected", prepared.stderr)
+            self.assertIn("https://github.com/example/aethergate/compare/v0.3.0...v0.3.1", (root / "notes.md").read_text())
 
 
 if __name__ == "__main__":

@@ -2,9 +2,11 @@
 
 import argparse
 from datetime import date, datetime, timezone
+import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 
 
@@ -15,12 +17,71 @@ VERSION = re.compile(
 CHANNELS = ("beta", "rc", "stable")
 BUMPS = ("major", "minor", "patch")
 SECTIONS = {
-    "feat": "Added", "perf": "Changed", "change": "Changed",
-    "fix": "Fixed", "security": "Security", "remove": "Removed",
+    "feat": "Added",
+    "feature": "Added",
+    "add": "Added",
+    "perf": "Changed",
+    "change": "Changed",
+    "refactor": "Changed",
+    "docs": "Changed",
+    "doc": "Changed",
+    "style": "Changed",
+    "design": "Changed",
+    "improve": "Changed",
+    "update": "Changed",
+    "revert": "Changed",
+    "fix": "Fixed",
+    "bugfix": "Fixed",
+    "hotfix": "Fixed",
+    "security": "Security",
+    "sec": "Security",
+    "remove": "Removed",
+    "deprecate": "Removed",
 }
 HEADINGS = ("Added", "Changed", "Fixed", "Security", "Removed")
 CONVENTIONAL = re.compile(r"([a-z]+)(?:\(([^()]+)\))?(!)?: (.+)")
-INTERNAL = {"build", "ci", "deps", "release", "test", "tests"}
+INTERNAL = {"build", "ci", "chore", "deps", "release", "test", "tests"}
+DEFAULT_REPO_URL = "https://github.com/Sirphh/Final-Fantasy-14-Launcher"
+
+ORDINARY_INTERNAL = (
+    re.compile(r"^release(?:\s+aethergate)?\s+v?\d+\.\d+\.\d+(?:[-+][0-9a-z.-]+)?$", re.I),
+    re.compile(r"^(?:prepare|cut|tag|publish)\s+(?:aethergate\s+)?(?:release\s+)?v?\d+\.\d+\.\d+", re.I),
+    re.compile(r"^(?:bump|set|update)\s+(?:crate\s+|package\s+)?version(?:\s+to\s+v?\d+\.\d+\.\d+.*)?$", re.I),
+    re.compile(r"^merge\s+(?:pull request|branch|remote-tracking branch)\b", re.I),
+    re.compile(r'^revert\s+"chore\(release\):', re.I),
+    re.compile(r"^(?:add|fix|update|configure|refactor|simplify|clean\s+up|remove)\s+(?:github\s+actions|ci\b|workflows?\b)", re.I),
+    re.compile(r"^(?:fix|resolve|silence|address)\s+(?:clippy|linter|lint|compiler)\s+warnings?\b", re.I),
+    re.compile(r"^(?:run|apply|fix)\s+(?:cargo\s+)?(?:fmt|rustfmt|formatting)\b", re.I),
+    re.compile(r"^bump\s+\S+\s+from\s+\S+\s+to\s+\S+", re.I),
+    re.compile(r"^(?:update|refresh)\s+cargo\.lock\b", re.I),
+    re.compile(r"^(?:add|fix|update|clean\s+up)\s+(?:unit|integration|regression)\s+tests?\b", re.I),
+)
+
+ORDINARY_SECURITY = (
+    re.compile(r"^security\b", re.I),
+    re.compile(
+        r"\b(?:security|vulnerabilit(?:y|ies)|cve-\d+-\d+|xss|csrf|ssrf|injection|harden(?:s|ed|ing)?|sanitiz(?:e|es|ed|ing))\b",
+        re.I,
+    ),
+)
+ORDINARY_REMOVED = re.compile(
+    r"^(?:remove|removes|removed|delete|deletes|deleted|drop|drops|dropped|deprecate|deprecates|deprecated|retire|retires|retired)\b",
+    re.I,
+)
+ORDINARY_FIXED = (
+    re.compile(
+        r"^(?:fix|fixes|fixed|bugfix|hotfix|resolve|resolves|resolved|repair|repairs|repaired|correct|corrects|corrected|prevent|prevents|prevented|patch|patches|patched|mitigate|mitigates|mitigated|avoid|avoids|avoided|recover|recovers|recovered)\b",
+        re.I,
+    ),
+    re.compile(
+        r"^(?:handle|handles|handled|guard|guards|guarded)\b.*\b(?:disconnects?|errors?|failures?|crashes?|races?|timeouts?|panics?|hangs?|deadlocks?|broken|eof|interrupts?)\b",
+        re.I,
+    ),
+)
+ORDINARY_ADDED = re.compile(
+    r"^(?:add|adds|added|support|supports|supported|introduce|introduces|introduced|implement|implements|implemented|create|creates|created|enable|enables|enabled|allow|allows|allowed|provide|provides|provided)\b",
+    re.I,
+)
 
 
 def git(*args):
@@ -98,28 +159,78 @@ def release_tags():
     return tags
 
 
-def changelog_entry(version, history, notes, today: date):
+def normalize_github_url(remote: str):
+    cleaned = remote.strip().rstrip("/")
+    match = re.fullmatch(
+        r"(?:https?://github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+/[^/\s]+?)(?:\.git)?",
+        cleaned,
+        re.I,
+    )
+    if match:
+        return f"https://github.com/{match.group(1)}"
+    return None
+
+
+def github_repo_url():
+    try:
+        origin = git("remote", "get-url", "origin")
+    except (OSError, subprocess.CalledProcessError):
+        origin = ""
+    if normalized := normalize_github_url(origin):
+        return normalized
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if re.fullmatch(r"[^/\s]+/[^/\s]+", repo):
+        return f"https://github.com/{repo}"
+    return DEFAULT_REPO_URL
+
+
+def classify_subject(subject: str):
+    cleaned = " ".join(subject.split())
+    if not cleaned:
+        return None
+    if match := CONVENTIONAL.fullmatch(cleaned):
+        kind, scope, breaking, title = match.groups()
+        scopes = {part.lower() for part in re.split(r"[,/\s]+", scope) if part} if scope else set()
+        if kind in INTERNAL or scopes & INTERNAL:
+            return None
+        category = SECTIONS.get(kind, "Changed")
+        return category, (f"**Breaking:** {title}" if breaking else title)
+
+    if any(pattern.search(cleaned) for pattern in ORDINARY_INTERNAL):
+        return None
+    if any(pattern.search(cleaned) for pattern in ORDINARY_SECURITY):
+        return "Security", cleaned
+    if ORDINARY_REMOVED.search(cleaned):
+        return "Removed", cleaned
+    if any(pattern.search(cleaned) for pattern in ORDINARY_FIXED):
+        return "Fixed", cleaned
+    if ORDINARY_ADDED.search(cleaned):
+        return "Added", cleaned
+    return "Changed", cleaned
+
+
+def changelog_entry(version, history, notes, today: date, previous=None, repo_url=None):
     entries = {heading: [] for heading in HEADINGS}
     for subject in history:
-        match = CONVENTIONAL.fullmatch(subject)
-        if not match:
+        classified = classify_subject(subject)
+        if not classified:
             continue
-        kind, scope, breaking, title = match.groups()
-        if scope in INTERNAL or kind in INTERNAL:
-            continue
-        category = SECTIONS.get(kind) or ("Changed" if breaking else None)
-        if category:
-            title = f"**Breaking:** {title}" if breaking else title
-            if title not in entries[category]:
-                entries[category].append(title)
+        category, title = classified
+        if title not in entries[category]:
+            entries[category].append(title)
+    if not any(entries.values()) and not notes.strip():
+        print(f"Warning: no meaningful changes detected for {version}.", file=sys.stderr)
     lines = [f"## [{version}] - {today.isoformat()}"]
     if notes.strip():
         lines.extend(("", notes.strip()))
     for heading, titles in entries.items():
+        if not titles:
+            continue
         lines.extend(("", f"### {heading}", ""))
         lines.extend(f"- {title}" for title in titles)
-        if not titles:
-            lines.append("- None.")
+    if previous:
+        base = (repo_url or DEFAULT_REPO_URL).rstrip("/")
+        lines.extend(("", f"**Full changelog:** [{previous}...v{version}]({base}/compare/{previous}...v{version})"))
     return "\n".join(lines) + "\n"
 
 
@@ -143,6 +254,7 @@ def prepare(bump, channel, notes, notes_file):
     entry = changelog_entry(
         candidate, git("log", "--no-merges", "--format=%s", history_range).splitlines(),
         notes, datetime.now(timezone.utc).date(),
+        previous=previous, repo_url=github_repo_url(),
     )
     changelog = Path("CHANGELOG.md")
     contents = changelog.read_text()
