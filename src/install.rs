@@ -44,8 +44,8 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             }
         }
         Edition::Windows if config.native_backend => {
-            let runtime = if config.integrated_login {
-                match ffxiv_native_launcher::integrated::companion(config) {
+            let runtime = if config.uses_integrated_sign_in() {
+                match ffxiv_native_launcher::integrated::companion(&config.companion_command) {
                     Ok(_) => "Integrated companion detected",
                     Err(_) => "Integrated companion executable unavailable",
                 }
@@ -95,25 +95,48 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
     }
 }
 
-pub fn integrated_steam(config: &LauncherConfig) -> Result<CommandSpec, String> {
-    let plan = ffxiv_native_launcher::integrated::companion(config)?;
-    let ready = steam_roots(Some(&plan)).into_iter().any(|root| {
-        steam_tool(&root, config.steam_app_id()).as_deref() == Some("xlm")
-            && root
-                .join("compatibilitytools.d/XLM/prelaunch.d/aethergate.sh")
-                .is_file()
-            && root
-                .join("compatibilitytools.d/XLM/aethergate/xlcore/XIVLauncher.Core")
-                .is_file()
-    });
-    if !ready {
-        return Err("Select XLCore [XLM] for this Steam library entry and install the Aethergate hook and companion in native Steam.".into());
-    }
-    Ok(plan)
-}
-
 fn is_flatpak(plan: &CommandSpec) -> bool {
     plan.args.first().is_some_and(|arg| arg == "run")
+}
+
+pub fn integrated_steam(config: &LauncherConfig) -> Result<(CommandSpec, CommandSpec), String> {
+    let steam = build_command(config, play_mode(config))?;
+    if is_flatpak(&steam) || config.steam_command != Path::new("steam") {
+        return Err("Integrated Steam sign-in needs native Steam. Choose the external launcher for this Steam setup.".into());
+    }
+    let app = config.steam_app_id();
+    let root = steam_roots(Some(&steam))
+        .into_iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .find(|root| {
+            let tool = root.join("compatibilitytools.d/XLM");
+            steam_tool(root, app).as_deref() == Some("xlm")
+                && tool.join("prelaunch.d/aethergate.sh").is_file()
+                && tool.join("aethergate/steam-bridge").is_file()
+                && tool.join("aethergate/xlcore/XIVLauncher.Core").is_file()
+        })
+        .ok_or("Select XLCore [XLM] for the Steam entry and install the Aethergate Steam bridge and companion.")?;
+    let tool = root.join("compatibilitytools.d/XLM");
+    let binary = tool.join("aethergate/xlcore/XIVLauncher.Core");
+    let mut companion = ffxiv_native_launcher::integrated::companion(&binary)?;
+    let game = libraries(&root)
+        .into_iter()
+        .find_map(|library| library_game(&library, app))
+        .unwrap_or_default();
+    companion
+        .env
+        .insert("STEAM_COMPAT_INSTALL_PATH".into(), game.into_os_string());
+    companion
+        .env
+        .insert("STEAM_COMPAT_APP_ID".into(), app.into());
+    companion.env.insert("XL_SCT".into(), "1".into());
+    let mut path = vec![tool.join("aethergate/xlcore"), tool.join("xlcore")];
+    path.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    companion.env.insert(
+        "PATH".into(),
+        env::join_paths(path).map_err(|e| e.to_string())?,
+    );
+    Ok((steam, companion))
 }
 
 fn version(path: &Path) -> Option<String> {

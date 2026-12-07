@@ -1,11 +1,12 @@
 diff --git a/src/XIVLauncher.Core/CompanionSession.cs b/src/XIVLauncher.Core/CompanionSession.cs
 new file mode 100644
-index 0000000..9736502
+index 0000000..b1a4791
 --- /dev/null
 +++ b/src/XIVLauncher.Core/CompanionSession.cs
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,332 @@
 +/* SPDX-License-Identifier: GPL-3.0-only */
 +using System.Net.Sockets;
++using System.Runtime.InteropServices;
 +using System.Security.Cryptography;
 +using System.Text.Json;
 +using System.Threading.Channels;
@@ -18,9 +19,35 @@ index 0000000..9736502
 +/// <summary>One Aethergate launch on a private Linux Unix-domain socket.</summary>
 +internal sealed class CompanionSession(Socket socket, uint? steamAppId) : IDisposable
 +{
-+    private const int Version = 1;
++    private const int Version = 2;
 +    private const int MaxFrame = 8192;
-+    internal const string SocketPrefix = "--aethergate-socket=";
++    internal const string StdinOption = "--aethergate-stdin";
++    internal const string SteamAppOption = "--aethergate-steam-app=";
++    private const int Stdin = 0;
++    private const int SetFd = 2;
++    private const int CloseOnExec = 1;
++    private const int SocketLevel = 1;
++    private const int PeerCredentialsOption = 17;
++
++    [StructLayout(LayoutKind.Sequential)]
++    private struct PeerCredentials
++    {
++        public int Pid;
++        public uint Uid;
++        public uint Gid;
++    }
++
++    [DllImport("libc", ExactSpelling = true)]
++    private static extern int getsockopt(int fd, int level, int name, out PeerCredentials value, ref uint size);
++
++    [DllImport("libc", ExactSpelling = true)]
++    private static extern int fcntl(int fd, int command, int flags);
++
++    [DllImport("libc", ExactSpelling = true)]
++    private static extern int getppid();
++
++    [DllImport("libc", ExactSpelling = true)]
++    private static extern uint geteuid();
 +
 +    private readonly NetworkStream stream = new(socket, ownsSocket: true) { WriteTimeout = 3000 };
 +    private readonly CancellationTokenSource stop = new();
@@ -35,25 +62,38 @@ index 0000000..9736502
 +    public uint? SteamAppId { get; } = steamAppId;
 +    public string FailureCode { get; private set; } = "setup";
 +
-+    public static async Task<int> Run(string path)
++    public static async Task<int> Run(string[] args)
 +    {
 +        try
 +        {
-+            if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(path))
++            if (!OperatingSystem.IsLinux())
 +                return 2;
 +
 +            uint? appId = null;
-+            if (CoreEnvironmentSettings.IsSteamCompatTool)
++            var steamApp = args.FirstOrDefault(arg => arg.StartsWith(SteamAppOption, StringComparison.Ordinal));
++            if (steamApp is not null)
 +            {
-+                if (!uint.TryParse(Environment.GetEnvironmentVariable("STEAM_COMPAT_APP_ID"), out var app)
-+                    || app is not (Program.STEAM_APP_ID or Program.STEAM_APP_ID_FT))
++                if (!uint.TryParse(steamApp[SteamAppOption.Length..], out var parsed)
++                    || parsed is not (Program.STEAM_APP_ID or Program.STEAM_APP_ID_FT))
 +                    return 2;
-+                appId = app;
++                appId = parsed;
 +            }
 +
-+            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
++            // Aethergate duped the private socket onto stdin for this process only.
++            // Prevent the descriptor from reaching Wine, patch workers, or the game.
++            using var handle = new SafeSocketHandle((IntPtr)Stdin, ownsHandle: true);
++            var size = (uint)Marshal.SizeOf<PeerCredentials>();
++            if (fcntl(Stdin, SetFd, CloseOnExec) != 0
++                || getsockopt(Stdin, SocketLevel, PeerCredentialsOption, out var peer, ref size) != 0
++                || size != (uint)Marshal.SizeOf<PeerCredentials>() || peer.Pid <= 0
++                || peer.Pid != getppid() || peer.Uid != geteuid())
++                return 2;
++
++            using var socket = new Socket(handle);
++            if (!socket.Connected || socket.AddressFamily != AddressFamily.Unix || socket.SocketType != SocketType.Stream)
++                return 2;
++
 +            using var handshake = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), handshake.Token).ConfigureAwait(false);
 +            using var session = new CompanionSession(socket, appId);
 +            session.Send(new { type = "hello", version = Version, capabilities = new[] { "login", "patch", "cancel_prompt" }, steam_app_id = appId });
 +            using var start = await session.ReadFrame(handshake.Token).ConfigureAwait(false);
@@ -714,24 +754,18 @@ index 7799452..f3cd26f 100644
          this.LoadingPage.Line1 = line1;
          this.LoadingPage.Line2 = line2;
 diff --git a/src/XIVLauncher.Core/Program.cs b/src/XIVLauncher.Core/Program.cs
-index 97b2e67..fd0b441 100644
+index 97b2e67..1370d30 100644
 --- a/src/XIVLauncher.Core/Program.cs
 +++ b/src/XIVLauncher.Core/Program.cs
-@@ -178,7 +178,75 @@ sealed class Program
+@@ -178,7 +178,69 @@ sealed class Program
          };
      }
  
 -    private static void Main(string[] args)
 +    private static int Main(string[] args)
 +    {
-+        var request = args.FirstOrDefault(arg => arg.StartsWith(CompanionSession.SocketPrefix, StringComparison.Ordinal));
-+        var socket = request?[CompanionSession.SocketPrefix.Length..]
-+                     ?? Environment.GetEnvironmentVariable("AETHERGATE_XLCORE_SOCKET");
-+        if (socket is not null)
-+        {
-+            Environment.SetEnvironmentVariable("AETHERGATE_XLCORE_SOCKET", null);
-+            return CompanionSession.Run(socket).GetAwaiter().GetResult();
-+        }
++        if (args.Contains(CompanionSession.StdinOption, StringComparer.Ordinal))
++            return CompanionSession.Run(args).GetAwaiter().GetResult();
 +
 +        RunGui(args);
 +        return 0;

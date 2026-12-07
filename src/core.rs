@@ -195,8 +195,12 @@ impl CommandSpec {
 
     /// Pass each argument unchanged, even when paths contain shell characters or spaces.
     pub fn spawn(&self) -> Result<std::process::Child, String> {
+        self.spawn_with_stdin(Stdio::null())
+    }
+
+    pub(crate) fn spawn_with_stdin(&self, stdin: Stdio) -> Result<std::process::Child, String> {
         let mut cmd = Command::new(&self.program);
-        cmd.args(&self.args).envs(&self.env).stdin(Stdio::null());
+        cmd.args(&self.args).envs(&self.env).stdin(stdin);
         if let Some(dir) = &self.current_dir {
             cmd.current_dir(dir);
         }
@@ -337,6 +341,10 @@ fn detect_boot(prefix: &Path) -> Option<PathBuf> {
 }
 
 impl LauncherConfig {
+    pub fn uses_integrated_sign_in(&self) -> bool {
+        self.native_backend && self.integrated_login
+    }
+
     pub fn steam_app_id(&self) -> &'static str {
         if self.steam_trial { "312060" } else { "39210" }
     }

@@ -1140,10 +1140,11 @@ impl Launcher {
 
     fn current_route(&self) -> &'static str {
         let steam = self.cfg.edition == Edition::Steam;
-        let integrated = self.cfg.native_backend && self.cfg.integrated_login;
         match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
-            (true, true, _) if integrated => "Steam · Integrated sign-in",
-            (false, true, _) if integrated => "Windows · Integrated sign-in",
+            (true, true, _) if self.cfg.uses_integrated_sign_in() => "Steam · Integrated sign-in",
+            (false, true, _) if self.cfg.uses_integrated_sign_in() => {
+                "Windows · Integrated sign-in"
+            }
             (true, true, _) => "Steam · XLCore [XLM]",
             (true, false, true) => "Steam · Free Trial",
             (true, false, false) => "Steam · Full Game",
@@ -1395,7 +1396,7 @@ impl Launcher {
                         ),
                 );
         let engine = self.cfg.native_backend;
-        let integrated = engine && self.cfg.integrated_login;
+        let integrated = self.cfg.uses_integrated_sign_in();
         let cards = div().flex().gap_3();
         let cards = if compact {
             cards.flex_col()
@@ -1425,7 +1426,7 @@ impl Launcher {
                     )),
             )
             .child(text(
-                "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM]. Flatpak Steam uses the external launcher.",
+                "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM].",
                 13.,
                 palette.muted,
             ))

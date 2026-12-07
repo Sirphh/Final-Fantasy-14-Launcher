@@ -9,9 +9,9 @@ For auto-login, open XIVLauncher.Core once, select the account for your edition,
 | Aethergate and route | Integrated sign-in | External route |
 | --- | --- | --- |
 | Native Linux x86-64, Square Enix Windows account or trial, locally built companion | Yes | Native XIVLauncher.Core, its Flatpak, or the official launcher via Wine |
-| Native Linux x86-64, native Steam, Steam Full Game (`39210`) or Free Trial (`312060`), XLM 0.4.0 with the Aethergate hook and local companion | Yes | Stock XLCore [XLM] or the official Steam path with a supported compatibility tool |
-| Steam Flatpak or Snap, custom Steam runner, or a sandboxed Aethergate package | External only | Use the external route with the appropriate Steam or package setup |
-| Standalone XIVLauncher.Core Flatpak, stock XIVLauncher.Core or stock XLM without the hook | External only | Use the existing external route |
+| Native Steam Full Game (`39210`) or Free Trial (`312060`), XLM 0.4.0 with the Aethergate hook, bridge and compatible companion | Yes | Stock XLCore [XLM] or the official Steam path with a supported compatibility tool |
+| Steam Flatpak, Snap, or a custom Steam runner | External only | Use the external route with the appropriate Steam or package setup |
+| Standalone XIVLauncher.Core Flatpak or stock XIVLauncher.Core | External only | Use the existing external route |
 | Official Steam or Square Enix Wine launcher | External only | Steam hands off to its selected compatibility tool. Wine starts the official launcher. |
 
 Integrated `--offline` still lets Play contact the login and update services. `--offline` controls Lodestone requests. `--launch` keeps the display-free external handoff and its existing wait and exit behavior. For a saved Integrated sign-in selection it starts the corresponding external XIVLauncher.Core route.
@@ -45,32 +45,33 @@ cp -a "$xlcore_src/publish/." "$HOME/.local/lib/aethergate-xlcore/"
 ln -s "$HOME/.local/lib/aethergate-xlcore/XIVLauncher.Core" "$HOME/.local/bin/xivlauncher-core-aethergate"
 ```
 
-The symlink command expects a new destination. For an existing installation, update the same directory. Ensure the desktop session includes `~/.local/bin` on `PATH`, or set `companion_command` in Aethergate’s `config.toml` to the absolute path of the compatible executable. The external launcher continues to use its own discovery rules. You can run the patched `XIVLauncher.Core` directly without any companion options to open its configuration window.
+The symlink command expects a new destination. For an existing installation, rebuild and update the companion in the same directory for protocol version 2. Ensure the desktop session includes `~/.local/bin` on `PATH`, or set `companion_command` in Aethergate’s `config.toml` to the absolute path of the compatible executable. The external launcher continues to use its own discovery rules. You can run the patched `XIVLauncher.Core` directly to open its configuration window.
 
 ### Steam account
 
-Install native XLM 0.4.0 using the XIVLauncher guide and select **XLCore [XLM]** for the FFXIV entry in the Steam client. Use the entry that matches the linked account. From Aethergate’s root, install its prelaunch hook and a separate copy of the locally built companion. These files leave XLM’s upstream installation and normal Steam Play behavior available. [XIVLauncher Linux installation guide](https://goatcorp.github.io/faq/steamdeck.html) · [XLM 0.4.0 prelaunch hooks](https://github.com/Blooym/xlm/tree/v0.4.0#pre--post-launch-scripts-advanced--experimental)
+Select **XLCore [XLM]** in the Steam compatibility settings for the entry that matches your linked service account. Install the updated hook, the Aethergate executable as the bridge, and the companion you built above. Run these commands from the repository root in the shell where you built the companion. If you use an installed Aethergate executable, link to that executable in place of the `target/debug` build. [XIVLauncher Linux installation guide](https://goatcorp.github.io/faq/steamdeck.html)
 
 ```sh
 xlm_dir="$HOME/.steam/root/compatibilitytools.d/XLM"
 test -x "$xlm_dir/xlm" && test -f "$xlm_dir/xlm.sh"
 install -Dm644 packaging/xlm/aethergate.sh "$xlm_dir/prelaunch.d/aethergate.sh"
 mkdir -p "$xlm_dir/aethergate/xlcore"
+ln -sfn "$PWD/target/debug/ffxiv-native-launcher" "$xlm_dir/aethergate/steam-bridge"
 cp -a "$xlcore_src/publish/." "$xlm_dir/aethergate/xlcore/"
 ```
 
-Run Aethergate as the same desktop user as Steam, with a private `XDG_RUNTIME_DIR`. Aethergate starts `steam -applaunch` for the selected library entry. XLM’s hook recognizes the launch request and uses the local build with its normal Steam compatibility environment. XLM 0.4.0 still fetches release metadata when its local launcher update is skipped. Its launcher update UI is bypassed as long as the installed companion is present. A regular Steam start uses the ordinary XLM path. Remove the Aethergate hook and payload to uninstall the integration.
+Run Aethergate as the same desktop user as native Steam, with a private `XDG_RUNTIME_DIR`. The hook keeps the selected Steam entry active while Aethergate runs the companion. The bridge sends the library app ID and waits, while the sign-in form talks directly to the companion over its inherited socket. Launching the game directly from Steam follows XLM’s regular startup.
 
-## Local protocol, version 1
+## Local protocol, version 2
 
-The frontend creates a Unix-domain socket in a per-launch directory with mode `0700`. The socket is mode `0600`, the accepted connection must have the same effective user ID, and the endpoint is removed after connection. Only the socket path crosses the process launch boundary. Responses are newline-delimited UTF-8 JSON, with a limit of 8,192 bytes per frame including the newline.
+The frontend creates an anonymous Unix-domain socket pair and passes its peer endpoint to the selected companion on standard input. There is no listening pathname. The companion checks the kernel-reported peer PID and effective UID against its parent and sets the descriptor to close on exec before starting other programs. Responses are newline-delimited UTF-8 JSON, with a limit of 8,192 bytes per frame including the newline.
 
 | Sender | Message type | Fields and behavior |
 | --- | --- | --- |
-| Companion | `hello` | `version: 1`, `capabilities: ["login", "patch", "cancel_prompt"]`, `steam_app_id` for a Steam session or `null` for a direct session |
-| Aethergate | `start` | `version: 1`. Begin work only after the frontend accepts the capabilities and library entry. |
+| Companion | `hello` | `version: 2`, `capabilities: ["login", "patch", "cancel_prompt"]`, and `steam_app_id` for Steam accounts |
+| Aethergate | `start` | `version: 2`. Begin work after the frontend accepts the protocol version and capabilities. |
 | Companion | `status` | `stage` is `preparing`, `checking`, `signing_in`, or `starting_game`. |
-| Companion → Aethergate → Companion | `account` | The companion sends an `id`. The response echoes it with `username`, `password`, `use_otp`, and `free_trial`. Steam trial status comes from the library entry. |
+| Companion → Aethergate → Companion | `account` | The companion sends an `id`. The response echoes it with `username`, `password`, `use_otp`, and `free_trial`. |
 | Companion → Aethergate → Companion | `otp` | The companion sends an `id`. The response echoes it with a six-digit `code`. |
 | Companion | `patch` | Optional `progress` from 0 through 1, `remaining_bytes`, and `bytes_per_second`. Aethergate derives ETA when both byte counts and a positive speed are available. |
 | Aethergate → Companion | `cancel` | Available before the connection or while the companion is waiting for a prompt response. `cancelled` ends the session. |
@@ -81,4 +82,4 @@ The companion keeps account responses in memory and uses the existing keyring on
 
 ## Verification
 
-Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, and `cargo test --locked --no-default-features` on a Linux environment that allows local Unix sockets. The fixtures cover saved-login sequencing, account and OTP responses, optional patch data, game handoff, incompatible versions, cancellation, and disconnects. The CLI checks cover the external quick-launch fallback. An isolated X11 smoke test exercised the forms, patch metrics, failure recovery, external fallback, and a fixture game handoff. The built Windows-account companion opened an account prompt in Aethergate with no second window, and an isolated keyring confirmed that saved credentials selected the auto-login path. The real Steam Free Trial entry reached the compiled companion through native Steam and XLM 0.4.0. A disposable profile verified protocol negotiation, Steam initialization, the account prompt, and cancellation. The Steam Full Game path is covered by route fixtures. Live checks remain for authenticated Square Enix Windows and Steam sessions, including applying a real game patch and starting the game.
+Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, and `cargo test --locked --no-default-features` on Linux with local Unix sockets enabled. The fixtures cover the inherited socket, saved-login sequencing, account and OTP responses, optional patch data, game handoff, incompatible versions, cancellation, and disconnects. The CLI checks cover the external quick-launch fallback.

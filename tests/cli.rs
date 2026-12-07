@@ -60,3 +60,46 @@ fn quick_launch_with_integrated_gui_preference_keeps_external_handoff() {
     );
     assert_eq!(out.stdout, b"external handoff");
 }
+
+#[test]
+fn steam_bridge_reports_the_library_entry_and_holds_it_open_without_a_window() {
+    use std::{io::Read, os::unix::net::UnixListener, time::Duration};
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("entry");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ffxiv-native-launcher"))
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("DISPLAY")
+        .env("STEAM_COMPAT_APP_ID", "312060")
+        .arg("--steam-bridge")
+        .arg(&path)
+        .spawn()
+        .unwrap();
+
+    listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Steam bridge did not connect"
+                );
+                assert!(child.try_wait().unwrap().is_none(), "Steam bridge exited");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("could not accept the Steam bridge: {error}"),
+        }
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut bytes = [0; 4];
+    stream.read_exact(&mut bytes).unwrap();
+    assert_eq!(u32::from_be_bytes(bytes), 312060);
+    assert!(child.try_wait().unwrap().is_none());
+    drop(stream);
+    assert!(child.wait().unwrap().success());
+}

@@ -127,6 +127,7 @@ pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut child = Command::new("curl")
         .args([
             "-q",
+            "--globoff",
             "--proto",
             "=https",
             "--fail",

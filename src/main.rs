@@ -4,6 +4,7 @@ mod cli;
 mod install;
 mod lodestone;
 mod sign_in;
+mod steam_sign_in;
 mod ui;
 
 use ffxiv_native_launcher::core::{
@@ -444,7 +445,7 @@ impl Launcher {
             return;
         }
         self.integrated_fallback = None;
-        if self.cfg.native_backend && self.cfg.integrated_login {
+        if self.cfg.uses_integrated_sign_in() {
             self.start_sign_in(cx);
         } else {
             self.launch(play_mode(&self.cfg), cx);
@@ -466,12 +467,18 @@ impl Launcher {
         });
         self.status("Connecting to XIVLauncher.Core…", false, cx);
         let job = cx.background_executor().spawn(async move {
-            let plan = if cfg.edition == Edition::Steam {
-                install::integrated_steam(&cfg)
+            let (plan, lease) = if cfg.edition == Edition::Steam {
+                let (steam, companion) = install::integrated_steam(&cfg)?;
+                let Some(lease) = steam_sign_in::start_entry(steam, cfg.steam_app_id(), &input)?
+                else {
+                    let _ = output.send_blocking(Event::Cancelled);
+                    return Ok(());
+                };
+                (companion, Some(lease))
             } else {
-                integrated::companion(&cfg)
-            }?;
-            integrated::run(&cfg, plan, input, |event| {
+                (integrated::companion(&cfg.companion_command)?, None)
+            };
+            integrated::run(&cfg, plan, lease, input, |event| {
                 output.send_blocking(event).is_ok()
             })
         });
@@ -712,6 +719,12 @@ fn main() -> ExitCode {
     match mode {
         cli::Start::Version => println!("Aethergate {}", env!("CARGO_PKG_VERSION")),
         cli::Start::Help => println!("{HELP}"),
+        cli::Start::SteamBridge(path) => {
+            if let Err(error) = steam_sign_in::hold_entry(&path) {
+                eprintln!("Steam sign-in bridge: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
         cli::Start::Quick => {
             let launch = LauncherConfig::try_load()
                 .and_then(|cfg| build_command(&cfg, play_mode(&cfg)))
