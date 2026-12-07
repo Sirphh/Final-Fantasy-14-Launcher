@@ -6,7 +6,7 @@ use std::{
 };
 
 use ffxiv_native_launcher::core::{
-    Edition, LaunchMode, LauncherConfig, Theme, build_command, config_path,
+    Edition, LaunchMode, LauncherConfig, SteamClient, Theme, build_command, config_path,
 };
 
 // Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
@@ -107,6 +107,61 @@ fn try_load_distinguishes_missing_invalid_and_io_errors() {
                 LauncherConfig::try_load()
                     .unwrap_err()
                     .contains(path.to_str().unwrap())
+            );
+        },
+    );
+}
+
+#[test]
+fn setup_save_preserves_existing_settings_and_rejects_stale_reviews() {
+    isolated(
+        "setup_save_preserves_existing_settings_and_rejects_stale_reviews",
+        |_| {
+            let path = config_path().unwrap();
+            assert!(LauncherConfig::try_load_existing().unwrap().is_none());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let contents = "# My settings\ntheme = 'Light'\nsteam_trial = false # My account\nother_option = 7\n";
+            fs::write(&path, contents).unwrap();
+            let original = LauncherConfig::try_load_existing().unwrap().unwrap();
+            let next = LauncherConfig {
+                steam_trial: true,
+                ..original.clone()
+            };
+            assert!(next.save_setup(None).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+
+            next.save_setup(Some(&original)).unwrap();
+            let saved = contents.replace("steam_trial = false", "steam_trial = true");
+            assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+            assert!(original.save_setup(Some(&original)).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+            assert_eq!(LauncherConfig::try_load().unwrap(), next);
+        },
+    );
+}
+
+#[test]
+fn explicit_flatpak_steam_selection_keeps_the_matching_library_entry() {
+    isolated(
+        "explicit_flatpak_steam_selection_keeps_the_matching_library_entry",
+        |root| {
+            let native = script(root.join("bin/steam"), "exit 99");
+            let sandbox = flatpak(root, STEAM);
+            let config = LauncherConfig {
+                steam_client: SteamClient::Flatpak,
+                steam_trial: true,
+                ..LauncherConfig::default()
+            };
+            let command = build_command(&config, LaunchMode::Native).unwrap();
+            assert_eq!(command.program, sandbox);
+            assert_eq!(command.args, ["run", STEAM, "-applaunch", "312060"]);
+            let config = LauncherConfig {
+                steam_client: SteamClient::Auto,
+                ..config
+            };
+            assert_eq!(
+                build_command(&config, LaunchMode::Steam).unwrap().program,
+                native
             );
         },
     );
@@ -283,6 +338,7 @@ wine_prefix = '/my/prefix'
 "#;
     let config: LauncherConfig = toml::from_str(legacy).unwrap();
     assert_eq!(config.theme, Theme::Dark);
+    assert!(config.automatic_update_checks);
     let saved = toml::Value::try_from(&config).unwrap();
     let old: toml::Table = toml::from_str(legacy).unwrap();
     for (key, value) in old {
@@ -299,10 +355,11 @@ wine_prefix = '/my/prefix'
     );
 
     let new = format!(
-        "{legacy}\nedition = 'Windows'\nsteam_trial = true\nnative_backend = true\ntheme = 'Dark'"
+        "{legacy}\nedition = 'Windows'\nsteam_trial = true\nnative_backend = true\ntheme = 'Dark'\nautomatic_update_checks = false"
     );
     let config: LauncherConfig = toml::from_str(&new).unwrap();
     assert_eq!(config.theme, Theme::Dark);
+    assert!(!config.automatic_update_checks);
     let expected: toml::Value = toml::from_str(&new).unwrap();
     assert_eq!(toml::Value::try_from(config).unwrap(), expected);
 }

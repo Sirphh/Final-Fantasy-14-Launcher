@@ -185,11 +185,54 @@ pub fn companion(program: &Path) -> Result<CommandSpec, String> {
 /// Run on a worker thread. The selected companion inherits the only peer endpoint.
 pub fn run(
     config: &LauncherConfig,
-    mut plan: CommandSpec,
+    plan: CommandSpec,
     steam_lease: Option<UnixStream>,
     responses: Receiver<Response>,
     publish: impl FnMut(Event) -> bool,
 ) -> Result<(), String> {
+    let (stream, mut child, app_id) = start_companion(config, plan)?;
+    let mut ready = false;
+    let result = exchange(
+        stream,
+        app_id,
+        &mut ready,
+        responses,
+        publish,
+        SessionAction::Play,
+    );
+    if !ready {
+        // Also close an older companion that ignored the new option and opened its GUI.
+        let _ = child.kill();
+    }
+    thread::spawn(move || {
+        let _ = child.wait();
+        drop(steam_lease);
+    });
+    result
+}
+
+/// Verify an explicitly selected companion. Close the socket after Hello, before
+/// sending Start or allowing the companion to sign in or patch the game.
+pub fn verify_companion(config: &LauncherConfig, plan: CommandSpec) -> Result<(), String> {
+    let (stream, mut child, app_id) = start_companion(config, plan)?;
+    let (_sender, responses) = std::sync::mpsc::channel();
+    let result = exchange(
+        stream,
+        app_id,
+        &mut false,
+        responses,
+        |_| false,
+        SessionAction::Verify,
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+fn start_companion(
+    config: &LauncherConfig,
+    mut plan: CommandSpec,
+) -> Result<(UnixStream, std::process::Child, Option<u32>), String> {
     let (stream, peer) = UnixStream::pair()
         .map_err(|e| format!("Could not create a private launcher connection. {e}"))?;
     plan.args.push("--aethergate-stdin".into());
@@ -201,18 +244,8 @@ pub fn run(
     } else {
         None
     };
-    let mut child = plan.spawn_with_stdin(Stdio::from(OwnedFd::from(peer)))?;
-    let mut ready = false;
-    let result = exchange(stream, app_id, &mut ready, responses, publish);
-    if !ready {
-        // Also close an older companion that ignored the new option and opened its GUI.
-        let _ = child.kill();
-    }
-    thread::spawn(move || {
-        let _ = child.wait();
-        drop(steam_lease);
-    });
-    result
+    let child = plan.spawn_with_stdin(Stdio::from(OwnedFd::from(peer)))?;
+    Ok((stream, child, app_id))
 }
 
 fn write_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), String> {
@@ -228,12 +261,19 @@ fn write_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), S
         .map_err(|_| "The launcher session disconnected.".into())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SessionAction {
+    Play,
+    Verify,
+}
+
 fn exchange(
     mut stream: UnixStream,
     app_id: Option<u32>,
     ready: &mut bool,
     responses: Receiver<Response>,
     mut publish: impl FnMut(Event) -> bool,
+    action: SessionAction,
 ) -> Result<(), String> {
     stream
         .set_read_timeout(Some(IO_INTERVAL))
@@ -304,6 +344,9 @@ fn exchange(
                         .iter()
                         .all(|cap| capabilities.contains(cap)) =>
                     {
+                        if action == SessionAction::Verify {
+                            return Ok(());
+                        }
                         write_request(&mut stream, &Request::Start { version: VERSION })?;
                         *ready = true;
                     }
@@ -398,13 +441,39 @@ mod tests {
         let job = thread::spawn(|| backend(Peer(BufReader::new(peer))));
         let (tx, rx) = mpsc::channel();
         let mut events = Vec::new();
-        let result = exchange(stream, None, &mut false, rx, |event| {
-            frontend(&event, &tx);
-            events.push(event);
-            true
-        });
+        let result = exchange(
+            stream,
+            None,
+            &mut false,
+            rx,
+            |event| {
+                frontend(&event, &tx);
+                events.push(event);
+                true
+            },
+            SessionAction::Play,
+        );
         job.join().unwrap();
         (result, events)
+    }
+
+    #[test]
+    fn setup_capability_check_closes_without_starting_a_session() {
+        let (stream, peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut peer = Peer(BufReader::new(peer));
+        peer.send(HELLO);
+        let (_sender, responses) = mpsc::channel();
+        exchange(
+            stream,
+            None,
+            &mut false,
+            responses,
+            |_| panic!("setup must not start a sign-in session"),
+            SessionAction::Verify,
+        )
+        .unwrap();
+        assert_eq!(peer.0.read_line(&mut String::new()).unwrap(), 0);
     }
 
     #[test]

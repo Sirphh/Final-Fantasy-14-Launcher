@@ -1,0 +1,110 @@
+name: Build verified Linux packages
+description: Build, install-test and checksum the AppImage, DEB and RPM.
+runs:
+  using: composite
+  steps:
+    - name: Read package version
+      id: version
+      shell: bash
+      run: |
+        version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+        if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+          printf 'Unsupported package version: %s\n' "$version" >&2
+          exit 1
+        fi
+        printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+    - name: Build and package on Debian 12
+      env:
+        VERSION: ${{ steps.version.outputs.value }}
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/aethergate/bin" "$RUNNER_TEMP/aethergate/packages"
+        docker run --rm \
+          -e VERSION -e CARGO_TARGET_DIR=/tmp/target \
+          -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
+          rust:1.100-bookworm bash -euo pipefail -c '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential clang pkg-config \
+              libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
+              libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev \
+              desktop-file-utils dpkg-dev
+            cargo build --locked --release
+            install -m755 "$CARGO_TARGET_DIR/release/ffxiv-native-launcher" /out/bin/ffxiv-native-launcher
+            desktop-file-validate packaging/aethergate.desktop
+            bash packaging/package-linux.sh debian "$VERSION" /out/bin/ffxiv-native-launcher /out/packages
+          '
+
+    - name: Build RPM on Fedora 44
+      env:
+        VERSION: ${{ steps.version.outputs.value }}
+      shell: bash
+      run: |
+        docker run --rm -e VERSION \
+          -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
+          fedora:44 bash -euo pipefail -c '
+            dnf -y install rpm-build
+            bash packaging/package-linux.sh rpm "$VERSION" /out/bin/ffxiv-native-launcher /out/packages
+          '
+
+    - name: Verify package installs and startup
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.value }}
+      run: |
+        packages="$RUNNER_TEMP/aethergate/packages"
+        native_version=${VERSION/-/\~}
+        native_version=${native_version//-/.}
+        export NATIVE_VERSION="$native_version"
+        for image in debian:12-slim ubuntu:24.04; do
+          docker run --rm -e VERSION -e NATIVE_VERSION -v "$packages:/packages:ro" "$image" bash -euo pipefail -c '
+            test "$(dpkg-deb -f /packages/*.deb Version)" = "$NATIVE_VERSION-1"
+            dpkg-deb --info /packages/*.deb
+            dpkg-deb --contents /packages/*.deb
+            apt-get update
+            apt-get install -y --no-install-recommends /packages/*.deb
+            test -f /usr/share/applications/aethergate.desktop
+            test -f /usr/share/icons/hicolor/scalable/apps/aethergate.svg
+            test "$(cat /usr/share/aethergate/package-format)" = deb
+            test "$(ffxiv-native-launcher --version)" = "Aethergate $VERSION"
+            help=$(ffxiv-native-launcher --help)
+            [[ $help == *--offline* ]]
+          '
+        done
+        docker run --rm -e VERSION -e NATIVE_VERSION -v "$packages:/packages:ro" fedora:44 bash -euo pipefail -c '
+          test "$(rpm -qp --qf "%{VERSION}-%{RELEASE}" /packages/*.rpm)" = "$NATIVE_VERSION-1"
+          rpm -qip /packages/*.rpm
+          rpm -qlp /packages/*.rpm
+          dnf -y --setopt=install_weak_deps=False install /packages/*.rpm
+          test -f /usr/share/applications/aethergate.desktop
+          test -f /usr/share/icons/hicolor/scalable/apps/aethergate.svg
+          test "$(cat /usr/share/aethergate/package-format)" = rpm
+          test "$(ffxiv-native-launcher --version)" = "Aethergate $VERSION"
+          help=$(ffxiv-native-launcher --help)
+          [[ $help == *--offline* ]]
+        '
+        docker run --rm -e VERSION -e NATIVE_VERSION -v "$packages:/packages:ro" debian:12-slim bash -euo pipefail -c '
+          appimage=(/packages/*.AppImage)
+          "${appimage[0]}" --appimage-extract >/dev/null
+          test -f squashfs-root/aethergate.desktop
+          test -f squashfs-root/aethergate.png
+          # Exercise the bundled-library fallback in this minimal container.
+          if /lib64/ld-linux-x86-64.so.2 --list squashfs-root/usr/bin/ffxiv-native-launcher >/dev/null 2>&1; then
+            printf "AppImage fallback test requires a host without the launcher libraries.\n" >&2
+            exit 1
+          fi
+          test "$(APPIMAGE_EXTRACT_AND_RUN=1 "${appimage[0]}" --version)" = "Aethergate $VERSION"
+          help=$(APPIMAGE_EXTRACT_AND_RUN=1 "${appimage[0]}" --help)
+          [[ $help == *--offline* ]]
+        '
+        cd "$packages"
+        shopt -s failglob
+        sha256sum -- *.AppImage *.deb *.rpm > SHA256SUMS
+
+    - name: Upload verified packages to the workflow run
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: aethergate-linux-x86_64-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/aethergate/packages/
+        if-no-files-found: error
+        compression-level: 0

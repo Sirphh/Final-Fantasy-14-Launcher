@@ -1,0 +1,361 @@
+use std::{
+    env, fs,
+    io::{self, Write},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+};
+
+use ffxiv_native_launcher::{
+    core::{Edition, LauncherConfig},
+    integrated,
+};
+
+use crate::{install, update};
+
+const BINARY: &str = "XIVLauncher.Core";
+const HOOK: &[u8] = include_bytes!("../../packaging/xlm/aethergate.sh");
+const APPIMAGE_BRIDGE: &[u8] =
+    b"#!/bin/sh\nAPPIMAGE_EXTRACT_AND_RUN=1 exec \"${0%/*}/aethergate-appimage\" \"$@\"\n";
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Target {
+    Standalone,
+    Steam(PathBuf),
+}
+
+#[derive(Clone)]
+pub struct Request {
+    pub source: Option<PathBuf>,
+    pub target: Target,
+    pub steam_trial: bool,
+}
+
+pub fn data_directory() -> Result<PathBuf, String> {
+    let data = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .filter(|path| path.is_absolute())
+        .ok_or("Could not locate your user data folder.")?;
+    Ok(data.join("ffxiv-native-launcher/companions"))
+}
+
+pub fn source_for(command: &Path) -> Option<PathBuf> {
+    let plan = integrated::companion(command).ok()?;
+    let path = plan.program.canonicalize().ok()?;
+    let directory = path.parent()?;
+    validate_source(directory).ok()?;
+    Some(directory.to_owned())
+}
+
+pub fn validate_source(directory: &Path) -> Result<(), String> {
+    let missing = [
+        BINARY,
+        "XIVLauncher.Core.dll",
+        "XIVLauncher.Core.runtimeconfig.json",
+    ]
+    .iter()
+    .any(|name| !directory.join(name).is_file());
+    if !directory.is_absolute()
+        || missing
+        || integrated::companion(&directory.join(BINARY)).is_err()
+    {
+        return Err(
+            "Choose the complete Linux publish folder from the Aethergate companion build guide."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+impl Request {
+    /// The caller presents the source and destination and obtains approval before calling this.
+    pub fn install(self) -> Result<Option<PathBuf>, String> {
+        if !cfg!(target_arch = "x86_64") {
+            return Err("The supported companion build targets x86-64 Linux.".into());
+        }
+        match self.target {
+            Target::Standalone => {
+                let source = self
+                    .source
+                    .ok_or("Choose a companion publish folder first.")?;
+                let directory = stage_publish(&source, &data_directory()?)?;
+                verify(&directory.path().join(BINARY), Edition::Windows, false)?;
+                Ok(Some(directory.keep().join(BINARY)))
+            }
+            Target::Steam(tool) => {
+                let bridge = match update::appimage_path() {
+                    Some(path) => Bridge::AppImage(path?),
+                    None => Bridge::Native(env::current_exe().map_err(|error| error.to_string())?),
+                };
+                install_steam(
+                    &tool,
+                    self.source.as_deref(),
+                    &bridge,
+                    self.steam_trial,
+                    data_directory,
+                )?;
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn verify(path: &Path, edition: Edition, steam_trial: bool) -> Result<(), String> {
+    let config = LauncherConfig {
+        edition,
+        steam_trial,
+        ..LauncherConfig::default()
+    };
+    integrated::verify_companion(&config, integrated::companion(path)?)
+        .map_err(|error| format!("The companion could not complete its startup check. {error}"))
+}
+
+enum Bridge {
+    Native(PathBuf),
+    AppImage(PathBuf),
+}
+
+fn stage_publish(source: &Path, data: &Path) -> Result<tempfile::TempDir, String> {
+    validate_source(source)?;
+    let stage = || -> io::Result<tempfile::TempDir> {
+        let source = source.canonicalize()?;
+        fs::create_dir_all(data)?;
+        let data = data.canonicalize()?;
+        if data.starts_with(&source) {
+            return Err(io::Error::other(
+                "choose a publish folder outside the install destination",
+            ));
+        }
+        let directory = tempfile::Builder::new()
+            .prefix("xlcore-")
+            .tempdir_in(data)?;
+        copy_publish(&source, directory.path())?;
+        Ok(directory)
+    };
+    stage().map_err(|error| format!("Could not install the companion: {error}"))
+}
+
+fn copy_publish(source: &Path, destination: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = destination.join(entry.file_name());
+        if kind.is_dir() {
+            fs::create_dir(&target)?;
+            copy_publish(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &target)?;
+            let mode = entry.metadata()?.permissions().mode() & 0o777;
+            fs::set_permissions(target, fs::Permissions::from_mode(mode))?;
+        } else {
+            return Err(io::Error::other(
+                "the publish folder must contain only regular files and directories",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn install_steam(
+    tool: &Path,
+    source: Option<&Path>,
+    bridge: &Bridge,
+    trial: bool,
+    data_directory: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<(), String> {
+    let tool = tool
+        .canonicalize()
+        .map_err(|error| format!("Could not locate XLM: {error}"))?;
+    let bridge_program = match bridge {
+        Bridge::Native(path) | Bridge::AppImage(path) => path,
+    };
+    if integrated::companion(bridge_program).is_err() {
+        return Err("Could not find the Aethergate executable for the Steam bridge. Reopen Aethergate and try again.".into());
+    }
+    if !install::supports_aethergate_hook(&tool) {
+        return Err(
+            "Install XLCore [XLM] 0.4.0 with pre-launch hook support, then scan again.".into(),
+        );
+    }
+    let owned_directory = |path: &Path| -> io::Result<()> {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "{} must be a directory owned by your account",
+                path.display()
+            )))
+        }
+    };
+    let setup = || -> io::Result<_> {
+        owned_directory(&tool)?;
+        let extensions = tool.join("prelaunch.d");
+        let bundle = tool.join("aethergate");
+        for path in [&extensions, &bundle] {
+            match fs::create_dir(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+            owned_directory(path)?;
+        }
+        Ok((bundle, extensions.join("aethergate.sh")))
+    };
+    let steam_error = |error| format!("Could not install Aethergate’s Steam components: {error}");
+    let (bundle, hook) = setup().map_err(steam_error)?;
+    let hook_installed = match fs::symlink_metadata(&hook) {
+        Ok(meta) if meta.is_file() && meta.len() == HOOK.len() as u64
+            && fs::read(&hook).is_ok_and(|contents| contents == HOOK) => true,
+        Ok(_) => return Err("An existing Aethergate pre-launch hook differs from this build. Review the Steam setup guide before replacing it.".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(steam_error(error)),
+    };
+
+    let companion = install::xlm_companion(&tool);
+    if integrated::companion(&companion).is_err() {
+        let source = source.ok_or("Choose a companion publish folder first.")?;
+        let directory = stage_publish(source, &data_directory()?)?;
+        verify(&directory.path().join(BINARY), Edition::Steam, trial)?;
+        symlink(directory.path(), companion.parent().unwrap()).map_err(steam_error)?;
+        let _ = directory.keep();
+    } else {
+        verify(&companion, Edition::Steam, trial)?;
+    }
+
+    let runner = bundle.join("steam-bridge");
+    match fs::symlink_metadata(&runner) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match bridge {
+            Bridge::Native(program) => symlink(program, &runner).map_err(steam_error)?,
+            Bridge::AppImage(program) => {
+                let image = bundle.join("aethergate-appimage");
+                match symlink(program, &image) {
+                    Ok(()) => {}
+                    Err(error)
+                        if error.kind() == io::ErrorKind::AlreadyExists
+                            && fs::read_link(&image)
+                                .as_deref()
+                                .is_ok_and(|path| path == program) => {}
+                    Err(error) => return Err(steam_error(error)),
+                }
+                write_new_file(&runner, APPIMAGE_BRIDGE, 0o755).map_err(steam_error)?;
+            }
+        },
+        Ok(_) if integrated::companion(&runner).is_ok() => {}
+        Ok(_) => return Err(
+            "The existing Steam bridge is unavailable. Review the Steam setup guide to repair it."
+                .into(),
+        ),
+        Err(error) => return Err(steam_error(error)),
+    }
+    // Publish the hook last, after its companion and bridge are available.
+    if integrated::companion(&runner).is_err() {
+        return Err("The Steam bridge could not be started. Check that Aethergate is still installed at its original path.".into());
+    }
+    if !hook_installed {
+        write_new_file(&hook, HOOK, 0o644).map_err(steam_error)?;
+    }
+    Ok(())
+}
+
+fn write_new_file(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
+    let mut stage = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    stage.write_all(content)?;
+    stage
+        .as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
+    stage.as_file().sync_all()?;
+    stage.persist_noclobber(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn publish(root: &Path, hello: &str) -> PathBuf {
+        let source = root.join("published files");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("XIVLauncher.Core.dll"), b"dll").unwrap();
+        fs::write(source.join("XIVLauncher.Core.runtimeconfig.json"), b"{}").unwrap();
+        fs::create_dir(source.join("lib")).unwrap();
+        fs::write(source.join("lib/native.so"), b"library").unwrap();
+        fs::write(
+            source.join(BINARY),
+            format!("#!/bin/sh\nprintf '%s\\n' '{hello}' >&0\nread message\n"),
+        )
+        .unwrap();
+        fs::set_permissions(source.join(BINARY), fs::Permissions::from_mode(0o755)).unwrap();
+        source
+    }
+
+    fn xlm(root: &Path) -> PathBuf {
+        let tool = root.join("compatibilitytools.d/XLM");
+        fs::create_dir_all(&tool).unwrap();
+        fs::write(tool.join("xlm"), "").unwrap();
+        fs::write(
+            tool.join("xlm.sh"),
+            "# Hook support\n. \"$tooldir/prelaunch.d/aethergate.sh\"\n",
+        )
+        .unwrap();
+        tool
+    }
+
+    #[test]
+    fn installs_verified_steam_components_without_replacing_an_existing_hook() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = xlm(root.path());
+        let data = root.path().join("companion copies");
+        let source = publish(
+            root.path(),
+            r#"{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"],"steam_app_id":312060}"#,
+        );
+        let bridge = Bridge::Native(source.join(BINARY));
+
+        install_steam(&tool, Some(&source), &bridge, true, || Ok(data.clone())).unwrap();
+        let hook = tool.join("prelaunch.d/aethergate.sh");
+        assert_eq!(fs::read(&hook).unwrap(), HOOK);
+        assert_eq!(
+            fs::read_link(tool.join("aethergate/steam-bridge")).unwrap(),
+            source.join(BINARY)
+        );
+        let installed = install::xlm_companion(&tool);
+        assert_eq!(
+            fs::read(installed.parent().unwrap().join("lib/native.so")).unwrap(),
+            b"library"
+        );
+        assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+        install_steam(&tool, None, &bridge, true, || {
+            panic!("copy should be reused")
+        })
+        .unwrap();
+
+        fs::write(&hook, "existing hook").unwrap();
+        let report = install_steam(&tool, None, &bridge, true, || Ok(data));
+        assert!(
+            report
+                .unwrap_err()
+                .contains("existing Aethergate pre-launch hook")
+        );
+        assert_eq!(fs::read_to_string(hook).unwrap(), "existing hook");
+    }
+
+    #[test]
+    fn incompatible_companion_is_not_published_in_xlm() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = xlm(root.path());
+        let data = root.path().join("companion copies");
+        let source = publish(root.path(), r#"{"type":"hello","version":1}"#);
+        let result = install_steam(
+            &tool,
+            Some(&source),
+            &Bridge::AppImage(source.join(BINARY)),
+            false,
+            || Ok(data.clone()),
+        );
+        assert!(result.unwrap_err().contains("startup check"));
+        assert!(!tool.join("prelaunch.d/aethergate.sh").exists());
+        assert!(!install::xlm_companion(&tool).exists());
+        assert_eq!(fs::read_dir(data).unwrap().count(), 0);
+    }
+}

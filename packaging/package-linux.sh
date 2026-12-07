@@ -35,6 +35,8 @@ stage_files() {
 build_deb() {
     local root="$work/deb" dependencies
     stage_files "$root"
+    install -d "$root/usr/share/aethergate"
+    printf 'deb\n' > "$root/usr/share/aethergate/package-format"
     install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/aethergate/copyright"
     mkdir -p "$work/debian" "$root/DEBIAN"
     cat > "$work/debian/control" <<'EOF'
@@ -59,7 +61,7 @@ Homepage: https://github.com/Sirphh/Final-Fantasy-14-Launcher
 Description: Native FINAL FANTASY XIV launcher front end
  Starts the game through your configured external launcher.
 EOF
-    dpkg-deb --root-owner-group --build "$root" "$output/aethergate_${native_version}-1_amd64.deb"
+    dpkg-deb --root-owner-group --build "$root" "$output/aethergate_${version}-1_amd64.deb"
 }
 
 build_appimage() {
@@ -121,12 +123,14 @@ EOF
 build_rpm() {
     local top="$work/rpm" root="$work/rpm-files"
     stage_files "$root"
+    install -d "$root/usr/share/aethergate"
+    printf 'rpm\n' > "$root/usr/share/aethergate/package-format"
     install -Dm644 "$repo/LICENSE" "$root/usr/share/licenses/aethergate/LICENSE"
     rpmbuild -bb --target x86_64 \
         --define "_topdir $top" \
         --define "aethergate_version $native_version" \
         --define "aethergate_files $root" "$repo/packaging/aethergate.spec"
-    cp "$top/RPMS/x86_64/aethergate-$native_version-1.x86_64.rpm" "$output/"
+    cp "$top/RPMS/x86_64/aethergate-$native_version-1.x86_64.rpm" "$output/aethergate-$version-1.x86_64.rpm"
 }
 
 case "$format" in

@@ -37,6 +37,20 @@ pub enum Edition {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SteamClient {
+    #[default]
+    Auto,
+    Native,
+    Flatpak,
+}
+
+impl SteamClient {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
     Light,
     #[default]
@@ -60,6 +74,7 @@ pub enum ExpansionArtwork {
 #[serde(default)]
 pub struct LauncherConfig {
     pub theme: Theme,
+    pub automatic_update_checks: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artwork: Option<ExpansionArtwork>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -68,6 +83,10 @@ pub struct LauncherConfig {
     pub rotate_artwork: bool,
     pub edition: Edition,
     pub steam_trial: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub windows_trial: bool,
+    #[serde(skip_serializing_if = "SteamClient::is_auto")]
+    pub steam_client: SteamClient,
     pub native_backend: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub integrated_login: bool,
@@ -90,11 +109,14 @@ impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            automatic_update_checks: true,
             artwork: None,
             custom_artwork: None,
             rotate_artwork: false,
             edition: Edition::Steam,
             steam_trial: false,
+            windows_trial: false,
+            steam_client: SteamClient::Auto,
             native_backend: false,
             integrated_login: false,
             companion_command: PathBuf::from(COMPANION_COMMAND),
@@ -115,34 +137,81 @@ impl LauncherConfig {
 
     /// A missing file means first run. Read or parse failures are not first run.
     pub fn try_load() -> Result<Self, String> {
+        Self::try_load_existing().map(Option::unwrap_or_default)
+    }
+
+    pub fn try_load_existing() -> Result<Option<Self>, String> {
         let path = config_path().map_err(|e| e.to_string())?;
         Self::read_at(&path).map_err(|e| format!("Could not load {}: {e}", path.display()))
     }
 
-    fn read_at(path: &Path) -> io::Result<Self> {
+    fn read_at(path: &Path) -> io::Result<Option<Self>> {
+        Self::read_settings_text(path)?
+            .as_deref()
+            .map(Self::parse)
+            .transpose()
+    }
+
+    fn parse(text: &str) -> io::Result<Self> {
+        toml::from_str(text).map_err(|e: toml::de::Error| {
+            io::Error::new(io::ErrorKind::InvalidData, e.message().to_owned())
+        })
+    }
+
+    fn read_settings_text(path: &Path) -> io::Result<Option<String>> {
         match fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e: toml::de::Error| {
-                io::Error::new(io::ErrorKind::InvalidData, e.message().to_owned())
-            }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(path) {
+                Err(entry_error) if entry_error.kind() == io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            },
             Err(e) => Err(e),
         }
     }
 
     pub fn save(&self) -> io::Result<()> {
+        self.save_checked(None)
+    }
+
+    /// Confirm the configuration reviewed in setup is still the one on disk.
+    pub fn save_setup(&self, original: Option<&Self>) -> io::Result<()> {
+        self.save_checked(Some(original))
+    }
+
+    fn save_checked(&self, expected: Option<Option<&Self>>) -> io::Result<()> {
         let path = config_path()?;
         let parent = path
             .parent()
             .ok_or_else(|| io::Error::other("No config directory"))?;
-        // Even a legacy load() that returned defaults must not discard invalid settings.
-        Self::read_at(&path).map_err(|e| {
-            io::Error::new(
-                e.kind(),
-                format!("Refusing to replace {}: {e}", path.display()),
-            )
-        })?;
-        let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
         fs::create_dir_all(parent)?;
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(parent.join(".config.lock"))?;
+        lock.lock()?;
+        // Even a legacy load() that returned defaults must not discard invalid settings.
+        let (existing_text, current) = Self::read_settings_text(&path)
+            .and_then(|text| {
+                let parsed = text.as_deref().map(Self::parse).transpose()?;
+                Ok((text, parsed))
+            })
+            .map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("Refusing to replace {}: {e}", path.display()),
+                )
+            })?;
+        if expected.is_some_and(|expected| expected != current.as_ref()) {
+            return Err(io::Error::other(
+                "Settings changed on disk. Reopen the setup wizard to review the latest settings.",
+            ));
+        }
+        let text = match (expected.flatten(), existing_text) {
+            (Some(original), Some(text)) => self.edit_setup_settings(original, &text)?,
+            _ => toml::to_string_pretty(self).map_err(io::Error::other)?,
+        };
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let (tmp, mut file) = loop {
             let seq = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -161,12 +230,42 @@ impl LauncherConfig {
         let publish = file
             .write_all(text.as_bytes())
             .and_then(|()| file.sync_all())
-            .and_then(|()| fs::rename(&tmp, &path));
-        if publish.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
+            .and_then(|()| {
+                if expected == Some(None) {
+                    fs::hard_link(&tmp, &path)
+                } else {
+                    fs::rename(&tmp, &path)
+                }
+            });
+        let _ = fs::remove_file(tmp);
         publish?;
         fs::File::open(parent)?.sync_all()
+    }
+
+    fn edit_setup_settings(&self, original: &Self, text: &str) -> io::Result<String> {
+        let before = toml::Table::try_from(original).map_err(io::Error::other)?;
+        let after = toml::Table::try_from(self).map_err(io::Error::other)?;
+        let updated = toml_edit::ser::to_document(self).map_err(io::Error::other)?;
+        let mut document = text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(io::Error::other)?;
+        // Edit only the reviewed fields so comments and unfamiliar preferences survive.
+        for (key, value) in &after {
+            if before.get(key) != Some(value) {
+                let mut item = updated[key].clone();
+                if let (Some(previous), Some(replacement)) = (
+                    document.get(key).and_then(toml_edit::Item::as_value),
+                    item.as_value_mut(),
+                ) {
+                    *replacement.decor_mut() = previous.decor().clone();
+                }
+                document[key] = item;
+            }
+        }
+        for key in before.keys().filter(|key| !after.contains_key(*key)) {
+            document.remove(key);
+        }
+        Ok(document.to_string())
     }
 }
 
@@ -238,10 +337,7 @@ pub(crate) fn resolve_program(program: &Path) -> Result<PathBuf, String> {
     ))
 }
 
-fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, String> {
-    if let Some(path) = on_path(Path::new(binary)) {
-        return Ok(CommandSpec::new(path));
-    }
+fn flatpak_app(app: &str) -> Result<Option<CommandSpec>, String> {
     if let Some(flatpak) = on_path(Path::new("flatpak")) {
         // `info` queries local installations, unlike `remote-info`. A runtime or a
         // similarly named app is not a launchable installation of this app.
@@ -250,12 +346,7 @@ fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, Str
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-            .map_err(|e| {
-                format!(
-                    "Could not check {app} using {}: {e}. {hint}",
-                    flatpak.display()
-                )
-            })?;
+            .map_err(|e| format!("Could not check {app} using {}: {e}", flatpak.display()))?;
         if output.status.success() {
             let reference = String::from_utf8_lossy(&output.stdout);
             let fields: Vec<_> = reference.trim().split('/').collect();
@@ -263,13 +354,38 @@ fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, Str
             {
                 let mut plan = CommandSpec::new(flatpak);
                 plan.args = vec!["run".into(), app.into()];
-                return Ok(plan);
+                return Ok(Some(plan));
             }
         }
+    }
+    Ok(None)
+}
+
+fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, String> {
+    if let Some(path) = on_path(Path::new(binary)) {
+        return Ok(CommandSpec::new(path));
+    }
+    if let Some(plan) = flatpak_app(app).map_err(|e| format!("{e}. {hint}"))? {
+        return Ok(plan);
     }
     Err(format!(
         "No executable '{binary}' on PATH or confirmed Flatpak app '{app}'. {hint}"
     ))
+}
+
+impl SteamClient {
+    /// Resolves the client without launching Steam or consulting the network.
+    pub fn command(self) -> Result<CommandSpec, String> {
+        const HINT: &str = "Install Steam or set steam_command in config.toml.";
+        match self {
+            Self::Auto => installed_app("steam", STEAM_APP, HINT),
+            Self::Native => on_path(Path::new("steam"))
+                .map(CommandSpec::new)
+                .ok_or_else(|| "Install native Steam or select the Steam Flatpak.".into()),
+            Self::Flatpak => flatpak_app(STEAM_APP)?
+                .ok_or_else(|| "Install Steam from Flathub or select native Steam.".into()),
+        }
+    }
 }
 
 /// Synchronous planning: call off the UI thread (the local Flatpak probe may block).
@@ -288,14 +404,10 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
         }
         // Steam accounts must launch the linked library entry. XLM is selected in Steam itself.
         LaunchMode::Steam | LaunchMode::Native => {
-            let mut plan = if config.steam_command.as_os_str() == "steam" {
-                installed_app(
-                    "steam",
-                    STEAM_APP,
-                    "Install Steam or set steam_command in config.toml.",
-                )?
-            } else {
+            let mut plan = if config.uses_custom_steam() {
                 CommandSpec::new(resolve_program(&config.steam_command)?)
+            } else {
+                config.steam_client.command()?
             };
             plan.args
                 .extend(["-applaunch".into(), config.steam_app_id().into()]);
@@ -343,6 +455,10 @@ fn detect_boot(prefix: &Path) -> Option<PathBuf> {
 }
 
 impl LauncherConfig {
+    pub fn uses_custom_steam(&self) -> bool {
+        self.steam_client == SteamClient::Auto && self.steam_command != Path::new("steam")
+    }
+
     pub fn uses_integrated_sign_in(&self) -> bool {
         self.native_backend && self.integrated_login
     }

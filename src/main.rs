@@ -3,13 +3,15 @@ mod bulletin;
 mod cli;
 mod install;
 mod lodestone;
+mod setup;
 mod sign_in;
 mod steam_sign_in;
 mod theme;
 mod ui;
+mod update;
 
 use ffxiv_native_launcher::core::{
-    Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
+    CommandSpec, Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
 };
 use ffxiv_native_launcher::integrated::{self, Event, Response, Stage};
 use gpui::{prelude::*, *};
@@ -22,7 +24,7 @@ use std::{
 };
 
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
-const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
+const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const WORLD_INTERVAL: Duration = Duration::from_secs(180);
 const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
@@ -78,6 +80,8 @@ impl Field {
 
 struct Launcher {
     cfg: LauncherConfig,
+    updates: ui::Updates,
+    wizard: Option<ui::Wizard>,
     page: Page,
     layout_draft: Option<HomeLayout>,
     news_open: bool,
@@ -164,10 +168,17 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (cfg, message, alert) = match LauncherConfig::try_load() {
-            Ok(cfg) => (cfg, String::new(), false),
+        let (cfg, first_run, message, alert) = match LauncherConfig::try_load_existing() {
+            Ok(Some(cfg)) => (cfg, false, String::new(), false),
+            Ok(None) => (
+                LauncherConfig::default(),
+                !setup::skipped(),
+                String::new(),
+                false,
+            ),
             Err(e) => (
                 LauncherConfig::default(),
+                false,
                 format!("Settings could not be read: {e}"),
                 true,
             ),
@@ -186,6 +197,8 @@ impl Launcher {
         cx.observe(&backdrop, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             cfg,
+            updates: ui::Updates::new(),
+            wizard: None,
             page: Page::Home,
             layout_draft: layout_drafts.then_some(HomeLayout::Current),
             news_open: false,
@@ -222,8 +235,14 @@ impl Launcher {
             artwork_pick: None,
             root_focus,
         };
+        if first_run && !layout_drafts {
+            view.start_setup(None, cx);
+        }
         view.refresh_installation(cx);
         if !offline {
+            if view.cfg.automatic_update_checks {
+                view.check_updates(cx);
+            }
             view.refresh_promotions(cx);
             view.refresh(cx);
             view.refresh_worlds(cx);
@@ -397,33 +416,44 @@ impl Launcher {
             return;
         }
         match next.save() {
-            Ok(()) => {
-                let route_changed = next.edition != self.cfg.edition
-                    || next.native_backend != self.cfg.native_backend
-                    || next.integrated_login != self.cfg.integrated_login
-                    || next.steam_trial != self.cfg.steam_trial
-                    || next.wine_prefix != self.cfg.wine_prefix
-                    || next.official_launcher != self.cfg.official_launcher;
-                if self.layout_draft.is_none()
-                    && (next.theme != self.cfg.theme
-                        || next.artwork != self.cfg.artwork
-                        || next.rotate_artwork != self.cfg.rotate_artwork
-                        || next.custom_artwork != self.cfg.custom_artwork
-                        || imported_artwork.is_some())
-                {
-                    self.backdrop.update(cx, |scene, cx| {
-                        scene.configure(&next, imported_artwork, cx);
-                    });
-                }
-                self.cfg = next;
-                self.integrated_fallback = None;
-                if route_changed {
-                    self.refresh_installation(cx);
-                }
-                self.status("Settings saved.", false, cx);
-            }
+            Ok(()) => self.apply_saved_cfg(next, imported_artwork, cx),
             Err(e) => self.status(format!("Settings not saved: {e}"), true, cx),
         }
+    }
+
+    fn apply_saved_cfg(
+        &mut self,
+        next: LauncherConfig,
+        imported_artwork: Option<Arc<RenderImage>>,
+        cx: &mut Context<Self>,
+    ) {
+        let route_changed = next.edition != self.cfg.edition
+            || next.native_backend != self.cfg.native_backend
+            || next.integrated_login != self.cfg.integrated_login
+            || next.steam_trial != self.cfg.steam_trial
+            || next.steam_client != self.cfg.steam_client
+            || next.steam_command != self.cfg.steam_command
+            || next.wine_command != self.cfg.wine_command
+            || next.wine_prefix != self.cfg.wine_prefix
+            || next.official_launcher != self.cfg.official_launcher
+            || next.companion_command != self.cfg.companion_command;
+        if self.layout_draft.is_none()
+            && (next.theme != self.cfg.theme
+                || next.artwork != self.cfg.artwork
+                || next.rotate_artwork != self.cfg.rotate_artwork
+                || next.custom_artwork != self.cfg.custom_artwork
+                || imported_artwork.is_some())
+        {
+            self.backdrop.update(cx, |scene, cx| {
+                scene.configure(&next, imported_artwork, cx);
+            });
+        }
+        self.cfg = next;
+        self.integrated_fallback = None;
+        if route_changed {
+            self.refresh_installation(cx);
+        }
+        self.status("Settings saved.", false, cx);
     }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
@@ -490,7 +520,7 @@ impl Launcher {
         self.set_cfg(|cfg| field.set(cfg, None), cx);
     }
     fn play(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || self.updates.installing() {
             return;
         }
         self.integrated_fallback = None;
@@ -578,7 +608,8 @@ impl Launcher {
                     username: cx.new(|cx| sign_in::Input::new(false, false, palette, cx)),
                     password: cx.new(|cx| sign_in::Input::new(true, false, palette, cx)),
                     use_otp: false,
-                    windows_trial: (self.cfg.edition == Edition::Windows).then_some(false),
+                    windows_trial: (self.cfg.edition == Edition::Windows)
+                        .then_some(self.cfg.windows_trial),
                 });
                 session.can_cancel = true;
                 session.focus_prompt = true;
@@ -611,13 +642,7 @@ impl Launcher {
                     metrics.push(format!("{}/s", download_size(speed)));
                     if let Some(remaining) = remaining_bytes.filter(|&n| n > 0) {
                         let seconds = remaining.div_ceil(speed);
-                        let eta = if seconds < 60 {
-                            format!("{seconds}s")
-                        } else if seconds < 3600 {
-                            format!("{}m {}s", seconds / 60, seconds % 60)
-                        } else {
-                            format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
-                        };
+                        let eta = format_remaining_time(seconds);
                         metrics.push(format!("ETA {eta}"));
                     }
                 }
@@ -693,6 +718,9 @@ impl Launcher {
     }
 
     fn launch_external_fallback(&mut self, cx: &mut Context<Self>) {
+        if self.updates.installing() {
+            return;
+        }
         if let Some(cfg) = self.integrated_fallback.take() {
             self.launch_config(cfg, LaunchMode::Native, cx);
         }
@@ -703,30 +731,61 @@ impl Launcher {
     }
 
     fn launch_config(&mut self, cfg: LauncherConfig, mode: LaunchMode, cx: &mut Context<Self>) {
-        if self.busy {
+        let label = match mode {
+            LaunchMode::Steam => "Steam",
+            LaunchMode::Official => "Square Enix launcher",
+            LaunchMode::Installer => "Square Enix installer",
+            LaunchMode::Native if cfg.edition == Edition::Steam => "Steam",
+            LaunchMode::Native => "XIVLauncher.Core",
+        };
+        self.launch_planned(label, move || build_command(&cfg, mode), cx);
+    }
+
+    fn launch_planned(
+        &mut self,
+        label: &'static str,
+        plan: impl FnOnce() -> Result<CommandSpec, String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.updates.installing() {
             return;
         }
         self.busy = true;
         self.status("Starting the selected launcher…", false, cx);
-        let steam_account = cfg.edition == Edition::Steam;
         let job = cx
             .background_executor()
-            .spawn(async move { build_command(&cfg, mode)?.spawn() });
-        cx.spawn(async move |view,cx| {
+            .spawn(async move { plan()?.spawn() });
+        cx.spawn(async move |view, cx| {
             match job.await {
-                Err(e)=>{let _=view.update(cx,|s,cx| {s.busy=false;s.status(e,true,cx);});}
-                Ok(mut child)=>{
-                    let label=match mode{LaunchMode::Steam=>"Steam",LaunchMode::Official=>"Square Enix launcher",LaunchMode::Installer=>"Square Enix installer",LaunchMode::Native if steam_account=>"Steam", LaunchMode::Native=>"XIVLauncher.Core"};
-                    let _=view.update(cx,|s,cx|s.status(format!("Handed off to {label}."),false,cx));
+                Err(error) => {
+                    let _ = view.update(cx, |s, cx| {
+                        s.busy = false;
+                        s.status(error, true, cx);
+                    });
+                }
+                Ok(mut child) => {
+                    let _ = view.update(cx, |s, cx| {
+                        s.status(format!("Handed off to {label}."), false, cx);
+                    });
                     // A launcher can stay open for the whole game session. Reap it off the UI thread.
-                    let result=cx.background_executor().spawn(async move {child.wait()}).await;
-                    let _=view.update(cx,|s,cx|{ s.busy=false; s.refresh_installation(cx); match result {
-                        Ok(code) if !code.success()=>s.status(format!("{label} exited with {code}. Check the selected runtime and edition in Config."),true,cx),
-                        Err(e)=>s.status(format!("Couldn't monitor {label}: {e}"),true,cx), _=>cx.notify(),
-                    }});
+                    let result = cx.background_executor().spawn(async move { child.wait() }).await;
+                    let _ = view.update(cx, |s, cx| {
+                        s.busy = false;
+                        s.refresh_installation(cx);
+                        s.scan_setup(cx);
+                        match result {
+                            Ok(code) if !code.success() => s.status(
+                                format!("{label} exited with {code}. Check the selected runtime and edition in Config."),
+                                true, cx,
+                            ),
+                            Err(error) => s.status(format!("Couldn't monitor {label}: {error}"), true, cx),
+                            _ => cx.notify(),
+                        }
+                    });
                 }
             }
-        }).detach();
+        })
+        .detach();
     }
 }
 
@@ -743,6 +802,16 @@ fn download_size(bytes: u64) -> String {
         size /= 1024.0;
     }
     unreachable!()
+}
+
+fn format_remaining_time(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    }
 }
 
 fn check_selection(field: Field, path: &Path) -> Result<Option<Arc<RenderImage>>, String> {

@@ -1,0 +1,25 @@
+name: Check Aethergate
+description: Check formatting, linting, version tooling and both Rust test suites.
+runs:
+  using: composite
+  steps:
+    - name: Install Linux build dependencies and Rust
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends clang pkg-config \
+          libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
+          libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
+        rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+
+    - name: Check formatting, linting and tests
+      shell: bash
+      env:
+        RUSTUP_TOOLCHAIN: 1.100.0
+      run: |
+        python3 .github/scripts/release.py check
+        python3 -B -m unittest discover -s .github/scripts
+        cargo fmt --all --check
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo test --locked
+        cargo test --locked --no-default-features

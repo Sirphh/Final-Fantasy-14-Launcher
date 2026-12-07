@@ -15,6 +15,9 @@ gui = [
     "dep:keyvalues-parser",
     "dep:libc",
     "dep:markup5ever_rcdom",
+    "dep:reqwest",
+    "dep:semver",
+    "dep:sha2",
     "dep:tempfile",
     "dep:url",
 ]
@@ -27,11 +30,15 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 keyvalues-parser = { version = "0.2", optional = true }
 libc = { version = "0.2", optional = true }
 markup5ever_rcdom = { version = "0.3", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"], optional = true }
+semver = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
+sha2 = { version = "0.10", optional = true }
 toml = "0.8"
+toml_edit = { version = "0.22", features = ["serde"] }
 serde_json = "1"
 tempfile = { version = "3", optional = true }
-url = { version = "2", optional = true }
+url = { version = "2", features = ["serde"], optional = true }
 zeroize = "1"
 
 [dev-dependencies]

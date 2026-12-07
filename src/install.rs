@@ -1,11 +1,14 @@
 use std::{
+    collections::HashSet,
     env,
     fs::{self, File},
     io::Read,
     path::{Component, Path, PathBuf},
 };
 
-use ffxiv_native_launcher::core::{CommandSpec, Edition, LauncherConfig, build_command};
+use ffxiv_native_launcher::core::{
+    CommandSpec, Edition, LauncherConfig, SteamClient, build_command,
+};
 use keyvalues_parser::Value;
 
 use crate::play_mode;
@@ -95,29 +98,22 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
     }
 }
 
-fn is_flatpak(plan: &CommandSpec) -> bool {
+pub fn is_flatpak(plan: &CommandSpec) -> bool {
     plan.args.first().is_some_and(|arg| arg == "run")
 }
 
 pub fn integrated_steam(config: &LauncherConfig) -> Result<(CommandSpec, CommandSpec), String> {
     let steam = build_command(config, play_mode(config))?;
-    if is_flatpak(&steam) || config.steam_command != Path::new("steam") {
+    if is_flatpak(&steam) || config.uses_custom_steam() {
         return Err("Integrated Steam sign-in needs native Steam. Choose the external launcher for this Steam setup.".into());
     }
     let app = config.steam_app_id();
-    let root = steam_roots(Some(&steam))
+    let root = steam_roots(Some(false))
         .into_iter()
-        .filter_map(|root| root.canonicalize().ok())
-        .find(|root| {
-            let tool = root.join("compatibilitytools.d/XLM");
-            steam_tool(root, app).as_deref() == Some("xlm")
-                && tool.join("prelaunch.d/aethergate.sh").is_file()
-                && tool.join("aethergate/steam-bridge").is_file()
-                && tool.join("aethergate/xlcore/XIVLauncher.Core").is_file()
-        })
+        .find(|root| integrated_xlm(root, app))
         .ok_or("Select XLCore [XLM] for the Steam entry and install the Aethergate Steam bridge and companion.")?;
-    let tool = root.join("compatibilitytools.d/XLM");
-    let binary = tool.join("aethergate/xlcore/XIVLauncher.Core");
+    let tool = xlm_path(&root);
+    let binary = xlm_companion(&tool);
     let mut companion = ffxiv_native_launcher::integrated::companion(&binary)?;
     let game = libraries(&root)
         .into_iter()
@@ -139,6 +135,32 @@ pub fn integrated_steam(config: &LauncherConfig) -> Result<(CommandSpec, Command
     Ok((steam, companion))
 }
 
+pub fn xlm_path(root: &Path) -> PathBuf {
+    root.join("compatibilitytools.d/XLM")
+}
+
+pub fn xlm_companion(tool: &Path) -> PathBuf {
+    tool.join("aethergate/xlcore/XIVLauncher.Core")
+}
+
+fn xlm_selected(tool: Option<&str>) -> bool {
+    tool.is_some_and(|name| name.eq_ignore_ascii_case("xlm"))
+}
+
+fn integrated_xlm(root: &Path, app: &str) -> bool {
+    let tool = xlm_path(root);
+    xlm_selected(steam_tool(root, app).as_deref())
+        && tool.join("prelaunch.d/aethergate.sh").is_file()
+        && tool.join("aethergate/steam-bridge").is_file()
+        && ffxiv_native_launcher::integrated::companion(&xlm_companion(&tool)).is_ok()
+}
+
+pub fn supports_aethergate_hook(tool: &Path) -> bool {
+    tool.join("xlm").is_file()
+        && read(&tool.join("xlm.sh"), 64 * 1024)
+            .is_some_and(|script| script.contains("prelaunch.d/"))
+}
+
 fn version(path: &Path) -> Option<String> {
     let text = read(&path.join("game/ffxivgame.ver"), 128)?;
     let value = text.trim();
@@ -146,7 +168,7 @@ fn version(path: &Path) -> Option<String> {
         .then(|| value.into())
 }
 
-fn has_game(path: &Path) -> bool {
+pub fn has_game(path: &Path) -> bool {
     path.join("game/ffxiv_dx11.exe").is_file() || path.join("game/ffxiv.exe").is_file()
 }
 
@@ -164,7 +186,7 @@ fn read(path: &Path, limit: u64) -> Option<String> {
     (text.len() as u64 <= limit).then_some(text)
 }
 
-fn steam_roots(plan: Option<&CommandSpec>) -> Vec<PathBuf> {
+fn steam_roots(flatpak: Option<bool>) -> Vec<PathBuf> {
     let home = env::var_os("HOME").map(PathBuf::from);
     let native = [
         home.as_ref().map(|home| home.join(".steam/root")),
@@ -172,14 +194,27 @@ fn steam_roots(plan: Option<&CommandSpec>) -> Vec<PathBuf> {
         env::var_os("XDG_DATA_HOME").map(|data| PathBuf::from(data).join("Steam")),
         home.as_ref().map(|home| home.join(".local/share/Steam")),
     ];
-    let sandbox = home
-        .as_ref()
-        .map(|home| home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
-    match plan {
-        Some(plan) if is_flatpak(plan) => sandbox.into_iter().collect(),
-        Some(_) => native.into_iter().flatten().collect(),
-        None => native.into_iter().flatten().chain(sandbox).collect(),
-    }
+    let sandbox = home.as_ref().into_iter().flat_map(|home| {
+        let root = home.join(".var/app/com.valvesoftware.Steam");
+        [root.join(".local/share/Steam"), root.join("data/Steam")]
+    });
+    unique_paths(
+        native
+            .into_iter()
+            .flatten()
+            .filter(|_| flatpak != Some(true))
+            .chain(sandbox.filter(|_| flatpak != Some(false))),
+    )
+}
+
+fn unique_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    paths
+        .into_iter()
+        .filter(|path| path.is_absolute())
+        .filter_map(|path| path.canonicalize().ok())
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
 }
 
 fn value<'a>(object: &'a Value<'_>, key: &str) -> Option<&'a Value<'a>> {
@@ -251,13 +286,7 @@ fn steam_tool(root: &Path, app: &str) -> Option<String> {
 }
 
 fn inspect_steam(app: &str, plan: Option<&CommandSpec>) -> (Option<PathBuf>, Option<String>) {
-    let mut roots: Vec<_> = steam_roots(plan)
-        .into_iter()
-        .filter(|root| root.is_absolute())
-        .filter_map(|root| root.canonicalize().ok())
-        .collect();
-    let mut seen = std::collections::HashSet::new();
-    roots.retain(|root| seen.insert(root.clone()));
+    let roots = steam_roots(plan.map(is_flatpak));
     for root in &roots {
         if let Some(game) = libraries(root)
             .iter()
@@ -267,6 +296,88 @@ fn inspect_steam(app: &str, plan: Option<&CommandSpec>) -> (Option<PathBuf>, Opt
         }
     }
     (None, roots.iter().find_map(|root| steam_tool(root, app)))
+}
+
+pub struct SteamSetup {
+    pub available: bool,
+    pub proton: bool,
+    pub entries: [SteamEntry; 2],
+}
+
+pub struct SteamEntry {
+    pub games: Vec<PathBuf>,
+    pub tool: Option<String>,
+    pub xlm: Option<PathBuf>,
+    pub bridge: bool,
+    pub companion: bool,
+    pub integrated: bool,
+    pub hook_supported: bool,
+}
+
+impl SteamEntry {
+    pub fn xlm_selected(&self) -> bool {
+        xlm_selected(self.tool.as_deref())
+    }
+}
+
+pub fn steam_setup(client: SteamClient) -> SteamSetup {
+    let flatpak = client == SteamClient::Flatpak;
+    let roots = steam_roots(Some(flatpak));
+    let libraries: Vec<_> = roots.iter().map(|root| (root, libraries(root))).collect();
+    let proton = roots
+        .iter()
+        .any(|root| proton_in(&root.join("compatibilitytools.d")))
+        || libraries.iter().any(|(_, libraries)| {
+            libraries
+                .iter()
+                .any(|library| proton_in(&library.join("steamapps/common")))
+        });
+    let entries = [false, true].map(|trial| {
+        let app = LauncherConfig {
+            steam_trial: trial,
+            ..LauncherConfig::default()
+        }
+        .steam_app_id();
+        let games = unique_paths(libraries.iter().flat_map(|(_, libraries)| {
+            libraries
+                .iter()
+                .filter_map(|library| library_game(library, app))
+        }));
+        let xlm = roots
+            .iter()
+            .filter(|root| xlm_selected(steam_tool(root, app).as_deref()))
+            .chain(roots.iter())
+            .map(|root| xlm_path(root))
+            .find(|tool| tool.join("xlm").is_file() && tool.join("xlm.sh").is_file());
+        SteamEntry {
+            games,
+            tool: roots.iter().find_map(|root| steam_tool(root, app)),
+            bridge: xlm.as_ref().is_some_and(|tool| {
+                tool.join("prelaunch.d/aethergate.sh").is_file()
+                    && tool.join("aethergate/steam-bridge").is_file()
+            }),
+            companion: xlm.as_ref().is_some_and(|tool| {
+                ffxiv_native_launcher::integrated::companion(&xlm_companion(tool)).is_ok()
+            }),
+            integrated: !flatpak && roots.iter().any(|root| integrated_xlm(root, app)),
+            hook_supported: xlm.as_deref().is_some_and(supports_aethergate_hook),
+            xlm,
+        }
+    });
+    let available = client.command().is_ok();
+    SteamSetup {
+        available,
+        proton,
+        entries,
+    }
+}
+
+fn proton_in(directory: &Path) -> bool {
+    fs::read_dir(directory).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.path().join("proton").is_file())
+    })
 }
 
 #[cfg(test)]

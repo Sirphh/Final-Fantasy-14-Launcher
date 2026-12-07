@@ -18,6 +18,8 @@ cp -a "%{aethergate_files}/." "%{buildroot}/"
 
 %files
 %{_bindir}/ffxiv-native-launcher
+%dir %{_datadir}/aethergate
+%{_datadir}/aethergate/package-format
 %{_datadir}/applications/aethergate.desktop
 %{_datadir}/icons/hicolor/scalable/apps/aethergate.svg
 %license %{_licensedir}/aethergate/LICENSE

@@ -2,6 +2,8 @@
 
 Choose **Config → Integrated sign-in** after installing the compatible XIVLauncher.Core build. **Play** keeps the Square Enix account form, one-time password prompt, update progress and launch errors in Aethergate’s Play bar. **Open external launcher** retries through the same edition’s external route after an integrated failure. You can also select **External XIVLauncher.Core** or **Official** in Config.
 
+**Config → Setup wizard → Integrated sign-in** can install the compatible companion from the complete Linux publish folder built below. Choose the folder, review where the files will go, and select **Install components**. Aethergate checks the companion protocol before enabling it. With native Steam and XLCore [XLM] 0.4.0 installed, the wizard can also add the Steam bridge and pre-launch hook. Select XLCore [XLM] for the matching game entry in Steam. The steps below include manual installation if you already manage those files yourself.
+
 For auto-login, open XIVLauncher.Core once, select the account for your edition, and enable its saved password and auto-login settings. Use a Linux Secret Service keyring through XIVLauncher.Core’s normal keyring provider. The keyring must be unlocked for unattended sign-in. The companion uses only the selected matching account and prompts for its configured one-time password when needed. Entered accounts are used for that launch only. Use the external launcher to switch the saved account, update its password or configure the game and Wine paths.
 
 ## Launch and packaging combinations

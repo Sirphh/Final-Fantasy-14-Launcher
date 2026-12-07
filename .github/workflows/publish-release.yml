@@ -1,0 +1,122 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version increment
+        required: true
+        type: choice
+        options: [patch, minor, major]
+      channel:
+        description: Release channel
+        required: true
+        type: choice
+        options: [stable, beta, rc]
+      notes:
+        description: Optional public release notes (Markdown)
+        type: string
+      dry_run:
+        description: Build and verify without pushing or publishing
+        type: boolean
+        default: true
+
+concurrency:
+  group: aethergate-publish-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      commit: ${{ steps.prepare.outputs.commit }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main' || github.event.repository.default_branch != 'main'
+        run: |
+          echo 'Dispatch Publish Release from the default main branch.' >&2
+          exit 1
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the candidate commit
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          CHANNEL: ${{ inputs.channel }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" ||
+            { echo 'main advanced. Start a fresh workflow run.' >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/release-source"
+          version=$(python3 .github/scripts/release.py prepare "$BUMP" "$CHANNEL" \
+            --notes="$NOTES" --notes-file "$RUNNER_TEMP/release-source/notes.md")
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore(release): v$version" -- Cargo.toml Cargo.lock CHANGELOG.md
+          commit=$(git rev-parse HEAD)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          printf '### Candidate v%s at `%s`\n' "$version" "$commit" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: ./.github/actions/check
+      - uses: ./.github/actions/linux-packages
+
+      - name: Bundle the verified source commit
+        run: |
+          git diff --exit-code HEAD
+          git bundle create "$RUNNER_TEMP/release-source/candidate.bundle" HEAD "^$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aethergate-release-source-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-source/
+          if-no-files-found: error
+
+  publish:
+    if: inputs.dry_run == false
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: aethergate-release-source-${{ needs.build.outputs.attempt }}
+          path: ${{ runner.temp }}/release-source
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: aethergate-linux-x86_64-${{ needs.build.outputs.attempt }}
+          path: ${{ runner.temp }}/aethergate/packages
+
+      - name: Verify artifacts and update Git refs
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
+          GIT_TERMINAL_PROMPT: 0
+          VERSION: ${{ needs.build.outputs.version }}
+          CANDIDATE: ${{ needs.build.outputs.commit }}
+        run: bash .github/scripts/publish.sh push
+
+      - name: Upload assets to a draft and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CANDIDATE: ${{ needs.build.outputs.commit }}
+        run: bash .github/scripts/publish.sh publish

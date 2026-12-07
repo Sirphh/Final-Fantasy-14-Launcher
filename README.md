@@ -16,12 +16,21 @@ Download the x86-64 package for your Linux distribution from [GitHub Releases](h
 
 The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configuration, and XKB keyboard layout data. The `SHA256SUMS` release asset contains the SHA-256 hash for each package.
 
+### Aethergate updates
+
+**Config → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
+
+- For an **AppImage**, select **Download AppImage**. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
+- For a **DEB** or **RPM** installation, follow the verification and package manager commands in Config. Run those commands yourself in a terminal.
+
 To build from source, run:
 
 ```sh
 cargo build --locked --release
 ./target/release/ffxiv-native-launcher
 ```
+
+On first launch, the **Setup wizard** looks for Steam, Wine, Proton, XIVLauncher.Core, and the Aethergate companion. Choose your edition and account type, then review the recommended launcher and any installation steps. **Skip setup** takes you to Home. You can reopen the wizard from **Config → Setup wizard**. Opening or closing it leaves existing settings intact. Apply reviewed launch changes to keep your other preferences.
 
 Pick the edition **your account owns**, not the store you would like to use. Steam and Square Enix Windows licenses are not interchangeable.
 
@@ -41,11 +50,11 @@ For account prompts and update progress inside Aethergate, choose **Config → I
 
 ```sh
 ./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or public feed requests
-./target/release/ffxiv-native-launcher --offline  # native UI with Lodestone feeds paused
+./target/release/ffxiv-native-launcher --offline  # native UI with Lodestone feeds and update checks paused
 ./target/release/ffxiv-native-launcher --help
 ```
 
-To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause the Lodestone feeds. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
+To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause the Lodestone feeds and launcher update checks. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
 
 `--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds or Config.
 
@@ -79,9 +88,41 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Development
 
-### Publishing packages
+### Version numbers
 
-Set the release version in `Cargo.toml` and update `Cargo.lock`. Publish a GitHub Release from a commit containing the packaging workflow, with a matching tag such as `v0.1.0` or `v0.2.0-rc.1`. The **Linux release packages** workflow attaches the AppImage, DEB, RPM, and `SHA256SUMS` to the published release. Post-publication uploads require mutable releases. A manual run from the Actions tab builds the same packages and makes them available from the run’s **Artifacts** section.
+`Cargo.toml` is the source of truth. The release workflow updates the application entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Config → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
+
+| Bump | From stable `0.2.1` | From pre-release `0.3.0-beta.2` |
+| --- | --- | --- |
+| Patch | Targets `0.2.2` | Continues the `0.3.0` series |
+| Minor | Targets `0.3.0` | Starts the `0.4.0` series |
+| Major | Targets `1.0.0` | Starts the `1.0.0` series |
+
+Patch releases fix existing behavior, minor releases add compatible features, and major releases signal breaking changes. On a stable version, choose a bump to select the next version series. Choose **beta** for `-beta.1` or **rc** for `-rc.1`. Within a pre-release series, use **patch** to increment its counter, move beta to RC, or promote to **stable**. For example, `0.3.0-beta.2` → `0.3.0-rc.1` → `0.3.0`. Once a series has reached RC, a new beta requires a minor or major bump. GitHub marks beta and RC releases as pre-releases and keeps the latest stable release available to the in-app updater.
+
+### Publish a release
+
+1. Merge the changes you want to ship into the default `main` branch. Check that CI passes.
+2. Open **Actions → Publish Release → Run workflow**, select **main**, and choose a bump and channel. Optional notes accept Markdown.
+3. Leave **Dry run** checked for a rehearsal. It prepares a local candidate commit, runs the full check and packaging pipeline, and uploads run artifacts. Review the generated notes in the source artifact and test the packages in the Linux artifact.
+4. Start a fresh run with **Dry run** unchecked to publish. If the `release` environment requires approval, review the run before approving it. The workflow pushes the verified commit and matching `v<version>` tag together, then creates a draft. It publishes after verifying all three packages and `SHA256SUMS` against GitHub's uploaded asset digests.
+
+Use Conventional Commit subjects for the public changelog. `feat:`, `perf:` or `change:`, `fix:`, `security:`, and `remove:` populate Added, Changed, Fixed, Security, and Removed respectively. Use `!` for a breaking change. Keep build, CI, tests, and routine dependency maintenance in internal commit types or scopes. Add public notes for changes that lack a suitable commit subject. Pre-release notes cover changes since the previous version tag. Stable notes cover changes since the previous stable tag, including changes introduced during beta and RC builds.
+
+**CI** checks pushes and pull requests. **Linux release packages** is available for manual package builds from the selected ref and runs on pull requests that change packaging. Both leave GitHub releases alone. **Publish Release** calls the same packaging action directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
+
+### Repository settings
+
+- Enable GitHub Actions and allow the pinned GitHub checkout and artifact actions. A maintainer with repository write access can dispatch the workflow after it lands on the default branch.
+- Create an environment named `release` under **Settings → Environments**. Restrict deployments to the `main` branch. Add required reviewers if your GitHub plan supports them and you want an approval gate. The publishing job uses a job-scoped `GITHUB_TOKEN` with `contents: write`. The build and CI jobs only have `contents: read`. The repository-wide token default can stay read-only.
+- On an unprotected `main`, the built-in token can push the release commit and tag. If branch or tag rules restrict writes, configure the rules to authorize a dedicated release identity for the atomic update. Store its repository-scoped, Contents write credential as the `RELEASE_PUSH_TOKEN` **environment** secret. Use a bypass only for that identity where required by the rules. The workflow stops if GitHub rejects the push. A protected branch that requires every commit to arrive by PR and allows no release identity cannot use this direct-push workflow.
+- You can enable immutable GitHub releases. The workflow uploads and verifies assets while the release is a draft.
+
+### Recover a failed release
+
+- If the push step failed, check whether `main` advanced or a branch or tag rule rejected the push. The Git update is atomic. Once the issue is resolved, start a fresh run from current `main` if the candidate tag is absent.
+- If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its Linux and source artifacts, and run `sha256sum --check --strict SHA256SUMS` in the package directory. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload the AppImage, DEB, RPM, and `SHA256SUMS` from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
+- If the artifact expired or the source or checksums cannot be verified, rebuild from the existing tag using **Linux release packages** or leave the failed version unpublished and release a new version. Do not move or reuse a tag. If the release is already public, inspect its assets and channel flags before taking further action.
 
 ### Local checks
 
@@ -90,6 +131,7 @@ cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked                                  # no game, desktop, or accounts needed
 cargo test --locked live_fetch -- --ignored          # optional; contacts the real public news service
+cargo test --locked live_appimage_download -- --ignored  # optional; downloads and verifies the official AppImage
 cargo test --locked --no-default-features             # backend only, without GPUI
 ```
 

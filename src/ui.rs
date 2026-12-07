@@ -5,6 +5,10 @@ use crate::{
 };
 
 mod cinematic;
+mod setup;
+mod updates;
+pub(crate) use setup::Wizard;
+pub(crate) use updates::Updates;
 
 const NEWS: &str = "https://na.finalfantasyxiv.com/lodestone/news/";
 const GUIDE: &str = "https://na.finalfantasyxiv.com/game_manual/";
@@ -1043,11 +1047,13 @@ impl Launcher {
     }
 
     fn play_button(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        if self.busy {
+        if self.busy || self.updates.installing() {
             palette
                 .button(
                     "active-launch",
-                    if self.sign_in.is_some() {
+                    if self.updates.installing() {
+                        "Updating Aethergate"
+                    } else if self.sign_in.is_some() {
                         "Play in progress"
                     } else {
                         "Launcher active"
@@ -1478,6 +1484,13 @@ impl Launcher {
                     .flex_wrap()
                     .gap_2()
                     .child(serif("Launcher configuration", 30., palette.ink))
+                    .when(!self.busy && !self.updates.installing(), |header| {
+                        header.child(
+                            palette
+                                .button("open-setup-wizard", "Setup wizard")
+                                .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
+                        )
+                    })
                     .child(
                         palette
                             .button("back", "←  Back to Home")
@@ -1489,6 +1502,7 @@ impl Launcher {
                 settings.child(self.artwork_options(appearance_columns, palette, cx))
             })
             .child(cards.child(left).child(right))
+            .child(self.update_settings(palette, cx))
             .child(
                 div()
                     .flex()
@@ -1508,11 +1522,7 @@ impl Launcher {
                     .child(palette.link("community-settings", "Community ↗", COMMUNITY))
                     .child(palette.link("store-settings", "Online Store ↗", STORE))
                     .child(div().flex_1())
-                    .child(text(
-                        format!("Aethergate v{} · English (NA)", env!("CARGO_PKG_VERSION")),
-                        11.,
-                        palette.muted,
-                    )),
+                    .child(text("English (NA)", 11., palette.muted)),
             )
     }
 }
@@ -1698,6 +1708,10 @@ impl Render for Launcher {
                         s.submit_prompt(cx);
                         cx.stop_propagation();
                     }
+                    "escape" if s.wizard.is_some() => {
+                        s.dismiss_setup(cx);
+                        cx.stop_propagation();
+                    }
                     "escape" if s.page != Page::Home => s.navigate(Page::Home, cx),
                     "escape" if s.news_open => {
                         s.news_open = false;
@@ -1706,9 +1720,13 @@ impl Render for Launcher {
                     _ => {}
                 }
             }))
-            .child(match self.layout_draft {
-                Some(layout) => self.draft_shell(layout, size, palette, cx),
-                None => self.cinematic(size, palette, cx),
+            .child(if let Some(wizard) = &self.wizard {
+                self.setup_wizard(wizard, palette, cx)
+            } else {
+                match self.layout_draft {
+                    Some(layout) => self.draft_shell(layout, size, palette, cx),
+                    None => self.cinematic(size, palette, cx),
+                }
             })
     }
 }
