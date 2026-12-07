@@ -248,17 +248,36 @@ fn start_companion(
     Ok((stream, child, app_id))
 }
 
-fn write_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), String> {
+enum WriteError {
+    Disconnected,
+    Other(String),
+}
+
+fn send_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), WriteError> {
     let mut data = Zeroizing::new(Vec::with_capacity(MAX_FRAME));
     serde_json::to_writer(&mut *data, request)
-        .map_err(|_| "Could not encode launcher response.")?;
+        .map_err(|_| WriteError::Other("Could not encode launcher response.".into()))?;
     if data.len() >= MAX_FRAME {
-        return Err("Launcher response was too long.".into());
+        return Err(WriteError::Other("Launcher response was too long.".into()));
     }
     data.push(b'\n');
-    stream
-        .write_all(&data)
-        .map_err(|_| "The launcher session disconnected.".into())
+    stream.write_all(&data).map_err(|error| {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+        ) {
+            WriteError::Disconnected
+        } else {
+            WriteError::Other("The launcher session disconnected.".into())
+        }
+    })
+}
+
+fn write_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), String> {
+    send_request(stream, request).map_err(|error| match error {
+        WriteError::Disconnected => "The launcher session disconnected.".into(),
+        WriteError::Other(message) => message,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -287,22 +306,34 @@ fn exchange(
     let mut cancelling = false;
     let mut prompt = None;
     loop {
-        match responses.try_recv() {
-            Ok(Response::Cancel) if !started => {
-                if !*ready {
-                    publish(Event::Cancelled);
-                    return Ok(());
+        loop {
+            match responses.try_recv() {
+                Ok(Response::Cancel) if !started => {
+                    if !*ready {
+                        publish(Event::Cancelled);
+                        return Ok(());
+                    }
+                    if !cancelling {
+                        match send_request(&mut stream, &Request::Cancel) {
+                            Ok(()) => {}
+                            Err(WriteError::Disconnected) => {
+                                // The companion may have already sent a terminal event before closing;
+                                // let the read pass surface that event or report the disconnect.
+                            }
+                            Err(WriteError::Other(message)) => return Err(message),
+                        }
+                        cancelling = true;
+                        prompt = None;
+                    }
                 }
-                write_request(&mut stream, &Request::Cancel)?;
-                cancelling = true;
-                prompt = None;
+                Ok(response) if !cancelling && response.matches_prompt(prompt) => {
+                    write_request(&mut stream, &response.request())?;
+                    prompt = None;
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Ok(()),
             }
-            Ok(response) if !cancelling && response.matches_prompt(prompt) => {
-                write_request(&mut stream, &response.request())?;
-                prompt = None;
-            }
-            Err(TryRecvError::Disconnected) => return Ok(()),
-            _ => {}
         }
 
         let mut chunk = [0; 1024];
@@ -415,14 +446,41 @@ mod tests {
 
     struct Peer(BufReader<UnixStream>);
     impl Peer {
+        fn write_frame(&mut self, message: &str) -> io::Result<()> {
+            let mut frame = Vec::with_capacity(message.len() + 1);
+            frame.extend_from_slice(message.as_bytes());
+            frame.push(b'\n');
+            self.0.get_mut().write_all(&frame)
+        }
+
         fn send(&mut self, message: &str) {
-            self.0.get_mut().write_all(message.as_bytes()).unwrap();
-            self.0.get_mut().write_all(b"\n").unwrap();
+            self.write_frame(message).unwrap();
+        }
+
+        fn allow_disconnect(result: io::Result<()>) {
+            if let Err(error) = result {
+                assert!(
+                    matches!(
+                        error.kind(),
+                        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                    ),
+                    "unexpected socket write error: {error}"
+                );
+            }
+        }
+
+        fn send_frame_allowing_disconnect(&mut self, message: &str) {
+            Self::allow_disconnect(self.write_frame(message));
+        }
+
+        fn send_bytes_allowing_disconnect(&mut self, bytes: &[u8]) {
+            Self::allow_disconnect(self.0.get_mut().write_all(bytes));
         }
 
         fn receive(&mut self) -> Value {
             let mut line = String::new();
-            self.0.read_line(&mut line).unwrap();
+            let bytes = self.0.read_line(&mut line).unwrap();
+            assert!(bytes > 0, "frontend disconnected unexpectedly");
             serde_json::from_str(&line).unwrap()
         }
 
@@ -438,6 +496,8 @@ mod tests {
     ) -> (Result<(), String>, Vec<Event>) {
         let (stream, peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        peer.set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let job = thread::spawn(|| backend(Peer(BufReader::new(peer))));
         let (tx, rx) = mpsc::channel();
         let mut events = Vec::new();
@@ -641,7 +701,7 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
         let (outcome, _) = fixture(
             |mut backend| {
                 backend.start();
-                backend.send(&"x".repeat(MAX_FRAME));
+                backend.send_frame_allowing_disconnect(&"x".repeat(MAX_FRAME));
             },
             |_, _| {},
         );
@@ -654,5 +714,121 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
             |_, _| {},
         );
         outcome.unwrap();
+    }
+
+    #[test]
+    fn rejects_oversized_messages_across_split_writes_and_at_frame_boundary() {
+        let status = r#"{"type":"status","stage":"preparing"}"#;
+        let max_valid = format!("{}{status}", " ".repeat(MAX_FRAME - 1 - status.len()));
+        assert_eq!(max_valid.len() + 1, MAX_FRAME);
+        let (outcome, events) = fixture(
+            move |mut backend| {
+                backend.start();
+                backend.send(&max_valid);
+                backend.send(r#"{"type":"game_started"}"#);
+                backend.send(r#"{"type":"finished"}"#);
+            },
+            |_, _| {},
+        );
+        outcome.unwrap();
+        assert_eq!(
+            events,
+            [
+                Event::Status {
+                    stage: Stage::Preparing
+                },
+                Event::GameStarted,
+                Event::Finished,
+            ]
+        );
+
+        let too_long = format!("{}{status}", " ".repeat(MAX_FRAME - status.len()));
+        assert_eq!(too_long.len() + 1, MAX_FRAME + 1);
+        let (outcome, _) = fixture(
+            move |mut backend| {
+                backend.start();
+                backend
+                    .send_bytes_allowing_disconnect(format!("{status}\n{too_long}\n").as_bytes());
+            },
+            |_, _| {},
+        );
+        assert!(outcome.unwrap_err().contains("oversized"));
+
+        // Reproduces the split-write race where exchange closes the socket as soon as
+        // MAX_FRAME bytes arrive without a newline, before the peer writes the delimiter.
+        let (outcome, _) = fixture(
+            |mut backend| {
+                backend.start();
+                backend.send_bytes_allowing_disconnect(&vec![b'x'; MAX_FRAME]);
+                assert_eq!(backend.0.read_line(&mut String::new()).unwrap(), 0);
+                let error = backend.write_frame("").unwrap_err();
+                assert!(matches!(
+                    error.kind(),
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                ));
+                backend.send_bytes_allowing_disconnect(b"\n");
+            },
+            |_, _| {},
+        );
+        assert!(outcome.unwrap_err().contains("oversized"));
+    }
+
+    #[test]
+    fn handles_early_cancellation_and_disconnect_during_cancel() {
+        let (stream, peer) = UnixStream::pair().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut peer = Peer(BufReader::new(peer));
+        let (tx, rx) = mpsc::channel();
+        tx.send(Response::Cancel).unwrap();
+        let mut events = Vec::new();
+        exchange(
+            stream,
+            None,
+            &mut false,
+            rx,
+            |event| {
+                events.push(event);
+                true
+            },
+            SessionAction::Play,
+        )
+        .unwrap();
+        assert_eq!(events, [Event::Cancelled]);
+        assert_eq!(peer.0.read_line(&mut String::new()).unwrap(), 0);
+
+        for send_error in [true, false] {
+            let (trigger_tx, trigger_rx) = mpsc::channel();
+            let (closed_tx, closed_rx) = mpsc::channel();
+            let (outcome, events) = fixture(
+                move |mut backend| {
+                    backend.start();
+                    backend.send(r#"{"type":"otp","id":1}"#);
+                    trigger_rx.recv().unwrap();
+                    if send_error {
+                        backend.send(r#"{"type":"error","code":"login"}"#);
+                    }
+                    drop(backend);
+                    closed_tx.send(()).unwrap();
+                },
+                |event, tx| {
+                    if matches!(event, Event::Otp { .. }) {
+                        tx.send(Response::Cancel).unwrap();
+                        trigger_tx.send(()).unwrap();
+                        closed_rx.recv().unwrap();
+                    }
+                },
+            );
+            if send_error {
+                outcome.unwrap();
+                assert_eq!(
+                    events.last(),
+                    Some(&Event::Error {
+                        code: Failure::Login
+                    })
+                );
+            } else {
+                assert!(outcome.unwrap_err().contains("disconnected"));
+            }
+        }
     }
 }
