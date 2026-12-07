@@ -1,6 +1,8 @@
 use super::*;
-use crate::lodestone::{Availability, DataCenter, PATCHES, WORLDS, World};
-use ffxiv_native_launcher::core::Theme;
+use crate::{
+    lodestone::{Availability, DataCenter, PATCHES, WORLDS, World},
+    theme::{Palette, THEMES, translucent},
+};
 
 mod cinematic;
 
@@ -24,60 +26,6 @@ enum PlayPlacement {
     Sidebar,
     Bottom,
 }
-
-struct Palette {
-    canvas: u32,
-    surface: u32,
-    raised: u32,
-    hover: u32,
-    ink: u32,
-    muted: u32,
-    rule: u32,
-    gold: u32,
-    link: u32,
-    focus: u32,
-    selected: u32,
-    online: u32,
-    caution: u32,
-    alert: u32,
-    alert_fill: u32,
-}
-
-const DARK: Palette = Palette {
-    canvas: 0x090d17,
-    surface: 0x101623,
-    raised: 0x181f2d,
-    hover: 0x262c39,
-    ink: 0xf1eee7,
-    muted: 0xb9becb,
-    rule: 0x48433e,
-    gold: 0xdbbf89,
-    link: 0xe5cea3,
-    focus: 0xf4d596,
-    selected: 0x30303a,
-    online: 0x91d6b9,
-    caution: 0xe8bc84,
-    alert: 0xffbaa7,
-    alert_fill: 0x3c232a,
-};
-
-const LIGHT: Palette = Palette {
-    canvas: 0xf0efe9,
-    surface: 0xf9f8f3,
-    raised: 0xecece7,
-    hover: 0xe3ebef,
-    ink: 0x152639,
-    muted: 0x4c5d70,
-    rule: 0xd4d9dc,
-    gold: 0x795a2a,
-    link: 0x235b7d,
-    focus: 0x1e6e9f,
-    selected: 0xdceaf2,
-    online: 0x27684d,
-    caution: 0x86543b,
-    alert: 0x852f27,
-    alert_fill: 0xf7e4e0,
-};
 
 fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
     div()
@@ -104,7 +52,7 @@ impl Palette {
     }
 
     fn cap(&self, label: impl Into<SharedString>) -> Div {
-        text(label, 10., self.gold).font_weight(FontWeight::SEMIBOLD)
+        text(label, 10., self.accent).font_weight(FontWeight::SEMIBOLD)
     }
 
     fn card(&self) -> Div {
@@ -140,7 +88,9 @@ impl Palette {
             .bg(rgb(self.raised))
             .border_color(rgb(self.rule))
             .hover(|s| s.bg(rgb(self.hover)))
-            .child(text(label, 13., self.ink))
+            .text_size(px(13.))
+            .text_color(rgb(self.ink))
+            .child(label.into())
     }
 
     fn primary(&self, id: &'static str, label: &'static str) -> Stateful<Div> {
@@ -149,11 +99,14 @@ impl Palette {
             .flex()
             .items_center()
             .justify_center()
-            .bg(gradient(180., 0xf3dbac, 0xcba365))
-            .border_color(rgb(0xf6db9e))
-            .hover(|s| s.bg(gradient(180., 0xffedc6, 0xdbb57c)))
-            .focus(|s| s.border_color(rgb(0xffffff)))
-            .child(text(label, 15., 0x241912).font_weight(FontWeight::SEMIBOLD))
+            .bg(gradient(180., self.primary_top, self.primary_bottom))
+            .border_color(rgb(self.primary_top))
+            .hover(|s| s.bg(rgb(self.primary_top)))
+            .focus(|s| s.border_color(rgb(self.primary_ink)))
+            .text_size(px(15.))
+            .text_color(rgb(self.primary_ink))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(label)
     }
 
     fn link(
@@ -181,14 +134,12 @@ impl Palette {
             .items_center()
             .min_h(px(34.))
             .px_2()
-            .border_color(rgb(if selected { self.gold } else { self.rule }))
+            .border_color(rgb(if selected { self.accent } else { self.rule }))
             .bg(rgb(if selected { self.selected } else { self.raised }))
             .hover(|s| s.bg(rgb(self.hover)))
-            .child(text(
-                label,
-                13.,
-                if selected { self.link } else { self.muted },
-            ))
+            .text_size(px(13.))
+            .text_color(rgb(if selected { self.link } else { self.muted }))
+            .child(label)
     }
 
     fn heading(&self, title: &'static str, sub: &'static str) -> Div {
@@ -206,7 +157,13 @@ impl Palette {
 }
 
 impl Launcher {
-    fn navigation(&self, sidebar: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+    fn navigation(
+        &self,
+        sidebar: bool,
+        scale: f32,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut nav = div().flex().gap_1().map(|row| {
             if sidebar {
                 row.flex_col()
@@ -225,7 +182,7 @@ impl Launcher {
                     .control(label)
                     .relative()
                     .px_3()
-                    .h(px(39.))
+                    .h(px(39. * scale))
                     .flex()
                     .items_center()
                     .when(!sidebar, |item| item.justify_center())
@@ -237,13 +194,13 @@ impl Launcher {
                                 .left_2()
                                 .right_2()
                                 .h(px(1.))
-                                .bg(rgb(palette.gold)),
+                                .bg(rgb(palette.accent)),
                         )
                     })
                     .hover(|s| s.bg(rgb(palette.hover)))
                     .child(text(
                         label,
-                        14.,
+                        14. * scale,
                         if active { palette.ink } else { palette.muted },
                     ))
                     .on_click(cx.listener(move |s, _, _, cx| s.navigate(page, cx))),
@@ -285,7 +242,7 @@ impl Launcher {
                     .items_center()
                     .gap_6()
                     .child(self.brand(palette))
-                    .child(self.navigation(false, palette, cx))
+                    .child(self.navigation(false, 1., palette, cx))
                     .child(div().flex_1())
                     .when(!compact, |bar| {
                         bar.child(palette.link("community", "Community ↗", COMMUNITY))
@@ -335,7 +292,7 @@ impl Launcher {
             )
     }
 
-    fn hero(&self, height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn hero(&self, height: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let title_size = if height < 210. {
             26.
         } else if height < 270. {
@@ -391,12 +348,12 @@ impl Launcher {
             .rounded(px(2.))
             .h(px(height))
             .bg(if full_bleed {
-                rgb(0x142239).into()
+                rgb(palette.surface).into()
             } else {
-                gradient(108., 0x0f192d, 0x254360)
+                gradient(108., palette.canvas, palette.surface)
             })
             .border_b_1()
-            .border_color(rgb(0x8c7756))
+            .border_color(rgb(palette.rule))
             .on_hover(cx.listener(|s, over: &bool, _, _| {
                 s.feature_hovered = *over;
                 s.feature_changed = Instant::now();
@@ -421,8 +378,8 @@ impl Launcher {
                         .h_full()
                         .bg(linear_gradient(
                             90.,
-                            linear_color_stop(rgb(0x142239), 0.),
-                            linear_color_stop(rgba(0x14223900), 1.),
+                            linear_color_stop(rgb(palette.surface), 0.),
+                            linear_color_stop(translucent(palette.surface, 0.), 1.),
                         )),
                 )
             })
@@ -440,23 +397,23 @@ impl Launcher {
                     .justify_center()
                     .items_start()
                     .gap_2()
-                    .when(!label.is_empty(), |s| s.child(DARK.cap(label)))
+                    .when(!label.is_empty(), |s| s.child(palette.cap(label)))
                     .child(
-                        serif(title.to_owned(), title_size, DARK.ink)
+                        serif(title.to_owned(), title_size, palette.ink)
                             .line_height(px(title_size + 1.))
                             .line_clamp(3),
                     )
-                    .child(DARK.link("feature-link", cta, url).mt_1()),
+                    .child(palette.link("feature-link", cta, url).mt_1()),
             )
             .when(art.is_some(), |element| {
                 element.child(
-                    text("© SQUARE ENIX", 10., DARK.ink)
+                    text("© SQUARE ENIX", 10., palette.ink)
                         .absolute()
                         .right_3()
                         .bottom_2()
                         .rounded_sm()
                         .px_2()
-                        .bg(rgba(0x0d172abf)),
+                        .bg(translucent(palette.canvas, 0.9)),
                 )
             });
 
@@ -471,32 +428,35 @@ impl Launcher {
                     .items_center()
                     .gap_2()
                     .child(
-                        DARK.button("previous-feature", "‹")
+                        palette
+                            .button("previous-feature", "‹")
                             .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
                     )
                     .child(text(
                         format!("{} / {count}", self.feature + 1),
                         11.,
-                        DARK.muted,
+                        palette.muted,
                     ))
                     .child(
-                        DARK.button("next-feature", "›")
+                        palette
+                            .button("next-feature", "›")
                             .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
                     )
                     .child(
-                        DARK.button(
-                            "pause-feature",
-                            if self.feature_paused {
-                                "Resume"
-                            } else {
-                                "Pause"
-                            },
-                        )
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.feature_paused = !s.feature_paused;
-                            s.feature_changed = Instant::now();
-                            cx.notify();
-                        })),
+                        palette
+                            .button(
+                                "pause-feature",
+                                if self.feature_paused {
+                                    "Resume"
+                                } else {
+                                    "Pause"
+                                },
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.feature_paused = !s.feature_paused;
+                                s.feature_changed = Instant::now();
+                                cx.notify();
+                            })),
                     ),
             )
         })
@@ -603,7 +563,7 @@ impl Launcher {
                         "◆"
                     },
                     15.,
-                    palette.gold,
+                    palette.accent,
                 )),
             });
         palette
@@ -761,7 +721,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap_4()
-            .child(self.hero(hero_height, cx))
+            .child(self.hero(hero_height, palette, cx))
             .child(self.news(
                 NewsLayout::Cards {
                     wide: news_width >= 742.,
@@ -819,7 +779,10 @@ impl Launcher {
         let news = self.news(NewsLayout::Headlines, palette, cx);
         let home = div().flex().flex_col().gap_4();
         if console {
-            return home.child(status).child(news).child(self.hero(182., cx));
+            return home
+                .child(status)
+                .child(news)
+                .child(self.hero(182., palette, cx));
         }
 
         let feature_height = if news_desk {
@@ -827,7 +790,7 @@ impl Launcher {
         } else {
             182.
         };
-        let feature = self.hero(feature_height, cx);
+        let feature = self.hero(feature_height, palette, cx);
         let content = div().flex().gap_4().map(|body| {
             if stacked {
                 body.flex_col()
@@ -988,6 +951,7 @@ impl Launcher {
                                     },
                                     *use_otp,
                                 )
+                                .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     if let Some(Prompt::Account { use_otp, .. }) = s
                                         .sign_in
@@ -1010,6 +974,9 @@ impl Launcher {
                                         },
                                         trial,
                                     )
+                                    .when(stacked, |button| {
+                                        button.min_h(px(42.)).text_size(px(15.))
+                                    })
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         if let Some(Prompt::Account {
                                             windows_trial: Some(trial),
@@ -1064,12 +1031,18 @@ impl Launcher {
                             "Continue"
                         },
                     )
-                    .when(!stacked, |button| button.max_w(px(158.)))
+                    .map(|button| {
+                        if stacked {
+                            button.h(px(54.)).text_size(px(18.))
+                        } else {
+                            button.max_w(px(158.))
+                        }
+                    })
                     .on_click(cx.listener(|s, _, _, cx| s.submit_prompt(cx))),
             )
     }
 
-    fn play_button(&self, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn play_button(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         if self.busy {
             palette
                 .button(
@@ -1080,12 +1053,15 @@ impl Launcher {
                         "Launcher active"
                     },
                 )
-                .h(px(47.))
+                .h(px(47. * scale))
+                .text_size(px(13. * scale))
                 .cursor_default()
                 .tab_stop(false)
         } else {
             palette
                 .primary("play", "Play")
+                .h(px(44. * scale))
+                .text_size(px(15. * scale))
                 .on_click(cx.listener(|s, _, _, cx| s.play(cx)))
         }
     }
@@ -1132,6 +1108,7 @@ impl Launcher {
                         palette
                             .button("external-fallback", "Open external launcher")
                             .flex_none()
+                            .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
                             .on_click(cx.listener(|s, _, _, cx| s.launch_external_fallback(cx))),
                     )
                 }),
@@ -1153,22 +1130,28 @@ impl Launcher {
         }
     }
 
-    fn edition_picker(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+    fn edition_picker(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let steam = self.cfg.edition == Edition::Steam;
+        let account = |label, selected| {
+            palette
+                .pair(label, selected)
+                .min_h(px(34. * scale))
+                .text_size(px(13. * scale))
+        };
         div()
             .flex()
             .flex_col()
             .gap_1()
             .flex_none()
-            .child(palette.cap("SERVICE ACCOUNT"))
+            .child(palette.cap("SERVICE ACCOUNT").text_size(px(10. * scale)))
             .child(
                 div()
                     .flex()
-                    .gap_1()
-                    .child(palette.pair("Steam", steam).on_click(
+                    .gap(px(4. * scale))
+                    .child(account("Steam", steam).on_click(
                         cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Steam, cx)),
                     ))
-                    .child(palette.pair("Windows", !steam).on_click(
+                    .child(account("Windows", !steam).on_click(
                         cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Windows, cx)),
                     )),
             )
@@ -1195,14 +1178,13 @@ impl Launcher {
             ))
             .when_some(self.sign_in.as_ref(), |s, state| {
                 s.when_some(state.progress, |row, progress| {
-                    row.child(
-                        div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
-                            div()
-                                .h_full()
-                                .w(relative(progress as f32))
-                                .bg(gradient(90., 0xae8246, 0xe9c88a)),
-                        ),
-                    )
+                    row.child(div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
+                        div().h_full().w(relative(progress as f32)).bg(gradient(
+                            90.,
+                            palette.primary_bottom,
+                            palette.primary_top,
+                        )),
+                    ))
                 })
                 .when(!state.details.is_empty(), |row| {
                     row.child(text(state.details.clone(), 12., palette.muted))
@@ -1234,14 +1216,16 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let sidebar = placement == PlayPlacement::Sidebar;
-        let account = self.edition_picker(palette, cx).when(!sidebar, |section| {
-            section.w(px(if compact { 188. } else { 225. }))
-        });
+        let account = self
+            .edition_picker(1., palette, cx)
+            .when(!sidebar, |section| {
+                section.w(px(if compact { 188. } else { 225. }))
+            });
         let status = self
             .launch_status(palette)
             .when(!sidebar, |section| section.flex_1());
         let cancel = self.cancel_button(palette, cx);
-        let play = self.play_button(palette, cx).map(|button| {
+        let play = self.play_button(1., palette, cx).map(|button| {
             if sidebar {
                 button.w_full()
             } else {
@@ -1310,7 +1294,7 @@ impl Launcher {
             .border_r_1()
             .border_color(rgb(palette.rule))
             .child(self.brand(palette))
-            .child(self.navigation(true, palette, cx))
+            .child(self.navigation(true, 1., palette, cx))
             .when(show_links, |sidebar| {
                 sidebar.child(
                     div()
@@ -1355,9 +1339,7 @@ impl Launcher {
                     .px_2()
                     .py_1()
                     .child(text("Reset", 12., palette.link))
-                    .on_click(
-                        cx.listener(move |s, _, _, cx| s.set_cfg(|c| field.set(c, None), cx)),
-                    ),
+                    .on_click(cx.listener(move |s, _, _, cx| s.reset_field(field, cx))),
             );
         }
         row.child(
@@ -1366,35 +1348,33 @@ impl Launcher {
                 .on_click(cx.listener(move |s, _, _, cx| s.pick(field, cx))),
         )
     }
-    fn settings(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let appearance =
-            palette
-                .card()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .child(serif("Appearance", 22., palette.ink))
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .w(px(224.))
-                        .child(
-                            palette
-                                .pair("Light", self.cfg.theme == Theme::Light)
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.set_cfg(|c| c.theme = Theme::Light, cx)
-                                })),
-                        )
-                        .child(
-                            palette
-                                .pair("Dark", self.cfg.theme == Theme::Dark)
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.set_cfg(|c| c.theme = Theme::Dark, cx)
-                                })),
-                        ),
-                );
+    fn settings(
+        &self,
+        width: f32,
+        compact: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let appearance_columns = if width >= 560. { 4 } else { 2 };
+        let appearance = palette
+            .card()
+            .child(serif("Appearance", 22., palette.ink))
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(appearance_columns)
+                    .gap_2()
+                    .children(THEMES.map(|theme| {
+                        let preset = Palette::for_theme(theme);
+                        palette
+                            .pair(preset.name, self.cfg.theme == theme)
+                            .gap_2()
+                            .child(palette.dot(preset.primary_bottom))
+                            .on_click(
+                                cx.listener(move |s, _, _, cx| s.set_cfg(|c| c.theme = theme, cx)),
+                            )
+                    })),
+            );
         let engine = self.cfg.native_backend;
         let integrated = self.cfg.uses_integrated_sign_in();
         let cards = div().flex().gap_3();
@@ -1506,7 +1486,7 @@ impl Launcher {
             )
             .child(appearance)
             .when(self.layout_draft.is_none(), |settings| {
-                settings.child(self.artwork_options(palette, cx))
+                settings.child(self.artwork_options(appearance_columns, palette, cx))
             })
             .child(cards.child(left).child(right))
             .child(
@@ -1620,7 +1600,7 @@ impl Launcher {
             ),
             Page::Settings => (
                 ElementId::from("settings-scroll"),
-                self.settings(compact, palette, cx),
+                self.settings(width - 48., compact, palette, cx),
             ),
         };
         let content = div()
@@ -1677,15 +1657,12 @@ impl Render for Launcher {
             window.defer(cx, move |window, _| focus.focus(window));
         }
         let size = window.viewport_size();
-        let palette = match self.cfg.theme {
-            Theme::Light => &LIGHT,
-            Theme::Dark => &DARK,
-        };
+        let palette = Palette::for_theme(self.cfg.theme);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(DARK.canvas))
+            .bg(rgb(palette.canvas))
             .font_family("Noto Sans")
             .text_size(px(14.))
             .text_color(rgb(palette.ink))

@@ -5,6 +5,7 @@ mod install;
 mod lodestone;
 mod sign_in;
 mod steam_sign_in;
+mod theme;
 mod ui;
 
 use ffxiv_native_launcher::core::{
@@ -24,6 +25,7 @@ const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
 const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const WORLD_INTERVAL: Duration = Duration::from_secs(180);
+const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Page {
@@ -45,6 +47,7 @@ enum Field {
     Boot,
     Setup,
     Prefix,
+    Artwork,
 }
 impl Field {
     fn prompt(self) -> &'static str {
@@ -52,6 +55,7 @@ impl Field {
             Self::Boot => "Choose ffxivboot.exe or ffxivboot64.exe",
             Self::Setup => "Choose the downloaded FFXIV setup .exe",
             Self::Prefix => "Choose a Wine prefix folder",
+            Self::Artwork => "Choose a PNG or JPEG for the Home background",
         }
     }
     fn path(self, cfg: &LauncherConfig) -> &Option<PathBuf> {
@@ -59,6 +63,7 @@ impl Field {
             Self::Boot => &cfg.official_launcher,
             Self::Setup => &cfg.official_installer,
             Self::Prefix => &cfg.wine_prefix,
+            Self::Artwork => &cfg.custom_artwork,
         }
     }
     fn set(self, cfg: &mut LauncherConfig, path: Option<PathBuf>) {
@@ -66,6 +71,7 @@ impl Field {
             Self::Boot => cfg.official_launcher = path,
             Self::Setup => cfg.official_installer = path,
             Self::Prefix => cfg.wine_prefix = path,
+            Self::Artwork => cfg.custom_artwork = path,
         }
     }
 }
@@ -100,7 +106,9 @@ struct Launcher {
     integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
     game_logo: Arc<Image>,
+    light_game_logo: Arc<RenderImage>,
     backdrop: Entity<artwork::Backdrop>,
+    artwork_pick: Option<Task<()>>,
     root_focus: FocusHandle,
 }
 
@@ -171,10 +179,11 @@ impl Launcher {
         let backdrop = cx.new(|cx| {
             let mut backdrop = artwork::Backdrop::default();
             if !layout_drafts {
-                backdrop.configure(cfg.artwork, cfg.rotate_artwork, cx);
+                backdrop.configure(&cfg, None, cx);
             }
             backdrop
         });
+        cx.observe(&backdrop, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             cfg,
             page: Page::Home,
@@ -207,8 +216,10 @@ impl Launcher {
             sign_in: None,
             integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
-            game_logo: embedded(include_bytes!("../assets/artwork/ffxiv-online.png")),
+            game_logo: embedded(GAME_LOGO),
+            light_game_logo: artwork::light_wordmark(GAME_LOGO),
             backdrop,
+            artwork_pick: None,
             root_focus,
         };
         view.refresh_installation(cx);
@@ -371,11 +382,20 @@ impl Launcher {
         cx.notify();
     }
     fn set_cfg(&mut self, change: impl FnOnce(&mut LauncherConfig), cx: &mut Context<Self>) {
+        let mut next = self.cfg.clone();
+        change(&mut next);
+        self.save_cfg(next, None, cx);
+    }
+
+    fn save_cfg(
+        &mut self,
+        next: LauncherConfig,
+        imported_artwork: Option<Arc<RenderImage>>,
+        cx: &mut Context<Self>,
+    ) {
         if self.sign_in.is_some() {
             return;
         }
-        let mut next = self.cfg.clone();
-        change(&mut next);
         match next.save() {
             Ok(()) => {
                 let route_changed = next.edition != self.cfg.edition
@@ -385,11 +405,14 @@ impl Launcher {
                     || next.wine_prefix != self.cfg.wine_prefix
                     || next.official_launcher != self.cfg.official_launcher;
                 if self.layout_draft.is_none()
-                    && (next.artwork != self.cfg.artwork
-                        || next.rotate_artwork != self.cfg.rotate_artwork)
+                    && (next.theme != self.cfg.theme
+                        || next.artwork != self.cfg.artwork
+                        || next.rotate_artwork != self.cfg.rotate_artwork
+                        || next.custom_artwork != self.cfg.custom_artwork
+                        || imported_artwork.is_some())
                 {
                     self.backdrop.update(cx, |scene, cx| {
-                        scene.configure(next.artwork, next.rotate_artwork, cx);
+                        scene.configure(&next, imported_artwork, cx);
                     });
                 }
                 self.cfg = next;
@@ -415,30 +438,56 @@ impl Launcher {
             multiple: false,
             prompt: Some(field.prompt().into()),
         });
-        cx.spawn(async move |view, cx| {
+        let picker = cx.spawn(async move |view, cx| {
             let choice = rx
                 .await
                 .map_err(|e| e.to_string())
-                .and_then(|r| r.map_err(|e| e.to_string()));
-            let _ = view.update(cx, |s, cx| match choice {
-                Ok(Some(paths)) => {
-                    if let Some(p) = paths.into_iter().next() {
-                        if !valid_pick(field, &p) {
-                            s.status(field.prompt(), true, cx);
-                            return;
-                        }
-                        s.set_cfg(|cfg| field.set(cfg, Some(p)), cx);
-                    }
+                .and_then(|r| r.map_err(|e| e.to_string()))
+                .map(|paths| paths.and_then(|paths| paths.into_iter().next()));
+            let path = match choice {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = view.update(cx, |s, cx| {
+                        s.status(
+                            format!(
+                                "Couldn't open the file chooser: {e}. Check your desktop portal."
+                            ),
+                            true,
+                            cx,
+                        );
+                    });
+                    return;
                 }
-                Ok(None) => {}
-                Err(e) => s.status(
-                    format!("Couldn't open the file chooser: {e}. Check your desktop portal."),
-                    true,
-                    cx,
-                ),
+            };
+            let (path, checked) = cx
+                .background_executor()
+                .spawn(async move {
+                    let checked = check_selection(field, &path);
+                    (path, checked)
+                })
+                .await;
+            let _ = view.update(cx, |s, cx| match checked {
+                Ok(image) => {
+                    let mut next = s.cfg.clone();
+                    field.set(&mut next, Some(path));
+                    s.save_cfg(next, image, cx);
+                }
+                Err(err) => s.status(err, true, cx),
             });
-        })
-        .detach();
+        });
+        if field == Field::Artwork {
+            self.artwork_pick = Some(picker);
+        } else {
+            picker.detach();
+        }
+    }
+
+    fn reset_field(&mut self, field: Field, cx: &mut Context<Self>) {
+        if field == Field::Artwork {
+            self.artwork_pick.take();
+        }
+        self.set_cfg(|cfg| field.set(cfg, None), cx);
     }
     fn play(&mut self, cx: &mut Context<Self>) {
         if self.busy {
@@ -514,6 +563,7 @@ impl Launcher {
         session.progress = None;
         session.details.clear();
         session.can_cancel = false;
+        let palette = theme::Palette::for_theme(self.cfg.theme);
         let message = match event {
             Event::Hello { .. } => return,
             Event::Status { stage } => match stage {
@@ -525,8 +575,8 @@ impl Launcher {
             Event::Account { id } => {
                 session.prompt = Some(Prompt::Account {
                     id,
-                    username: cx.new(|cx| sign_in::Input::new(false, false, cx)),
-                    password: cx.new(|cx| sign_in::Input::new(true, false, cx)),
+                    username: cx.new(|cx| sign_in::Input::new(false, false, palette, cx)),
+                    password: cx.new(|cx| sign_in::Input::new(true, false, palette, cx)),
                     use_otp: false,
                     windows_trial: (self.cfg.edition == Edition::Windows).then_some(false),
                 });
@@ -537,7 +587,7 @@ impl Launcher {
             Event::Otp { id } => {
                 session.prompt = Some(Prompt::Otp {
                     id,
-                    code: cx.new(|cx| sign_in::Input::new(true, true, cx)),
+                    code: cx.new(|cx| sign_in::Input::new(true, true, palette, cx)),
                 });
                 session.can_cancel = true;
                 session.focus_prompt = true;
@@ -695,17 +745,15 @@ fn download_size(bytes: u64) -> String {
     unreachable!()
 }
 
-fn valid_pick(field: Field, path: &Path) -> bool {
-    if field == Field::Prefix {
-        return path.is_absolute() && path.is_dir();
+fn check_selection(field: Field, path: &Path) -> Result<Option<Arc<RenderImage>>, String> {
+    match field {
+        Field::Artwork => artwork::load_custom(path).map(Some),
+        _ if !path.is_absolute() => Err(field.prompt().into()),
+        Field::Prefix if path.is_dir() => Ok(None),
+        Field::Boot if path.is_file() && is_boot(path) => Ok(None),
+        Field::Setup if path.is_file() && is_setup(path) => Ok(None),
+        _ => Err(field.prompt().into()),
     }
-    path.is_absolute()
-        && path.is_file()
-        && match field {
-            Field::Boot => is_boot(path),
-            Field::Setup => is_setup(path),
-            Field::Prefix => unreachable!(),
-        }
 }
 
 fn main() -> ExitCode {

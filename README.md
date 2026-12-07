@@ -67,8 +67,9 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Preferences & troubleshooting
 
-- Choose **Light** or **Dark** under **Config → Appearance** to change the news, world status, and configuration panels. The launcher saves your choice and starts in Dark by default.
-- Choose **Endwalker**, **Shadowbringers**, or **Dawntrail** under **Config → Expansion artwork**. Enable rotation to crossfade between them every 30 seconds. Endwalker is the default, and rotation is off by default. The artwork is bundled and works in offline mode. [Artwork sources and credits](docs/artwork.md)
+- Choose a theme under **Config → Appearance**. Aethergate saves your choice and starts in Dark by default.
+- Under **Config → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
+- Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
 - Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
 - Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.

@@ -41,28 +41,29 @@ pub enum Theme {
     Light,
     #[default]
     Dark,
+    OledBlack,
+    DeepBlue,
+    EmeraldGreen,
+    VibrantOrange,
+    Amethyst,
+    Crimson,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ExpansionArtwork {
-    #[default]
     Endwalker,
     Shadowbringers,
     Dawntrail,
-}
-
-impl ExpansionArtwork {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
     pub theme: Theme,
-    #[serde(skip_serializing_if = "ExpansionArtwork::is_default")]
-    pub artwork: ExpansionArtwork,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<ExpansionArtwork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_artwork: Option<PathBuf>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rotate_artwork: bool,
     pub edition: Edition,
@@ -89,7 +90,8 @@ impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
-            artwork: ExpansionArtwork::default(),
+            artwork: None,
+            custom_artwork: None,
             rotate_artwork: false,
             edition: Edition::Steam,
             steam_trial: false,
@@ -420,13 +422,15 @@ fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpansionArtwork, LauncherConfig};
+    use super::{ExpansionArtwork, LauncherConfig, Theme};
     use std::path::PathBuf;
 
     #[test]
     fn launcher_settings_round_trip_as_toml() {
         let config = LauncherConfig {
-            artwork: ExpansionArtwork::Shadowbringers,
+            theme: Theme::EmeraldGreen,
+            artwork: Some(ExpansionArtwork::Shadowbringers),
+            custom_artwork: Some(PathBuf::from("/home/player/Wallpapers/FFXIV.png")),
             rotate_artwork: true,
             official_launcher: Some(PathBuf::from("/games/ffxiv/boot/ffxivboot.exe")),
             wine_prefix: Some(PathBuf::from("/games/prefix")),
@@ -435,5 +439,19 @@ mod tests {
         let encoded = toml::to_string(&config).unwrap();
         let decoded: LauncherConfig = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded, config);
+    }
+
+    #[test]
+    fn keeps_legacy_appearance_choices() {
+        let light: LauncherConfig =
+            toml::from_str("theme = \"Light\"\nartwork = \"Dawntrail\"\nrotate_artwork = true")
+                .unwrap();
+        assert_eq!(light.theme, Theme::Light);
+        assert_eq!(light.artwork, Some(ExpansionArtwork::Dawntrail));
+        assert!(light.rotate_artwork);
+        assert_eq!(light.custom_artwork, None);
+
+        let dark: LauncherConfig = toml::from_str("theme = \"Dark\"").unwrap();
+        assert_eq!(dark, LauncherConfig::default());
     }
 }
