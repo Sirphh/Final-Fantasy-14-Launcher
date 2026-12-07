@@ -1,3 +1,4 @@
+mod artwork;
 mod bulletin;
 mod cli;
 mod install;
@@ -19,7 +20,7 @@ use std::{
 };
 
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
-const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)   Open the native launcher\n  --offline     Open without fetching Lodestone content\n  --launch      Start the saved play route without opening the UI\n  --version     Print version\n  --help        Show this help";
+const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const WORLD_INTERVAL: Duration = Duration::from_secs(180);
 
@@ -29,6 +30,15 @@ enum Page {
     Worlds,
     Settings,
 }
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum HomeLayout {
+    Current,
+    PlayFirst,
+    NewsDesk,
+    CompactConsole,
+}
+
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Field {
     Boot,
@@ -62,6 +72,8 @@ impl Field {
 struct Launcher {
     cfg: LauncherConfig,
     page: Page,
+    layout_draft: Option<HomeLayout>,
+    news_open: bool,
     offline: bool,
     loading: bool,
     stories: Vec<bulletin::Story>,
@@ -86,6 +98,8 @@ struct Launcher {
     sign_in: Option<SignIn>,
     integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
+    game_logo: Arc<Image>,
+    backdrop: Entity<artwork::Backdrop>,
     root_focus: FocusHandle,
 }
 
@@ -135,7 +149,12 @@ fn embedded(bytes: &[u8]) -> Arc<Image> {
 }
 
 impl Launcher {
-    fn new(offline: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        offline: bool,
+        layout_drafts: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (cfg, message, alert) = match LauncherConfig::try_load() {
             Ok(cfg) => (cfg, String::new(), false),
             Err(e) => (
@@ -148,9 +167,18 @@ impl Launcher {
         window.set_window_title(NAME);
         let root_focus = cx.focus_handle();
         window.focus(&root_focus);
+        let backdrop = cx.new(|cx| {
+            let mut backdrop = artwork::Backdrop::default();
+            if !layout_drafts {
+                backdrop.configure(cfg.artwork, cfg.rotate_artwork, cx);
+            }
+            backdrop
+        });
         let mut view = Self {
             cfg,
             page: Page::Home,
+            layout_draft: layout_drafts.then_some(HomeLayout::Current),
+            news_open: false,
             offline,
             loading: false,
             stories: vec![],
@@ -178,6 +206,8 @@ impl Launcher {
             sign_in: None,
             integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
+            game_logo: embedded(include_bytes!("../assets/artwork/ffxiv-online.png")),
+            backdrop,
             root_focus,
         };
         view.refresh_installation(cx);
@@ -353,6 +383,14 @@ impl Launcher {
                     || next.steam_trial != self.cfg.steam_trial
                     || next.wine_prefix != self.cfg.wine_prefix
                     || next.official_launcher != self.cfg.official_launcher;
+                if self.layout_draft.is_none()
+                    && (next.artwork != self.cfg.artwork
+                        || next.rotate_artwork != self.cfg.rotate_artwork)
+                {
+                    self.backdrop.update(cx, |scene, cx| {
+                        scene.configure(next.artwork, next.rotate_artwork, cx);
+                    });
+                }
                 self.cfg = next;
                 self.integrated_fallback = None;
                 if route_changed {
@@ -696,7 +734,10 @@ fn main() -> ExitCode {
                 }
             }
         }
-        cli::Start::Window { offline } => {
+        cli::Start::Window {
+            offline,
+            layout_drafts,
+        } => {
             if std::env::var_os("DISPLAY").is_none()
                 && std::env::var_os("WAYLAND_DISPLAY").is_none()
             {
@@ -721,9 +762,9 @@ fn main() -> ExitCode {
                     }),
                     ..Default::default()
                 };
-                if let Err(e) =
-                    cx.open_window(opts, |win, cx| cx.new(|cx| Launcher::new(offline, win, cx)))
-                {
+                if let Err(e) = cx.open_window(opts, |win, cx| {
+                    cx.new(|cx| Launcher::new(offline, layout_drafts, win, cx))
+                }) {
                     eprintln!("Could not open Aethergate: {e}");
                     std::process::exit(1);
                 }

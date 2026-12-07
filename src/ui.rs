@@ -2,12 +2,28 @@ use super::*;
 use crate::lodestone::{Availability, DataCenter, PATCHES, WORLDS, World};
 use ffxiv_native_launcher::core::Theme;
 
+mod cinematic;
+
 const NEWS: &str = "https://na.finalfantasyxiv.com/lodestone/news/";
 const GUIDE: &str = "https://na.finalfantasyxiv.com/game_manual/";
 const COMMUNITY: &str = "https://na.finalfantasyxiv.com/lodestone/community/";
 const STORE: &str = "https://store.finalfantasyxiv.com/ffxivstore/en-us/";
 const DOWNLOAD: &str = "https://na.finalfantasyxiv.com/windows/download/";
 const XL_GUIDE: &str = "https://goatcorp.github.io/faq/steamdeck.html";
+const SIDEBAR_WIDTH: f32 = 236.;
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum NewsLayout {
+    Cards { wide: bool },
+    Headlines,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum PlayPlacement {
+    Top,
+    Sidebar,
+    Bottom,
+}
 
 struct Palette {
     canvas: u32,
@@ -28,17 +44,17 @@ struct Palette {
 }
 
 const DARK: Palette = Palette {
-    canvas: 0x0c1320,
-    surface: 0x121e31,
-    raised: 0x17263b,
-    hover: 0x1c3050,
+    canvas: 0x090d17,
+    surface: 0x101623,
+    raised: 0x181f2d,
+    hover: 0x262c39,
     ink: 0xf1eee7,
-    muted: 0xa9b8cb,
-    rule: 0x2a3c53,
-    gold: 0xdcc18b,
-    link: 0xa2d9f5,
-    focus: 0xa0e4ff,
-    selected: 0x253d59,
+    muted: 0xb9becb,
+    rule: 0x48433e,
+    gold: 0xdbbf89,
+    link: 0xe5cea3,
+    focus: 0xf4d596,
+    selected: 0x30303a,
     online: 0x91d6b9,
     caution: 0xe8bc84,
     alert: 0xffbaa7,
@@ -94,8 +110,9 @@ impl Palette {
     fn card(&self) -> Div {
         div()
             .bg(rgb(self.surface))
-            .rounded_lg()
-            .p_5()
+            .border_1()
+            .border_color(rgb(self.rule))
+            .p_4()
             .flex()
             .flex_col()
             .gap_3()
@@ -107,7 +124,7 @@ impl Palette {
             .id(id)
             .tab_index(0)
             .cursor_pointer()
-            .rounded_md()
+            .rounded(px(2.))
             .border_1()
             .border_color(transparent_black())
             .focus(|s| s.border_color(rgb(self.focus)))
@@ -121,8 +138,22 @@ impl Palette {
             .px_3()
             .min_h(px(32.))
             .bg(rgb(self.raised))
+            .border_color(rgb(self.rule))
             .hover(|s| s.bg(rgb(self.hover)))
             .child(text(label, 13., self.ink))
+    }
+
+    fn primary(&self, id: &'static str, label: &'static str) -> Stateful<Div> {
+        self.control(id)
+            .h(px(44.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gradient(180., 0xf3dbac, 0xcba365))
+            .border_color(rgb(0xf6db9e))
+            .hover(|s| s.bg(gradient(180., 0xffedc6, 0xdbb57c)))
+            .focus(|s| s.border_color(rgb(0xffffff)))
+            .child(text(label, 15., 0x241912).font_weight(FontWeight::SEMIBOLD))
     }
 
     fn link(
@@ -150,6 +181,7 @@ impl Palette {
             .items_center()
             .min_h(px(34.))
             .px_2()
+            .border_color(rgb(if selected { self.gold } else { self.rule }))
             .bg(rgb(if selected { self.selected } else { self.raised }))
             .hover(|s| s.bg(rgb(self.hover)))
             .child(text(
@@ -174,8 +206,14 @@ impl Palette {
 }
 
 impl Launcher {
-    fn header(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut nav = div().flex().items_center().gap_1();
+    fn navigation(&self, sidebar: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut nav = div().flex().gap_1().map(|row| {
+            if sidebar {
+                row.flex_col()
+            } else {
+                row.items_center()
+            }
+        });
         for (label, page) in [
             ("Home", Page::Home),
             ("Worlds", Page::Worlds),
@@ -190,7 +228,7 @@ impl Launcher {
                     .h(px(39.))
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .when(!sidebar, |item| item.justify_center())
                     .when(active, |s| {
                         s.bg(rgb(palette.raised)).child(
                             div()
@@ -211,7 +249,26 @@ impl Launcher {
                     .on_click(cx.listener(move |s, _, _, cx| s.navigate(page, cx))),
             );
         }
+        nav
+    }
 
+    fn brand(&self, palette: &Palette) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_none()
+            .child(img(self.emblem.clone()).size(px(45.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(serif("Aethergate", 25., palette.ink).line_height(px(27.)))
+                    .child(text("Unofficial FFXIV launcher", 11., palette.muted)),
+            )
+    }
+
+    fn header(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
         div()
             .bg(rgb(palette.surface))
             .flex_none()
@@ -227,24 +284,8 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .gap_6()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .flex_none()
-                            .child(img(self.emblem.clone()).size(px(45.)))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        serif("Aethergate", 25., palette.ink).line_height(px(27.)),
-                                    )
-                                    .child(text("Unofficial FFXIV launcher", 11., palette.muted)),
-                            ),
-                    )
-                    .child(nav)
+                    .child(self.brand(palette))
+                    .child(self.navigation(false, palette, cx))
                     .child(div().flex_1())
                     .when(!compact, |bar| {
                         bar.child(palette.link("community", "Community ↗", COMMUNITY))
@@ -254,7 +295,54 @@ impl Launcher {
             )
     }
 
+    fn layout_picker(
+        &self,
+        selected: HomeLayout,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let choices = [
+            ("Classic", HomeLayout::Current),
+            ("Play First", HomeLayout::PlayFirst),
+            ("News Desk", HomeLayout::NewsDesk),
+            ("Compact Console", HomeLayout::CompactConsole),
+        ];
+        div()
+            .flex_none()
+            .bg(rgb(palette.surface))
+            .border_b_1()
+            .border_color(rgb(palette.rule))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(px(1440.))
+                    .px_6()
+                    .py_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(palette.cap("LAYOUT DRAFTS").mr_2())
+                    .children(choices.into_iter().map(|(label, layout)| {
+                        palette
+                            .button(("layout-draft", layout as usize), label)
+                            .when(selected == layout, |item| item.bg(rgb(palette.selected)))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.layout_draft = Some(layout);
+                                s.navigate(Page::Home, cx);
+                            }))
+                    })),
+            )
+    }
+
     fn hero(&self, height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let title_size = if height < 210. {
+            26.
+        } else if height < 270. {
+            35.
+        } else {
+            46.
+        };
         let feature = self.promotions.features.get(self.feature);
         let (label, title, cta, url) = match feature {
             Some(f) => (
@@ -300,7 +388,7 @@ impl Launcher {
             .relative()
             .flex_none()
             .overflow_hidden()
-            .rounded_lg()
+            .rounded(px(2.))
             .h(px(height))
             .bg(if full_bleed {
                 rgb(0x142239).into()
@@ -354,13 +442,9 @@ impl Launcher {
                     .gap_2()
                     .when(!label.is_empty(), |s| s.child(DARK.cap(label)))
                     .child(
-                        serif(
-                            title.to_owned(),
-                            if height < 270. { 35. } else { 46. },
-                            DARK.ink,
-                        )
-                        .line_height(px(if height < 270. { 36. } else { 47. }))
-                        .line_clamp(3),
+                        serif(title.to_owned(), title_size, DARK.ink)
+                            .line_height(px(title_size + 1.))
+                            .line_clamp(3),
                     )
                     .child(DARK.link("feature-link", cta, url).mt_1()),
             )
@@ -418,7 +502,8 @@ impl Launcher {
         })
     }
 
-    fn news(&self, wide: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+    fn news(&self, layout: NewsLayout, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let thumbnails = layout != NewsLayout::Headlines;
         let mut body = palette.card().gap_2().child(
             div()
                 .flex()
@@ -430,7 +515,7 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .when(!self.thumbnails.is_empty(), |s| {
+                        .when(thumbnails && !self.thumbnails.is_empty(), |s| {
                             s.child(text("Images © SQUARE ENIX", 10., palette.muted))
                         })
                         .child(palette.link("all-news", "The Lodestone ↗", NEWS)),
@@ -448,24 +533,36 @@ impl Launcher {
         }
         let mut stories: Vec<_> = self.stories.iter().take(8).collect();
         // Keep the lead headline, followed by the newest illustrated article.
-        if let Some(index) = stories
-            .iter()
-            .position(|story| self.thumbnails.contains_key(&story.url))
+        if thumbnails
+            && let Some(index) = stories
+                .iter()
+                .position(|story| self.thumbnails.contains_key(&story.url))
             && index > 1
         {
             let article = stories.remove(index);
             stories.insert(1, article);
         }
-        let columns = if wide { 2 } else { 1 };
+        let columns = if layout == (NewsLayout::Cards { wide: true }) {
+            2
+        } else {
+            1
+        };
         for (row, stories) in stories.chunks(columns).enumerate() {
             let mut entries = div().flex().gap_3();
             for (column, story) in stories.iter().enumerate() {
-                entries = entries.child(self.news_entry(story, row * columns + column, palette));
+                entries = entries.child(self.news_entry(
+                    story,
+                    row * columns + column,
+                    thumbnails,
+                    palette,
+                ));
             }
             if stories.len() < columns {
                 entries = entries.child(div().flex_1());
             }
-            body = body.child(entries);
+            body = body
+                .when(!thumbnails, |list| list.child(palette.line()))
+                .child(entries);
         }
         body.when(self.feed_error.is_some() && !self.loading, |body| {
             body.child(
@@ -480,6 +577,7 @@ impl Launcher {
         &self,
         story: &bulletin::Story,
         index: usize,
+        thumbnail: bool,
         palette: &Palette,
     ) -> Stateful<Div> {
         let url = story.url.clone();
@@ -517,7 +615,7 @@ impl Launcher {
             .gap_3()
             .p_1()
             .hover(|s| s.bg(rgb(palette.hover)))
-            .child(thumb)
+            .when(thumbnail, |entry| entry.child(thumb))
             .child(
                 div()
                     .min_w(px(0.))
@@ -664,7 +762,13 @@ impl Launcher {
             .flex_col()
             .gap_4()
             .child(self.hero(hero_height, cx))
-            .child(self.news(news_width >= 742., palette, cx));
+            .child(self.news(
+                NewsLayout::Cards {
+                    wide: news_width >= 742.,
+                },
+                palette,
+                cx,
+            ));
         let rail = div()
             .flex()
             .gap_4()
@@ -683,12 +787,82 @@ impl Launcher {
             .child(rail)
     }
 
+    fn draft_home(
+        &self,
+        layout: HomeLayout,
+        width: f32,
+        height: f32,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if layout == HomeLayout::Current {
+            return self.home(width, height, palette, cx);
+        }
+        let console = layout == HomeLayout::CompactConsole;
+        let news_desk = layout == HomeLayout::NewsDesk;
+        let stacked = width < 980.;
+        let side_rail = !console && !stacked;
+        let installation = self.installation(palette, cx);
+        let worlds = self.worlds_summary(palette, cx);
+        let status = div()
+            .flex()
+            .gap_4()
+            .when(side_rail, |rail| rail.flex_col().flex_none().w(px(300.)));
+        let installation = installation.when(!side_rail, |card| card.flex_1());
+        let worlds = worlds.when(!side_rail, |card| card.flex_1());
+        let status = if news_desk {
+            status.child(worlds).child(installation)
+        } else {
+            status.child(installation).child(worlds)
+        };
+
+        let news = self.news(NewsLayout::Headlines, palette, cx);
+        let home = div().flex().flex_col().gap_4();
+        if console {
+            return home.child(status).child(news).child(self.hero(182., cx));
+        }
+
+        let feature_height = if news_desk {
+            (height * 0.31).clamp(200., 300.)
+        } else {
+            182.
+        };
+        let feature = self.hero(feature_height, cx);
+        let content = div().flex().gap_4().map(|body| {
+            if stacked {
+                body.flex_col()
+            } else {
+                body.items_start()
+            }
+        });
+        if news_desk {
+            home.child(feature)
+                .child(content.child(news.flex_1()).child(status))
+        } else {
+            let feed = div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(feature)
+                .child(news);
+            home.child(if stacked {
+                content.child(status).child(feed)
+            } else {
+                content.child(feed).child(status)
+            })
+        }
+    }
+
     fn worlds_page(&self, width: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let mut page = div().flex().flex_col().gap_4().child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
+                .flex_wrap()
+                .gap_2()
                 .child(
                     div()
                         .flex()
@@ -713,7 +887,7 @@ impl Launcher {
                 ),
         );
         if let Some(region) = self.worlds.get(self.world_region) {
-            let mut selectors = div().flex().gap_2();
+            let mut selectors = div().flex().flex_wrap().gap_2();
             for (index, region) in self.worlds.iter().enumerate() {
                 selectors = selectors.child(
                     palette
@@ -730,8 +904,10 @@ impl Launcher {
                 4
             } else if width >= 980. {
                 3
-            } else {
+            } else if width >= 565. {
                 2
+            } else {
+                1
             };
             for row in region.centers.chunks(columns) {
                 page = page.child(div().flex().gap_4().items_start().children(row.iter().map(
@@ -760,10 +936,16 @@ impl Launcher {
         page
     }
 
-    fn sign_in_prompt(&self, prompt: &Prompt, palette: &Palette, cx: &mut Context<Self>) -> Div {
+    fn sign_in_prompt(
+        &self,
+        prompt: &Prompt,
+        stacked: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let field = |name, input: &Entity<sign_in::Input>| {
             div()
-                .flex_1()
+                .when(!stacked, |field| field.flex_1())
                 .min_w(px(0.))
                 .flex()
                 .flex_col()
@@ -781,10 +963,11 @@ impl Launcher {
             } => div()
                 .flex()
                 .flex_col()
-                .gap_2()
+                .gap_3()
                 .child(
                     div()
                         .flex()
+                        .when(stacked, |fields| fields.flex_col())
                         .gap_3()
                         .child(field("Square Enix ID", username))
                         .child(field("Password", password)),
@@ -793,6 +976,7 @@ impl Launcher {
                     div()
                         .flex()
                         .flex_wrap()
+                        .when(stacked, |fields| fields.flex_col())
                         .gap_2()
                         .child(
                             palette
@@ -845,46 +1029,48 @@ impl Launcher {
             Prompt::Otp { code, .. } => div()
                 .flex()
                 .max_w(px(320.))
-                .child(field("One-time password", code)),
+                .child(field("Authenticator code", code)),
         };
         div()
-            .mx_auto()
-            .max_w(px(1440.))
-            .px_6()
-            .pt_3()
+            .when(!stacked, |form| {
+                form.mx_auto().max_w(px(1440.)).px_6().pt_3()
+            })
             .flex()
             .flex_col()
-            .gap_2()
-            .child(text(
+            .gap_3()
+            .child(serif(
                 match prompt {
                     Prompt::Account { .. } => "Sign in to Square Enix",
-                    Prompt::Otp { .. } => "Enter your six-digit one-time password",
+                    Prompt::Otp { .. } => "One-time password",
                 },
-                15.,
+                26.,
                 palette.ink,
             ))
+            .when(matches!(prompt, Prompt::Otp { .. }), |form| {
+                form.child(text(
+                    "Enter the six-digit code from your authenticator.",
+                    13.,
+                    palette.muted,
+                ))
+            })
             .child(form)
             .child(
                 palette
-                    .button("submit-sign-in", "Continue")
-                    .max_w(px(158.))
+                    .primary(
+                        "submit-sign-in",
+                        if matches!(prompt, Prompt::Account { .. }) {
+                            "Sign in"
+                        } else {
+                            "Continue"
+                        },
+                    )
+                    .when(!stacked, |button| button.max_w(px(158.)))
                     .on_click(cx.listener(|s, _, _, cx| s.submit_prompt(cx))),
             )
     }
 
-    fn action_bar(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let steam = self.cfg.edition == Edition::Steam;
-        let integrated = self.cfg.native_backend && self.cfg.integrated_login;
-        let route = match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
-            (true, true, _) if integrated => "Steam · Integrated sign-in",
-            (false, true, _) if integrated => "Windows · Integrated sign-in",
-            (true, true, _) => "Steam · XLCore [XLM]",
-            (true, false, true) => "Steam · Free Trial",
-            (true, false, false) => "Steam · Full Game",
-            (false, true, _) => "Windows · XIVLauncher.Core",
-            (false, false, _) => "Windows · Wine",
-        };
-        let play = if self.busy {
+    fn play_button(&self, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.busy {
             palette
                 .button(
                     "active-launch",
@@ -895,163 +1081,250 @@ impl Launcher {
                     },
                 )
                 .h(px(47.))
-                .w(px(190.))
                 .cursor_default()
                 .tab_stop(false)
         } else {
             palette
-                .control("play")
-                .h(px(47.))
-                .w(px(190.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(gradient(135., 0x3e719b, 0x24476a))
-                .border_color(rgb(0x72b5dd))
-                .hover(|s| s.bg(gradient(135., 0x4f83ab, 0x2e567d)))
-                .child(text("▶   Play", 18., 0xffffff).font_weight(FontWeight::SEMIBOLD))
+                .primary("play", "Play")
                 .on_click(cx.listener(|s, _, _, cx| s.play(cx)))
-        };
+        }
+    }
+
+    fn launch_notices(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Div> {
         let prompt = self
             .sign_in
             .as_ref()
             .and_then(|state| state.prompt.as_ref());
-        div()
-            .flex_none()
-            .bg(rgb(palette.surface))
-            .border_t_1()
-            .border_color(rgb(palette.rule))
-            .when_some(prompt, |bar, prompt| {
-                bar.child(self.sign_in_prompt(prompt, palette, cx))
-            })
-            .when(self.alert, |bar| {
-                bar.child(
-                    div().bg(rgb(palette.alert_fill)).child(
-                        div()
-                            .mx_auto()
-                            .max_w(px(1440.))
-                            .px_6()
-                            .py_2()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                text(self.message.clone(), 13., palette.alert)
-                                    .flex_1()
-                                    .line_clamp(3),
-                            )
-                            .when(self.integrated_fallback.is_some() && !self.busy, |row| {
-                                row.child(
-                                    palette
-                                        .button("external-fallback", "Open external launcher")
-                                        .flex_none()
-                                        .on_click(cx.listener(|s, _, _, cx| {
-                                            s.launch_external_fallback(cx)
-                                        })),
-                                )
-                            }),
-                    ),
+        if prompt.is_none() && !self.alert {
+            return None;
+        }
+        Some(
+            div()
+                .flex_none()
+                .bg(rgb(palette.surface))
+                .when_some(prompt, |bar, prompt| {
+                    bar.child(self.sign_in_prompt(prompt, false, palette, cx).pb_3())
+                })
+                .when(self.alert, |bar| {
+                    bar.child(self.launch_error(false, palette, cx))
+                }),
+        )
+    }
+
+    fn launch_error(&self, stacked: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        div().bg(rgb(palette.alert_fill)).child(
+            div()
+                .flex()
+                .gap_2()
+                .map(|row| {
+                    if stacked {
+                        row.flex_col().p_3()
+                    } else {
+                        row.mx_auto().max_w(px(1440.)).px_6().py_2().items_center()
+                    }
+                })
+                .child(
+                    text(self.message.clone(), 13., palette.alert)
+                        .when(!stacked, |message| message.flex_1().line_clamp(3)),
                 )
-            })
+                .when(self.integrated_fallback.is_some() && !self.busy, |row| {
+                    row.child(
+                        palette
+                            .button("external-fallback", "Open external launcher")
+                            .flex_none()
+                            .on_click(cx.listener(|s, _, _, cx| s.launch_external_fallback(cx))),
+                    )
+                }),
+        )
+    }
+
+    fn current_route(&self) -> &'static str {
+        let steam = self.cfg.edition == Edition::Steam;
+        let integrated = self.cfg.native_backend && self.cfg.integrated_login;
+        match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
+            (true, true, _) if integrated => "Steam · Integrated sign-in",
+            (false, true, _) if integrated => "Windows · Integrated sign-in",
+            (true, true, _) => "Steam · XLCore [XLM]",
+            (true, false, true) => "Steam · Free Trial",
+            (true, false, false) => "Steam · Full Game",
+            (false, true, _) => "Windows · XIVLauncher.Core",
+            (false, false, _) => "Windows · Wine",
+        }
+    }
+
+    fn edition_picker(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let steam = self.cfg.edition == Edition::Steam;
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_none()
+            .child(palette.cap("SERVICE ACCOUNT"))
             .child(
                 div()
-                    .mx_auto()
+                    .flex()
+                    .gap_1()
+                    .child(palette.pair("Steam", steam).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Steam, cx)),
+                    ))
+                    .child(palette.pair("Windows", !steam).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Windows, cx)),
+                    )),
+            )
+    }
+
+    fn launch_status(&self, palette: &Palette) -> Div {
+        let has_prompt = self
+            .sign_in
+            .as_ref()
+            .is_some_and(|session| session.prompt.is_some());
+        div()
+            .min_w(px(0.))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(text(
+                if self.busy && !has_prompt && !self.alert {
+                    self.message.clone()
+                } else {
+                    self.current_route().into()
+                },
+                14.,
+                palette.ink,
+            ))
+            .when_some(self.sign_in.as_ref(), |s, state| {
+                s.when_some(state.progress, |row, progress| {
+                    row.child(
+                        div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
+                            div()
+                                .h_full()
+                                .w(relative(progress as f32))
+                                .bg(gradient(90., 0xae8246, 0xe9c88a)),
+                        ),
+                    )
+                })
+                .when(!state.details.is_empty(), |row| {
+                    row.child(text(state.details.clone(), 12., palette.muted))
+                })
+            })
+            .when(
+                self.sign_in.is_none() && !self.message.is_empty() && !self.alert && !self.busy,
+                |s| s.child(text(self.message.clone(), 12., palette.muted).line_clamp(2)),
+            )
+    }
+
+    fn cancel_button(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.sign_in
+            .as_ref()
+            .filter(|session| session.can_cancel)
+            .map(|_| {
+                palette
+                    .button("cancel-sign-in", "Cancel")
+                    .flex_none()
+                    .on_click(cx.listener(|s, _, _, cx| s.cancel_sign_in(cx)))
+            })
+    }
+
+    fn launch_controls(
+        &self,
+        placement: PlayPlacement,
+        compact: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let sidebar = placement == PlayPlacement::Sidebar;
+        let account = self.edition_picker(palette, cx).when(!sidebar, |section| {
+            section.w(px(if compact { 188. } else { 225. }))
+        });
+        let status = self
+            .launch_status(palette)
+            .when(!sidebar, |section| section.flex_1());
+        let cancel = self.cancel_button(palette, cx);
+        let play = self.play_button(palette, cx).map(|button| {
+            if sidebar {
+                button.w_full()
+            } else {
+                button.w(px(190.))
+            }
+        });
+        let controls = div().flex_none().flex().map(|row| {
+            if sidebar {
+                row.flex_col().gap_2()
+            } else {
+                row.mx_auto()
                     .max_w(px(1440.))
                     .w_full()
                     .px_6()
                     .py_3()
-                    .flex()
                     .items_center()
                     .gap_4()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .w(px(if compact { 188. } else { 225. }))
-                            .flex_none()
-                            .child(palette.cap("SERVICE ACCOUNT"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .child(palette.pair("Steam", steam).on_click(cx.listener(
-                                        |s, _, _, cx| s.set_cfg(|c| c.edition = Edition::Steam, cx),
-                                    )))
-                                    .child(palette.pair("Windows", !steam).on_click(cx.listener(
-                                        |s, _, _, cx| {
-                                            s.set_cfg(|c| c.edition = Edition::Windows, cx)
-                                        },
-                                    ))),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(text(
-                                if self.busy && prompt.is_none() {
-                                    self.message.clone()
-                                } else {
-                                    route.into()
-                                },
-                                14.,
-                                palette.ink,
-                            ))
-                            .when_some(self.sign_in.as_ref(), |s, state| {
-                                s.when_some(state.progress, |row, progress| {
-                                    row.child(
-                                        div()
-                                            .h(px(4.))
-                                            .w_full()
-                                            .bg(rgb(palette.rule))
-                                            .rounded_md()
-                                            .child(
-                                                div()
-                                                    .h_full()
-                                                    .w(relative(progress as f32))
-                                                    .bg(rgb(palette.focus))
-                                                    .rounded_md(),
-                                            ),
-                                    )
-                                })
-                                .when(
-                                    !state.details.is_empty(),
-                                    |row| {
-                                        row.child(
-                                            text(state.details.clone(), 12., palette.muted)
-                                                .line_clamp(2),
-                                        )
-                                    },
-                                )
-                            })
-                            .when(
-                                self.sign_in.is_none()
-                                    && !self.message.is_empty()
-                                    && !self.alert
-                                    && !self.busy,
-                                |s| {
-                                    s.child(
-                                        text(self.message.clone(), 12., palette.muted)
-                                            .line_clamp(2),
-                                    )
-                                },
-                            ),
-                    )
-                    .when(self.sign_in.as_ref().is_some_and(|s| s.can_cancel), |row| {
-                        row.child(
-                            palette
-                                .button("cancel-sign-in", "Cancel")
-                                .flex_none()
-                                .on_click(cx.listener(|s, _, _, cx| s.cancel_sign_in(cx))),
-                        )
-                    })
-                    .child(play),
-            )
+            }
+        });
+
+        if placement == PlayPlacement::Top {
+            controls
+                .child(play)
+                .child(account)
+                .child(status)
+                .children(cancel)
+        } else {
+            controls
+                .child(account)
+                .child(status)
+                .children(cancel)
+                .child(play)
+        }
     }
+
+    fn action_bar(
+        &self,
+        placement: PlayPlacement,
+        compact: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex_none()
+            .bg(rgb(palette.surface))
+            .border_color(rgb(palette.rule))
+            .map(|bar| {
+                if placement == PlayPlacement::Top {
+                    bar.border_b_1()
+                } else {
+                    bar.border_t_1()
+                }
+            })
+            .child(self.launch_controls(placement, compact, palette, cx))
+    }
+
+    fn console_sidebar(&self, show_links: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(SIDEBAR_WIDTH))
+            .p_4()
+            .gap_4()
+            .bg(rgb(palette.surface))
+            .border_r_1()
+            .border_color(rgb(palette.rule))
+            .child(self.brand(palette))
+            .child(self.navigation(true, palette, cx))
+            .when(show_links, |sidebar| {
+                sidebar.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .child(palette.link("guide", "Play Guide ↗", GUIDE))
+                        .child(palette.link("community", "Community ↗", COMMUNITY))
+                        .child(palette.link("store", "Online Store ↗", STORE)),
+                )
+            })
+            .child(div().flex_1())
+            .child(self.launch_controls(PlayPlacement::Sidebar, false, palette, cx))
+    }
+
     fn field_row(
         &self,
         field: Field,
@@ -1097,6 +1370,7 @@ impl Launcher {
             palette
                 .card()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .child(serif("Appearance", 22., palette.ink))
@@ -1220,7 +1494,9 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(serif("Launcher configuration", 34., palette.ink))
+                    .flex_wrap()
+                    .gap_2()
+                    .child(serif("Launcher configuration", 30., palette.ink))
                     .child(
                         palette
                             .button("back", "←  Back to Home")
@@ -1228,6 +1504,9 @@ impl Launcher {
                     ),
             )
             .child(appearance)
+            .when(self.layout_draft.is_none(), |settings| {
+                settings.child(self.artwork_options(palette, cx))
+            })
             .child(cards.child(left).child(right))
             .child(
                 div()
@@ -1315,6 +1594,78 @@ fn world_row(world: &World, palette: &Palette) -> Div {
         .child(text(availability, 12., color).line_height(px(19.)))
 }
 
+impl Launcher {
+    fn draft_shell(
+        &self,
+        layout: HomeLayout,
+        size: Size<Pixels>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let sidebar = layout == HomeLayout::CompactConsole
+            && size.width >= px(980.)
+            && size.height >= px(530.);
+        let width = f32::from(size.width) - if sidebar { SIDEBAR_WIDTH } else { 0. };
+        let compact = width < 980.;
+        let top_play = layout == HomeLayout::PlayFirst && self.page == Page::Home;
+        let (id, page) = match self.page {
+            Page::Home => (
+                ElementId::from(("home-scroll", layout as usize)),
+                self.draft_home(layout, width, size.height.into(), palette, cx),
+            ),
+            Page::Worlds => (
+                ElementId::from("worlds-scroll"),
+                self.worlds_page(width, palette, cx),
+            ),
+            Page::Settings => (
+                ElementId::from("settings-scroll"),
+                self.settings(compact, palette, cx),
+            ),
+        };
+        let content = div()
+            .flex_1()
+            .min_w(px(0.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id(id)
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .child(div().w_full().max_w(px(1440.)).mx_auto().p_6().child(page)),
+            )
+            .children(
+                self.launch_notices(palette, cx)
+                    .map(|notices| notices.border_t_1().border_color(rgb(palette.rule))),
+            )
+            .when(!sidebar && !top_play, |content| {
+                content.child(self.action_bar(PlayPlacement::Bottom, compact, palette, cx))
+            });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.layout_picker(layout, palette, cx))
+            .when(!sidebar, |shell| {
+                shell.child(self.header(compact, palette, cx))
+            })
+            .when(top_play, |shell| {
+                shell.child(self.action_bar(PlayPlacement::Top, compact, palette, cx))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .when(sidebar, |row| {
+                        row.child(self.console_sidebar(size.height >= px(620.), palette, cx))
+                    })
+                    .child(content),
+            )
+    }
+}
+
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(state) = &mut self.sign_in
@@ -1325,27 +1676,15 @@ impl Render for Launcher {
             window.defer(cx, move |window, _| focus.focus(window));
         }
         let size = window.viewport_size();
-        let compact = size.width < px(980.);
         let palette = match self.cfg.theme {
             Theme::Light => &LIGHT,
             Theme::Dark => &DARK,
-        };
-        let (id, page) = match self.page {
-            Page::Home => (
-                "home-scroll",
-                self.home(size.width.into(), size.height.into(), palette, cx),
-            ),
-            Page::Worlds => (
-                "worlds-scroll",
-                self.worlds_page(size.width.into(), palette, cx),
-            ),
-            Page::Settings => ("settings-scroll", self.settings(compact, palette, cx)),
         };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(gradient(135., palette.canvas, palette.surface))
+            .bg(rgb(DARK.canvas))
             .font_family("Noto Sans")
             .text_size(px(14.))
             .text_color(rgb(palette.ink))
@@ -1382,18 +1721,16 @@ impl Render for Launcher {
                         cx.stop_propagation();
                     }
                     "escape" if s.page != Page::Home => s.navigate(Page::Home, cx),
+                    "escape" if s.news_open => {
+                        s.news_open = false;
+                        cx.notify();
+                    }
                     _ => {}
                 }
             }))
-            .child(self.header(compact, palette, cx))
-            .child(
-                div()
-                    .id(id)
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .child(div().w_full().max_w(px(1440.)).mx_auto().p_6().child(page)),
-            )
-            .child(self.action_bar(compact, palette, cx))
+            .child(match self.layout_draft {
+                Some(layout) => self.draft_shell(layout, size, palette, cx),
+                None => self.cinematic(size, palette, cx),
+            })
     }
 }

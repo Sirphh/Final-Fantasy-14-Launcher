@@ -1,6 +1,6 @@
 # Aethergate
 
-A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home brings together rotating Lodestone features, the latest news, world status, and local installation details. The Play bar is available from Home, Worlds, and Config.
+A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). The left panel holds Play, integrated sign-in, and patch progress alongside full-height expansion artwork. Open **News & updates** on Home for Lodestone headlines and features, world status, and local installation details.
 
 ![Aethergate on Linux in offline mode](docs/home.png)
 
@@ -45,6 +45,8 @@ For account prompts and update progress inside Aethergate, choose **Config → I
 ./target/release/ffxiv-native-launcher --help
 ```
 
+To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause the Lodestone feeds. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
+
 `--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds or Config.
 
 ## Requirements
@@ -65,7 +67,8 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Preferences & troubleshooting
 
-- Choose **Light** or **Dark** under **Config → Appearance**. The launcher applies your choice immediately and remembers it for the next start. Configs without a saved theme start in Dark.
+- Choose **Light** or **Dark** under **Config → Appearance** to change the news, world status, and configuration panels. The launcher saves your choice and starts in Dark by default.
+- Choose **Endwalker**, **Shadowbringers**, or **Dawntrail** under **Config → Expansion artwork**. Enable rotation to crossfade between them every 30 seconds. Endwalker is the default, and rotation is off by default. The artwork is bundled and works in offline mode. [Artwork sources and credits](docs/artwork.md)
 - Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
 - Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.

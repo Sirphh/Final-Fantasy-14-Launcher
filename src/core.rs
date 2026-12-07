@@ -43,10 +43,28 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ExpansionArtwork {
+    #[default]
+    Endwalker,
+    Shadowbringers,
+    Dawntrail,
+}
+
+impl ExpansionArtwork {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
     pub theme: Theme,
+    #[serde(skip_serializing_if = "ExpansionArtwork::is_default")]
+    pub artwork: ExpansionArtwork,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rotate_artwork: bool,
     pub edition: Edition,
     pub steam_trial: bool,
     pub native_backend: bool,
@@ -71,6 +89,8 @@ impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            artwork: ExpansionArtwork::default(),
+            rotate_artwork: false,
             edition: Edition::Steam,
             steam_trial: false,
             native_backend: false,
@@ -392,12 +412,14 @@ fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec
 
 #[cfg(test)]
 mod tests {
-    use super::LauncherConfig;
+    use super::{ExpansionArtwork, LauncherConfig};
     use std::path::PathBuf;
 
     #[test]
     fn launcher_settings_round_trip_as_toml() {
         let config = LauncherConfig {
+            artwork: ExpansionArtwork::Shadowbringers,
+            rotate_artwork: true,
             official_launcher: Some(PathBuf::from("/games/ffxiv/boot/ffxivboot.exe")),
             wine_prefix: Some(PathBuf::from("/games/prefix")),
             ..LauncherConfig::default()

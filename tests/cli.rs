@@ -10,7 +10,9 @@ fn help_works_without_a_display_or_network() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8(out.stdout).unwrap().contains("--offline"));
+    let help = String::from_utf8(out.stdout).unwrap();
+    assert!(help.contains("--offline"));
+    assert!(help.contains("--layout-drafts"));
 }
 
 #[test]
