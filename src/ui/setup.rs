@@ -572,18 +572,25 @@ impl Launcher {
     }
 
     fn setup_account(&self, wizard: &Wizard, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let choices = |first, second| div().flex().flex_wrap().gap_2().child(first).child(second);
+        let choices = |first, second| div().flex().flex_none().gap_2().child(first).child(second);
         palette
             .card()
+            .flex_none()
             .child(text(
-                "Choose the edition linked to your Square Enix service account. Installed files can help find a launcher, but your license determines which entry you can use.",
+                "Choose the edition linked to your Square Enix service account.",
                 14.,
                 palette.muted,
             ))
             .child(palette.cap("EDITION"))
             .child(choices(
                 self.setup_edition(wizard, Edition::Steam, "Steam", palette, cx),
-                self.setup_edition(wizard, Edition::Windows, "Standalone Square Enix", palette, cx),
+                self.setup_edition(
+                    wizard,
+                    Edition::Windows,
+                    "Standalone Square Enix",
+                    palette,
+                    cx,
+                ),
             ))
             .when(wizard.edition_confirmed, |card| {
                 card.child(palette.cap("ACCOUNT TYPE")).child(choices(
@@ -592,7 +599,11 @@ impl Launcher {
                 ))
             })
             .when(wizard.detection.is_none(), |card| {
-                card.child(text("Looking for launchers and game files…", 13., palette.muted))
+                card.child(text(
+                    "Looking for launchers and game files…",
+                    13.,
+                    palette.muted,
+                ))
             })
     }
 
