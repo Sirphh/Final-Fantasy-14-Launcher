@@ -2,6 +2,15 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [0.3.1] - 2026-12-08
+
+### Changed
+
+- Simplify edition selection in account setup
+- Improve release changelog generation
+
+**Full changelog:** [v0.3.0...v0.3.1](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.3.0...v0.3.1)
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
