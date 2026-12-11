@@ -75,6 +75,10 @@ pub enum ExpansionArtwork {
 pub struct LauncherConfig {
     pub theme: Theme,
     pub automatic_update_checks: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub minimize_on_game_start: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub restore_on_game_exit: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artwork: Option<ExpansionArtwork>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +105,10 @@ pub struct LauncherConfig {
 
 const COMPANION_COMMAND: &str = "xivlauncher-core-aethergate";
 
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 fn default_companion_command(path: &Path) -> bool {
     path == Path::new(COMPANION_COMMAND)
 }
@@ -110,6 +118,8 @@ impl Default for LauncherConfig {
         Self {
             theme: Theme::default(),
             automatic_update_checks: true,
+            minimize_on_game_start: false,
+            restore_on_game_exit: true,
             artwork: None,
             custom_artwork: None,
             rotate_artwork: false,

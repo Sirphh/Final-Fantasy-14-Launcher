@@ -69,7 +69,7 @@ impl Launcher {
     }
 
     fn download_update(&mut self, cx: &mut Context<Self>) {
-        if self.offline || self.busy || !self.updates.can_check() {
+        if self.offline || self.play_blocked() || !self.updates.can_check() {
             return;
         }
         let (Installation::AppImage(Ok(target)), Some(release)) =
@@ -114,7 +114,7 @@ impl Launcher {
     }
 
     fn install_update(&mut self, cx: &mut Context<Self>) {
-        if self.busy || !matches!(self.updates.state, State::Ready(_)) {
+        if self.play_blocked() || !matches!(self.updates.state, State::Ready(_)) {
             return;
         }
         let State::Ready(staged) = std::mem::replace(&mut self.updates.state, State::Installing)
@@ -338,13 +338,13 @@ impl Launcher {
                     13.,
                     palette.muted,
                 ))
-                .when(self.busy, |actions| actions.child(blocked_by_game()))
+                .when(self.play_blocked(), |actions| actions.child(blocked_by_game()))
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .when(!self.busy, |row| {
+                        .when(!self.play_blocked(), |row| {
                             row.child(
                                 palette.button("replace-appimage", "Replace AppImage").on_click(
                                     cx.listener(|s, _, _, cx| s.install_update(cx)),
@@ -378,7 +378,7 @@ impl Launcher {
                     13.,
                     palette.alert,
                 )),
-                Installation::AppImage(Ok(_)) if self.busy => actions.child(blocked_by_game()),
+                Installation::AppImage(Ok(_)) if self.play_blocked() => actions.child(blocked_by_game()),
                 Installation::AppImage(Ok(_)) => actions.child(
                     div().flex().child(palette
                         .button("download-appimage", "Download AppImage")

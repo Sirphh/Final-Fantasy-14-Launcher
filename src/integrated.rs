@@ -683,6 +683,19 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
     }
 
     #[test]
+    fn disconnect_after_game_start_does_not_invent_a_finished_event() {
+        let (result, events) = fixture(
+            |mut backend| {
+                backend.start();
+                backend.send(r#"{"type":"game_started"}"#);
+            },
+            |_, _| {},
+        );
+        result.unwrap();
+        assert_eq!(events, [Event::GameStarted]);
+    }
+
+    #[test]
     fn handles_cancellation_disconnect_and_oversized_messages() {
         let (outcome, events) = fixture(
             |mut backend| {

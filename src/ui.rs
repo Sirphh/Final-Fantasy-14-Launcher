@@ -1047,12 +1047,16 @@ impl Launcher {
     }
 
     fn play_button(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        if self.busy || self.updates.installing() {
+        if self.play_blocked() {
             palette
                 .button(
                     "active-launch",
                     if self.updates.installing() {
                         "Updating Aethergate"
+                    } else if self.session.running() {
+                        "Game running"
+                    } else if matches!(self.session, Session::HandedOff(..)) {
+                        "Play requested"
                     } else if self.sign_in.is_some() {
                         "Play in progress"
                     } else {
@@ -1109,15 +1113,20 @@ impl Launcher {
                     text(self.message.clone(), 13., palette.alert)
                         .when(!stacked, |message| message.flex_1().line_clamp(3)),
                 )
-                .when(self.integrated_fallback.is_some() && !self.busy, |row| {
-                    row.child(
-                        palette
-                            .button("external-fallback", "Open external launcher")
-                            .flex_none()
-                            .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
-                            .on_click(cx.listener(|s, _, _, cx| s.launch_external_fallback(cx))),
-                    )
-                }),
+                .when(
+                    self.integrated_fallback.is_some() && !self.play_blocked(),
+                    |row| {
+                        row.child(
+                            palette
+                                .button("external-fallback", "Open external launcher")
+                                .flex_none()
+                                .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
+                                .on_click(
+                                    cx.listener(|s, _, _, cx| s.launch_external_fallback(cx)),
+                                ),
+                        )
+                    },
+                ),
         )
     }
 
@@ -1164,24 +1173,13 @@ impl Launcher {
     }
 
     fn launch_status(&self, palette: &Palette) -> Div {
-        let has_prompt = self
-            .sign_in
-            .as_ref()
-            .is_some_and(|session| session.prompt.is_some());
         div()
             .min_w(px(0.))
             .flex()
             .flex_col()
             .gap_1()
-            .child(text(
-                if self.busy && !has_prompt && !self.alert {
-                    self.message.clone()
-                } else {
-                    self.current_route().into()
-                },
-                14.,
-                palette.ink,
-            ))
+            .child(text(self.session.label(), 14., palette.ink))
+            .child(text(self.current_route(), 12., palette.muted))
             .when_some(self.sign_in.as_ref(), |s, state| {
                 s.when_some(state.progress, |row, progress| {
                     row.child(div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
@@ -1196,10 +1194,9 @@ impl Launcher {
                     row.child(text(state.details.clone(), 12., palette.muted))
                 })
             })
-            .when(
-                self.sign_in.is_none() && !self.message.is_empty() && !self.alert && !self.busy,
-                |s| s.child(text(self.message.clone(), 12., palette.muted).line_clamp(2)),
-            )
+            .when(!self.message.is_empty() && !self.alert, |s| {
+                s.child(text(self.message.clone(), 12., palette.muted).line_clamp(2))
+            })
     }
 
     fn cancel_button(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -1417,6 +1414,24 @@ impl Launcher {
                 palette.muted,
             ))
             .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
+            .child(palette.line())
+            .child(palette.cap("WHEN THE GAME STARTS"))
+            .child(
+                div().flex().flex_wrap().gap_1()
+                    .child(palette.pair("Stay open", !self.cfg.minimize_on_game_start).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.minimize_on_game_start = false, cx)),
+                    ))
+                    .child(palette.pair("Minimize", self.cfg.minimize_on_game_start).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.minimize_on_game_start = true, cx)),
+                    )),
+            )
+            .when(self.cfg.minimize_on_game_start, |card| {
+                card.child(div().flex().child(
+                    palette.pair("Restore on game exit", self.cfg.restore_on_game_exit).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.restore_on_game_exit = !cfg.restore_on_game_exit, cx)),
+                    ),
+                ))
+            })
             .child(palette.line())
             .child(palette.cap("STEAM LIBRARY ENTRY"))
             .child(

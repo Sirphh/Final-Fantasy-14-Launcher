@@ -58,6 +58,14 @@ To try the native layout drafts from the checkout, run `cargo run --locked -- --
 
 `--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds or Config.
 
+### Game sessions
+
+**Handed off** means Aethergate started the external command, not that the game started. Steam may already be open, and external launchers don't report login, cancellation or patch progress to Aethergate. Integrated sign-in shows those stages from the companion. A companion disconnect before game start is a launch failure; after start, Aethergate keeps tracking a visible game or shows **Game status unknown**. Only a confirmed end or disappearance of a tracked game counts as **Game exited**. This includes crashes; the exit reason isn't always available.
+
+Aethergate checks Linux `/proc` for your `ffxiv_dx11.exe` or `ffxiv.exe` process, including Wine and Proton, even offline. It tracks PID and start time, shows elapsed play time, and reconnects after a restart without saving session data. Play, external fallback, and `--launch` check for an existing game before starting another. Sandboxes or restricted process visibility may prevent detection and duplicate protection.
+
+Under **Config → Play options**, choose **Minimize** to minimize Aethergate on confirmed game start. **Restore on game exit** requests window activation after an automatic minimize, including when tracking is lost. Your desktop may request attention instead of raising the window. Reopening Aethergate during a session leaves the window visible. The default is **Stay open**.
+
 ## Requirements
 
 - Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for public Lodestone content and world status.

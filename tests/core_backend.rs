@@ -328,6 +328,22 @@ fn website_install_and_play_validate_files_and_share_the_prefix() {
 }
 
 #[test]
+fn game_window_preferences_survive_a_settings_round_trip() {
+    isolated(
+        "game_window_preferences_survive_a_settings_round_trip",
+        |_| {
+            let config = LauncherConfig {
+                minimize_on_game_start: true,
+                restore_on_game_exit: false,
+                ..LauncherConfig::default()
+            };
+            config.save().unwrap();
+            assert_eq!(LauncherConfig::try_load().unwrap(), config);
+        },
+    );
+}
+
+#[test]
 fn legacy_toml_preserves_paths_and_defaults_new_choices() {
     let legacy = r#"
 steam_command = '/custom/steam'
@@ -339,6 +355,8 @@ wine_prefix = '/my/prefix'
     let config: LauncherConfig = toml::from_str(legacy).unwrap();
     assert_eq!(config.theme, Theme::Dark);
     assert!(config.automatic_update_checks);
+    assert!(!config.minimize_on_game_start);
+    assert!(config.restore_on_game_exit);
     let saved = toml::Value::try_from(&config).unwrap();
     let old: toml::Table = toml::from_str(legacy).unwrap();
     for (key, value) in old {
