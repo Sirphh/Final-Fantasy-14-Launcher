@@ -1,31 +1,57 @@
 use crate::game_process::{Identity, Observation};
-use ffxiv_native_launcher::integrated::{Event, Stage};
+use ffxiv_native_launcher::{
+    core::LauncherConfig,
+    integrated::{Event, Stage},
+};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct WindowPolicy {
     previous: Option<Session>,
     minimized: bool,
+    close_pending: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum WindowAction {
+    Close,
     Minimize,
     Restore,
 }
 
 impl WindowPolicy {
+    /// Only Play can request a close. Passive discovery and reattachment
+    /// still update the running state, without arming automatic closure.
+    pub fn game_started(&mut self) {
+        self.close_pending = true;
+    }
+
     pub fn update(
         &mut self,
         session: Session,
-        minimize: bool,
-        restore: bool,
+        cfg: &LauncherConfig,
+        can_close: bool,
     ) -> Option<WindowAction> {
         let previous = self.previous.replace(session).unwrap_or(Session::Detecting);
-        if session.running() && !previous.running() && previous != Session::Detecting && minimize {
+        if !session.running() || !cfg.close_on_game_start {
+            self.close_pending = false;
+        }
+        if self.close_pending && can_close {
+            self.close_pending = false;
+            return Some(WindowAction::Close);
+        }
+        if session.running()
+            && !previous.running()
+            && previous != Session::Detecting
+            && !cfg.close_on_game_start
+            && cfg.minimize_on_game_start
+        {
             self.minimized = true;
             Some(WindowAction::Minimize)
-        } else if !session.running() && std::mem::take(&mut self.minimized) && restore {
+        } else if !session.running()
+            && std::mem::take(&mut self.minimized)
+            && cfg.restore_on_game_exit
+        {
             Some(WindowAction::Restore)
         } else {
             None
@@ -137,7 +163,10 @@ impl Session {
         }
     }
 
-    pub fn observe(&mut self, observation: Observation, companion_live: bool) {
+    /// Returns true only when a Play handoff becomes a confirmed external
+    /// session. Integrated launches need the companion's GameStarted event.
+    pub fn observe(&mut self, observation: Observation, companion_live: bool) -> bool {
+        let handed_off = matches!(self, Self::HandedOff(..));
         match observation {
             Observation::Absent if *self == Self::Detecting => *self = Self::Ready,
             Observation::Found(identity, initial) => {
@@ -166,6 +195,7 @@ impl Session {
             }
             _ => {}
         }
+        handed_off && self.running()
     }
 
     pub fn companion(&mut self, event: &Event) {
@@ -230,10 +260,12 @@ mod tests {
             let mut session = handoff;
             assert!(session.blocks_play());
             assert!(session.launcher_exited(handoff, false));
-            session.observe(Observation::Absent, false);
+            assert!(!session.observe(Observation::Absent, false));
+            assert!(!session.observe(Observation::Unavailable, false));
             assert_eq!(session, handoff);
             assert_eq!(session.elapsed(), None);
-            session.observe(FOUND, false);
+            assert!(session.observe(FOUND, false));
+            assert!(!session.observe(FOUND, false));
             assert!(session.blocks_play());
             assert!(!session.launcher_exited(handoff, true));
             assert!(session.running());
@@ -245,6 +277,27 @@ mod tests {
             assert!(failed.launcher_exited(handoff, true));
             assert_eq!(failed, Session::Failed);
         }
+    }
+
+    #[test]
+    fn discovering_a_game_without_a_play_handoff_never_requests_close() {
+        for mut session in [
+            Session::Detecting,
+            Session::Ready,
+            Session::Unknown,
+            Session::StartingLauncher,
+            Session::Failed,
+            Session::Cancelled,
+            Session::Exited(Duration::ZERO),
+        ] {
+            assert!(!session.observe(FOUND, false));
+            assert!(session.running());
+        }
+        // A visible process must not preempt the integrated Steam handoff.
+        let mut session = Session::StartingGame;
+        assert!(!session.observe(FOUND, true));
+        session.companion(&Event::GameStarted);
+        assert_eq!(session.process(), Some(GAME));
     }
 
     #[test]
@@ -354,27 +407,69 @@ mod tests {
     }
 
     #[test]
-    fn window_behavior_is_opt_in_edge_triggered_and_skips_reattachment() {
+    fn auto_close_requires_a_confirmed_start_and_respects_other_work() {
+        let mut policy = WindowPolicy::default();
+        let mut cfg = LauncherConfig {
+            minimize_on_game_start: true,
+            ..Default::default()
+        };
+        let mut session = Session::HandedOff("Steam", Instant::now());
+        assert_eq!(policy.update(session, &cfg, true), None);
+        assert!(session.observe(FOUND, false));
+        policy.game_started();
+        assert_eq!(policy.update(session, &cfg, false), None);
+        assert_eq!(
+            policy.update(session, &cfg, true),
+            Some(WindowAction::Close)
+        );
+        assert_eq!(policy.update(session, &cfg, true), None);
+
+        // Turning the option off while waiting must cancel the pending close.
+        policy.game_started();
+        cfg.close_on_game_start = false;
+        assert_eq!(policy.update(session, &cfg, true), None);
+        cfg.close_on_game_start = true;
+        assert_eq!(policy.update(session, &cfg, true), None);
+        for ended in [
+            Session::Failed,
+            Session::Cancelled,
+            Session::Unknown,
+            Session::Exited(Duration::ZERO),
+        ] {
+            policy.game_started();
+            assert_eq!(policy.update(ended, &cfg, true), None);
+            assert_eq!(policy.update(session, &cfg, true), None);
+        }
+    }
+
+    #[test]
+    fn minimizing_is_opt_in_edge_triggered_and_skips_reattachment() {
         let mut policy = WindowPolicy::default();
         let mut active = Session::Detecting;
         active.observe(FOUND, false);
         let ended = Session::Exited(Duration::ZERO);
-        assert_eq!(policy.update(active, true, true), None);
-        assert_eq!(policy.update(ended, true, true), None);
-        assert_eq!(policy.update(active, false, true), None);
-        assert_eq!(policy.update(ended, true, true), None);
+        let mut cfg = LauncherConfig::default();
+        assert_eq!(policy.update(active, &cfg, true), None);
+        assert_eq!(policy.update(ended, &cfg, true), None);
+        cfg.close_on_game_start = false;
+        policy.game_started();
+        assert_eq!(policy.update(active, &cfg, true), None);
+        assert_eq!(policy.update(ended, &cfg, true), None);
+        cfg.minimize_on_game_start = true;
         for restore in [true, false] {
-            assert_eq!(policy.update(Session::StartingGame, true, restore), None);
+            cfg.restore_on_game_exit = restore;
+            assert_eq!(policy.update(Session::StartingGame, &cfg, true), None);
+            policy.game_started();
             assert_eq!(
-                policy.update(active, true, restore),
+                policy.update(active, &cfg, true),
                 Some(WindowAction::Minimize)
             );
-            assert_eq!(policy.update(active, true, restore), None);
+            assert_eq!(policy.update(active, &cfg, true), None);
             assert_eq!(
-                policy.update(ended, true, restore),
+                policy.update(ended, &cfg, true),
                 restore.then_some(WindowAction::Restore)
             );
-            assert_eq!(policy.update(ended, true, true), None);
+            assert_eq!(policy.update(ended, &cfg, true), None);
         }
     }
 }

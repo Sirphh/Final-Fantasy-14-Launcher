@@ -18,12 +18,12 @@ The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configurat
 
 ### Aethergate updates
 
-**Config → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
+**Settings → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
 
 - For an **AppImage**, select **Download AppImage**. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
-- For a **DEB** or **RPM** installation, follow the verification and package manager commands in Config. Run those commands yourself in a terminal.
+- For a **DEB** or **RPM** installation, follow the verification and package manager commands in Settings. Run those commands yourself in a terminal.
 
-**AppImage menu shortcuts.** The updater replaces the running AppImage in place, so its filename can still show an older version. Previously the menu could keep launching a different file, including a separate build in `~/.local/bin`. If you move the AppImage or the menu opens an older copy, open the AppImage you want once, even offline. Check the running version in Config.
+**AppImage menu shortcuts.** The updater replaces the running AppImage in place, so its filename can still show an older version. Previously the menu could keep launching a different file, including a separate build in `~/.local/bin`. If you move the AppImage or the menu opens an older copy, open the AppImage you want once, even offline. Check the running version in Settings.
 
 At window startup and after a successful replacement, Aethergate repairs the user’s `applications/aethergate.desktop` and its Play and Offline actions under `$XDG_DATA_HOME` (default `~/.local/share`). They use a stable symlink at `ffxiv-native-launcher/appimage/aethergate` under the same directory. Opening the updater’s backup leaves that link alone. Recognized older shortcuts remain available to pins by desktop ID but stay hidden from the menu. Aethergate leaves system packages and external managers’ entries alone. If a manager owns the visible shortcut, use that manager to move or repair its copy. A pin saved as a literal file path may need to be pinned again.
 
@@ -34,19 +34,19 @@ cargo build --locked --release
 ./target/release/ffxiv-native-launcher
 ```
 
-On first launch, the **Setup wizard** looks for Steam, Wine, Proton, XIVLauncher.Core, and the Aethergate companion. Choose your edition and account type, then review the recommended launcher and any installation steps. **Skip setup** takes you to Home. You can reopen the wizard from **Config → Setup wizard**. Opening or closing it leaves existing settings intact. Apply reviewed launch changes to keep your other preferences.
+On first launch, the **Setup wizard** looks for Steam, Wine, Proton, XIVLauncher.Core, and the Aethergate companion. Choose your edition and account type, then review the recommended launcher and any installation steps. **Skip setup** takes you to Home. You can reopen the wizard from **Settings → Setup wizard**. Opening or closing it leaves existing settings intact. Apply reviewed launch changes to keep your other preferences.
 
 Pick the edition **your account owns**, not the store you would like to use. Steam and Square Enix Windows licenses are not interchangeable.
 
 | Edition | First-time setup |
 | --- | --- |
-| **Steam** | Install FFXIV in Steam and enable Proton for the game. Choose **Steam** on Home. In **Config → Steam library entry**, select **Full Game** (`39210`) or **Free Trial** (`312060`). Press **Play**. The native Steam client is preferred; an installed Steam Flatpak also works. |
-| **Square Enix Windows** | Open **Config → Official download** to get [`ffxivsetup.exe` from Square Enix](https://na.finalfantasyxiv.com/windows/download/). Select the Wine prefix you want to use, browse to the downloaded file under **Website installer**, then choose **Run installer**. After installation, select **Windows → Play** on Home. Aethergate looks for `boot/ffxivboot.exe` or `boot/ffxivboot64.exe` under the standard install folders inside that prefix. For a custom install, choose the file under **Installed boot executable**. If already installed, skip the installer. |
-| **Optional: skip the Windows launcher UI** | Follow the [XIVLauncher Linux guide](https://goatcorp.github.io/faq/steamdeck.html), then choose **Config → External XIVLauncher.Core**. For a Windows account, Aethergate opens your separately installed `xivlauncher-core`, `xivlauncher`, or `dev.goats.xivlauncher` Flatpak. Configure the game path there. For a Steam account, first set **Properties → Compatibility → XLCore [XLM]** in Steam. Aethergate starts the actual Steam library entry; it does not install XLM or change your Steam settings. |
+| **Steam** | Install FFXIV in Steam and enable Proton for the game. Choose **Steam** on Home. In **Settings → Steam library entry**, select **Full Game** (`39210`) or **Free Trial** (`312060`). Press **Play**. The native Steam client is preferred; an installed Steam Flatpak also works. |
+| **Square Enix Windows** | Open **Settings → Official download** to get [`ffxivsetup.exe` from Square Enix](https://na.finalfantasyxiv.com/windows/download/). Select the Wine prefix you want to use, browse to the downloaded file under **Website installer**, then choose **Run installer**. After installation, select **Windows → Play** on Home. Aethergate looks for `boot/ffxivboot.exe` or `boot/ffxivboot64.exe` under the standard install folders inside that prefix. For a custom install, choose the file under **Installed boot executable**. If already installed, skip the installer. |
+| **Optional: skip the Windows launcher UI** | Follow the [XIVLauncher Linux guide](https://goatcorp.github.io/faq/steamdeck.html), then choose **Settings → External XIVLauncher.Core**. For a Windows account, Aethergate opens your separately installed `xivlauncher-core`, `xivlauncher`, or `dev.goats.xivlauncher` Flatpak. Configure the game path there. For a Steam account, first set **Properties → Compatibility → XLCore [XLM]** in Steam. Aethergate starts the actual Steam library entry; it does not install XLM or change your Steam settings. |
 
 Aethergate itself runs natively; **the game does not**. In official mode Steam/Proton or Wine starts Square Enix's launcher, which handles login, MFA, patching, and the game. In XIVLauncher.Core mode the external engine performs those jobs. No game files, compatibility tools, account data, or Square Enix executables are bundled. Runtime compatibility depends on the selected runner and the current game launcher.
 
-For account prompts and update progress inside Aethergate, choose **Config → Integrated sign-in** after installing the compatible companion. Native Steam also needs the Aethergate hook for XLCore [XLM]. [Build and setup](docs/integrated-sign-in.md)
+For account prompts and update progress inside Aethergate, choose **Settings → Integrated sign-in** after installing the compatible companion. Native Steam also needs the Aethergate hook for XLCore [XLM]. [Build and setup](docs/integrated-sign-in.md)
 
 [View the configuration screen](docs/settings.png)
 
@@ -60,13 +60,13 @@ For account prompts and update progress inside Aethergate, choose **Config → I
 
 To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause Lodestone requests and launcher update checks. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
 
-`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds, Character or Config. Escape first dismisses a removal prompt or returns from discovery to a saved profile.
+`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds, Character or Settings. Escape first dismisses a removal prompt or returns from discovery to a saved profile.
 
 ### Lodestone character profiles
 
 Open **Character → +** to search by name and optional home world, enter a numeric character ID, or paste an official HTTPS [Lodestone character](https://na.finalfantasyxiv.com/lodestone/character/) URL. Select a match to preview it, then choose **Add character**. No sign-in is required. These are snapshots of public English (NA) Lodestone pages, not live game statistics. Selecting a profile does not change the game account or launch route.
 
-- Switch characters in the sidebar. Select the star to set a primary character. **Config → Appearance → Show primary character on Home** is off by default. When enabled, the saved preview opens that character's profile.
+- Switch characters in the sidebar. Select the star to set a primary character. **Settings → Appearance → Show primary character on Home** is off by default. When enabled, the saved preview opens that character's profile.
 - Switch between **Combat**, **Crafting** and **Gathering**. Hover a job for available EXP or a gear slot for item attributes and materia. Select a linked item to open the Eorzea Database. Average item level is calculated only with complete slot levels, counting a known two-handed weapon twice. Missing EXP has no progress bar.
 - Expand **Achievements** to filter up to 50 recent completions by category. Overall progress appears only when the public category counts agree with the completed total. Private sections are marked private, not counted as zero.
 - **Details** shows the retrieval time in UTC. Choose **Refresh** to check again or **Lodestone** to open the original profile. Opening a saved profile checks for updates after one hour, or five minutes for an incomplete snapshot. During outages the last saved snapshot remains available. `--offline` disables discovery and refresh.
@@ -79,7 +79,9 @@ Settings store character IDs, selection and the Home preference. Public snapshot
 
 Aethergate checks Linux `/proc` for your `ffxiv_dx11.exe` or `ffxiv.exe` process, including Wine and Proton, even offline. It tracks PID and start time, shows elapsed play time, and reconnects after a restart without saving session data. Play, external fallback, and `--launch` check for an existing game before starting another. Sandboxes or restricted process visibility may prevent detection and duplicate protection.
 
-Under **Config → Play options**, choose **Minimize** to minimize Aethergate on confirmed game start. **Restore on game exit** requests window activation after an automatic minimize, including when tracking is lost. Your desktop may request attention instead of raising the window. Reopening Aethergate during a session leaves the window visible. The default is **Stay open**.
+**Settings → General → Close launcher when game starts** is on by default. After you press **Play**, Aethergate waits for a game process or the integrated companion’s confirmation before closing. Aethergate waits if setup is open or an AppImage update is downloading, awaiting a decision, or installing. Reopening Aethergate during a game leaves the window visible. For integrated Steam, Aethergate stays open if the bridge cannot take over tracking the companion.
+
+Turn off automatic closing to choose **Stay open** or **Minimize**. **Restore on game exit** requests window activation after an automatic minimize, including when tracking is lost. Your desktop may request attention instead of raising the window.
 
 ## Requirements
 
@@ -99,8 +101,8 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Preferences & troubleshooting
 
-- Choose a theme under **Config → Appearance**. Aethergate saves your choice and starts in Dark by default.
-- Under **Config → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
+- Choose a theme under **Settings → Appearance**. Aethergate saves your choice and starts in Dark by default.
+- Under **Settings → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
 - Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
 - Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
 - Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
@@ -113,7 +115,7 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ### Version numbers
 
-`Cargo.toml` is the source of truth. The release workflow updates the application entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Config → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
+`Cargo.toml` is the source of truth. The release workflow updates the application entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Settings → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
 
 | Bump | From stable `0.2.1` | From pre-release `0.3.0-beta.2` |
 | --- | --- | --- |

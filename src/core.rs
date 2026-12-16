@@ -119,6 +119,8 @@ impl Characters {
 pub struct LauncherConfig {
     pub theme: Theme,
     pub automatic_update_checks: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub close_on_game_start: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub minimize_on_game_start: bool,
     #[serde(skip_serializing_if = "is_true")]
@@ -164,6 +166,7 @@ impl Default for LauncherConfig {
         Self {
             theme: Theme::default(),
             automatic_update_checks: true,
+            close_on_game_start: true,
             minimize_on_game_start: false,
             restore_on_game_exit: true,
             artwork: None,
@@ -459,7 +462,7 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
             installed_app(
                 "xivlauncher",
                 "dev.goats.xivlauncher",
-                "Install XIVLauncher.Core or switch to the official engine in Config.",
+                "Install XIVLauncher.Core or switch to the official engine in Settings.",
             )
         }
         // Steam accounts must launch the linked library entry. XLM is selected in Steam itself.
@@ -533,10 +536,10 @@ impl LauncherConfig {
             .clone()
             .or_else(|| env::var_os("WINEPREFIX").map(PathBuf::from))
             .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".wine")))
-            .ok_or("Choose a Wine prefix in Config (HOME is unset).")?;
+            .ok_or("Choose a Wine prefix in Settings (HOME is unset).")?;
         // Wine may create a fresh prefix on installation. Never create it while planning.
         if !prefix.is_absolute() || (prefix.exists() && !prefix.is_dir()) {
-            return Err("Choose an absolute directory for the Wine prefix in Config.".into());
+            return Err("Choose an absolute directory for the Wine prefix in Settings.".into());
         }
         Ok(prefix)
     }
@@ -567,10 +570,10 @@ fn resolve_wine_target(
     expected: &str,
     accepts_name: fn(&Path) -> bool,
 ) -> Result<PathBuf, String> {
-    let target = target.ok_or_else(|| format!("Choose the {expected} in Config."))?;
+    let target = target.ok_or_else(|| format!("Choose the {expected} in Settings."))?;
     if !target.is_absolute() || !target.is_file() || !accepts_name(&target) {
         return Err(format!(
-            "Choose an existing {expected} in Config: {}",
+            "Choose an existing {expected} in Settings: {}",
             target.display()
         ));
     }

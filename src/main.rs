@@ -113,6 +113,7 @@ struct Launcher {
     alert: bool,
     busy: bool,
     session: Session,
+    window_policy: session::WindowPolicy,
     sign_in: Option<SignIn>,
     integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
@@ -128,6 +129,7 @@ struct SignIn {
     responses: mpsc::Sender<Response>,
     prompt: Option<Prompt>,
     can_cancel: bool,
+    cancel_requested: bool,
     focus_prompt: bool,
     progress: Option<f64>,
     details: String,
@@ -236,6 +238,7 @@ impl Launcher {
             alert,
             busy: false,
             session: Session::Detecting,
+            window_policy: session::WindowPolicy::default(),
             sign_in: None,
             integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
@@ -264,20 +267,21 @@ impl Launcher {
     }
 
     fn monitor_game(window: &mut Window, cx: &mut Context<Self>) {
-        let mut policy = session::WindowPolicy::default();
-        cx.observe_in(
-            &cx.entity(),
-            window,
-            move |view, _, window, _| match policy.update(
-                view.session,
-                view.cfg.minimize_on_game_start,
-                view.cfg.restore_on_game_exit,
-            ) {
+        cx.observe_in(&cx.entity(), window, |view, _, window, cx| {
+            // External sign-in may overlap a separate setup or update operation.
+            let can_close = view.wizard.is_none()
+                && !view.updates.in_progress()
+                && (!view.busy || view.sign_in.is_some());
+            match view
+                .window_policy
+                .update(view.session, &view.cfg, can_close)
+            {
+                Some(session::WindowAction::Close) => cx.quit(),
                 Some(session::WindowAction::Minimize) => window.minimize_window(),
                 Some(session::WindowAction::Restore) => window.activate_window(),
                 None => {}
-            },
-        )
+            }
+        })
         .detach();
 
         let executor = cx.background_executor().clone();
@@ -298,7 +302,14 @@ impl Launcher {
                             if view.session != snapshot {
                                 return;
                             }
-                            view.session.observe(observation, view.sign_in.is_some());
+                            // Play has its own preflight scan. Don't race it or consume
+                            // a fast game start before the spawn result is committed.
+                            if snapshot == Session::StartingLauncher && view.sign_in.is_none() {
+                                return;
+                            }
+                            if view.session.observe(observation, view.sign_in.is_some()) {
+                                view.window_policy.game_started();
+                            }
                             if snapshot.running() && matches!(view.session, Session::Exited(_)) {
                                 if view.sign_in.take().is_some() {
                                     view.busy = false;
@@ -325,6 +336,7 @@ impl Launcher {
         })
         .detach();
     }
+
     fn refresh_promotions(&self, cx: &mut Context<Self>) {
         let job = cx
             .background_executor()
@@ -653,6 +665,7 @@ impl Launcher {
             responses,
             prompt: None,
             can_cancel: true,
+            cancel_requested: false,
             focus_prompt: false,
             progress: None,
             details: String::new(),
@@ -663,21 +676,26 @@ impl Launcher {
                 let (steam, companion) = install::integrated_steam(&cfg)?;
                 let Some(lease) = steam_sign_in::start_entry(steam, cfg.steam_app_id(), &input)?
                 else {
-                    let _ = output.send_blocking(Event::Cancelled);
+                    let _ = output.send_blocking((Event::Cancelled, None));
                     return Ok(());
                 };
                 (companion, Some(lease))
             } else {
                 (integrated::companion(&cfg.companion_command)?, None)
             };
-            integrated::run(&cfg, plan, lease, input, |event| {
-                output.send_blocking(event).is_ok()
+            integrated::run_with_child(&cfg, plan, lease, input, |event, child, lease| {
+                let error = if event == Event::GameStarted && cfg.close_on_game_start {
+                    lease.and_then(|stream| steam_sign_in::handoff(stream, child).err())
+                } else {
+                    None
+                };
+                output.send_blocking((event, error)).is_ok()
             })
         });
 
         cx.spawn(async move |view, cx| {
             let mut terminal = false;
-            while let Ok(event) = events.recv().await {
+            while let Ok((event, handoff_error)) = events.recv().await {
                 terminal = matches!(
                     event,
                     Event::Finished | Event::Error { .. } | Event::Cancelled
@@ -688,7 +706,7 @@ impl Launcher {
                             .as_ref()
                             .is_some_and(|session| session.attempt == attempt)
                         {
-                            s.sign_in_event(event, cx);
+                            s.sign_in_event(event, handoff_error, cx);
                         }
                     })
                     .is_err()
@@ -725,7 +743,12 @@ impl Launcher {
         .detach();
     }
 
-    fn sign_in_event(&mut self, event: Event, cx: &mut Context<Self>) {
+    fn sign_in_event(
+        &mut self,
+        event: Event,
+        handoff_error: Option<std::io::Error>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(session) = &mut self.sign_in else {
             return;
         };
@@ -789,7 +812,17 @@ impl Launcher {
                 self.status(code.message(), true, cx);
                 return;
             }
-            Event::Cancelled | Event::GameStarted | Event::Finished => "",
+            Event::GameStarted => {
+                if handoff_error.is_some() {
+                    "Aethergate will stay open because the Steam bridge could not take over the session."
+                } else {
+                    if !session.cancel_requested {
+                        self.window_policy.game_started();
+                    }
+                    ""
+                }
+            }
+            Event::Cancelled | Event::Finished => "",
         };
         self.status(message, false, cx);
     }
@@ -842,6 +875,7 @@ impl Launcher {
         if let Some(session) = self.sign_in.as_mut().filter(|session| session.can_cancel) {
             session.prompt = None;
             session.can_cancel = false;
+            session.cancel_requested = true;
             let _ = session.responses.send(Response::Cancel);
             self.status("Cancelling sign-in…", false, cx);
         }
@@ -921,7 +955,7 @@ impl Launcher {
                         return;
                     };
                     let _ = view.update(cx, |s, cx| {
-                        let failed = result.as_ref().is_ok_and(|code| !code.success());
+                        let failed = !result.as_ref().is_ok_and(|code| code.success());
                         if play && !s.session.launcher_exited(handoff, failed) {
                             return;
                         }
@@ -932,7 +966,7 @@ impl Launcher {
                         s.scan_setup(cx);
                         match result {
                             Ok(code) if !code.success() => s.status(
-                                format!("{label} exited with {code}. Check the selected runtime and edition in Config."),
+                                format!("{label} exited with {code}. Check the selected runtime and edition in Settings."),
                                 true, cx,
                             ),
                             Err(error) => s.status(format!("Couldn't monitor {label}: {error}"), true, cx),

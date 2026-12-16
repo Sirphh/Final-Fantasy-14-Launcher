@@ -40,6 +40,13 @@ impl Updates {
         matches!(self.state, State::Installing)
     }
 
+    pub(crate) fn in_progress(&self) -> bool {
+        matches!(
+            self.state,
+            State::Downloading(_) | State::Ready(_) | State::Installing
+        )
+    }
+
     fn can_check(&self) -> bool {
         matches!(self.state, State::Idle | State::Current | State::Failed(_))
     }

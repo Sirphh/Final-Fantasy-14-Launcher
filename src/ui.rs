@@ -181,7 +181,7 @@ impl Launcher {
             ("Home", Page::Home),
             ("Worlds", Page::Worlds),
             ("Character", Page::Character),
-            ("Config", Page::Settings),
+            ("Settings", Page::Settings),
         ] {
             let active = self.page == page;
             nav = nav.child(
@@ -1372,6 +1372,57 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let appearance_columns = if width >= 560. { 4 } else { 2 };
+        let close = self.cfg.close_on_game_start;
+        let general = palette
+            .card()
+            .child(serif("General", 22., palette.ink))
+            .child(
+                palette
+                    .pair("Close launcher when game starts", close)
+                    .child(if close { "  ·  On" } else { "  ·  Off" })
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.set_cfg(|cfg| cfg.close_on_game_start = !cfg.close_on_game_start, cx)
+                    })),
+            )
+            .when(!close, |card| {
+                card.child(palette.cap("WHEN THE GAME STARTS"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                palette
+                                    .pair("Stay open", !self.cfg.minimize_on_game_start)
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.set_cfg(|cfg| cfg.minimize_on_game_start = false, cx)
+                                    })),
+                            )
+                            .child(
+                                palette
+                                    .pair("Minimize", self.cfg.minimize_on_game_start)
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.set_cfg(|cfg| cfg.minimize_on_game_start = true, cx)
+                                    })),
+                            ),
+                    )
+                    .when(self.cfg.minimize_on_game_start, |card| {
+                        card.child(
+                            div().flex().child(
+                                palette
+                                    .pair("Restore on game exit", self.cfg.restore_on_game_exit)
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.set_cfg(
+                                            |cfg| {
+                                                cfg.restore_on_game_exit = !cfg.restore_on_game_exit
+                                            },
+                                            cx,
+                                        )
+                                    })),
+                            ),
+                        )
+                    })
+            });
         let appearance = palette
             .card()
             .child(serif("Appearance", 22., palette.ink))
@@ -1448,24 +1499,6 @@ impl Launcher {
             ))
             .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
             .child(palette.line())
-            .child(palette.cap("WHEN THE GAME STARTS"))
-            .child(
-                div().flex().flex_wrap().gap_1()
-                    .child(palette.pair("Stay open", !self.cfg.minimize_on_game_start).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.minimize_on_game_start = false, cx)),
-                    ))
-                    .child(palette.pair("Minimize", self.cfg.minimize_on_game_start).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.minimize_on_game_start = true, cx)),
-                    )),
-            )
-            .when(self.cfg.minimize_on_game_start, |card| {
-                card.child(div().flex().child(
-                    palette.pair("Restore on game exit", self.cfg.restore_on_game_exit).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|cfg| cfg.restore_on_game_exit = !cfg.restore_on_game_exit, cx)),
-                    ),
-                ))
-            })
-            .child(palette.line())
             .child(palette.cap("STEAM LIBRARY ENTRY"))
             .child(
                 div()
@@ -1531,7 +1564,7 @@ impl Launcher {
                     .justify_between()
                     .flex_wrap()
                     .gap_2()
-                    .child(serif("Launcher configuration", 30., palette.ink))
+                    .child(serif("Settings", 30., palette.ink))
                     .when(!self.busy && !self.updates.installing(), |header| {
                         header.child(
                             palette
@@ -1545,6 +1578,7 @@ impl Launcher {
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Home, cx))),
                     ),
             )
+            .child(general)
             .child(appearance)
             .when(self.layout_draft.is_none(), |settings| {
                 settings.child(self.artwork_options(appearance_columns, palette, cx))

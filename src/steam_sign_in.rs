@@ -1,17 +1,29 @@
 use std::{
     env, fs,
     io::{self, Read, Write},
+    mem::MaybeUninit,
+    os::fd::AsFd,
     os::unix::{
         fs::{MetadataExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::Path,
+    process::Child,
     sync::mpsc::{Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
 };
 
 use ffxiv_native_launcher::{core::CommandSpec, integrated::Response};
+use rustix::{
+    event::{PollFd, PollFlags, poll},
+    io::retry_on_intr,
+    net::{
+        RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+        SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
+    },
+    process::{Pid, PidfdFlags, pidfd_open},
+};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(40);
@@ -24,15 +36,75 @@ pub fn hold_entry(path: &Path) -> io::Result<()> {
         .and_then(|app| app.parse().ok())
         .filter(|app| matches!(app, 39210 | 312060))
         .ok_or_else(|| io::Error::other("Unexpected Steam library entry"))?;
-    let mut stream = UnixStream::connect(path)?;
-    stream.write_all(&app.to_be_bytes())?;
-    stream.read_exact(&mut [0]).or_else(|error| {
-        if error.kind() == io::ErrorKind::UnexpectedEof {
-            Ok(())
-        } else {
-            Err(error)
-        }
-    })
+    hold_session(UnixStream::connect(path)?, app)
+}
+
+// Advertise support before the frontend sends anything. Older bridges exit
+// on *any* byte, so they must keep their original frontend-owned lease.
+const PIDFD_SUPPORT: u8 = 1;
+
+fn hold_session(mut stream: UnixStream, app: u32) -> io::Result<()> {
+    let mut hello = [0; 5];
+    hello[..4].copy_from_slice(&app.to_be_bytes());
+    hello[4] = PIDFD_SUPPORT;
+    stream.write_all(&hello)?;
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    let mut byte = [0];
+    let received = retry_on_intr(|| {
+        recvmsg(
+            &stream,
+            &mut [io::IoSliceMut::new(&mut byte)],
+            &mut control,
+            RecvFlags::CMSG_CLOEXEC,
+        )
+    });
+    match received {
+        // A frontend can close without consuming the capability byte.
+        Err(rustix::io::Errno::CONNRESET) => return Ok(()),
+        Ok(message) if message.bytes == 0 => return Ok(()),
+        Err(error) => return Err(error.into()),
+        Ok(_) => {}
+    }
+    let Some(RecvAncillaryMessage::ScmRights(mut fds)) = control.drain().next() else {
+        return Err(io::Error::other("Missing companion process handle"));
+    };
+    let companion = fds
+        .next()
+        .ok_or_else(|| io::Error::other("Missing companion process handle"))?;
+    // Once the handle is received, even a frontend disconnect is harmless.
+    let _ = stream.write_all(&[PIDFD_SUPPORT]);
+    let mut wait = [PollFd::new(&companion, PollFlags::IN)];
+    retry_on_intr(|| poll(&mut wait, None))?;
+    Ok(())
+}
+
+// The bridge may run in a different PID namespace. Transfer a kernel handle
+// to the exact companion, never a numeric PID or the sign-in socket.
+pub fn handoff(mut stream: &UnixStream, child: &Child) -> io::Result<()> {
+    let mut byte = [0];
+    stream.read_exact(&mut byte)?;
+    if byte != [PIDFD_SUPPORT] {
+        return Err(io::Error::other("Unsupported Steam bridge"));
+    }
+    let companion = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
+    let handles = [companion.as_fd()];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if !control.push(SendAncillaryMessage::ScmRights(&handles)) {
+        return Err(io::Error::other("Could not attach companion handle"));
+    }
+    sendmsg(
+        stream,
+        &[io::IoSlice::new(&byte)],
+        &mut control,
+        SendFlags::NOSIGNAL,
+    )?;
+    stream.read_exact(&mut byte)?;
+    if byte != [PIDFD_SUPPORT] {
+        return Err(io::Error::other("Steam bridge did not confirm handoff"));
+    }
+    Ok(())
 }
 
 pub fn start_entry(
@@ -115,4 +187,46 @@ pub fn start_entry(
         let _ = child.wait();
     });
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn bridge_survives_frontend_disconnect_until_companion_exit() {
+        let (mut frontend, bridge) = UnixStream::pair().unwrap();
+        frontend
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let worker = thread::spawn(move || hold_session(bridge, 39210));
+        let mut app = [0; 4];
+        frontend.read_exact(&mut app).unwrap();
+        assert_eq!(u32::from_be_bytes(app), 39210);
+
+        // A real child whose lifetime is controlled by the test, not a timer.
+        let mut companion = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        handoff(&frontend, &companion).unwrap();
+        drop(frontend);
+        assert!(companion.try_wait().unwrap().is_none());
+        assert!(!worker.is_finished());
+        drop(companion.stdin.take());
+        assert!(companion.wait().unwrap().success());
+        worker.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn legacy_bridge_keeps_its_lease_without_a_handoff() {
+        let (frontend, mut bridge) = UnixStream::pair().unwrap();
+        frontend.set_nonblocking(true).unwrap();
+        let mut companion = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        assert!(handoff(&frontend, &companion).is_err());
+        bridge.set_nonblocking(true).unwrap();
+        assert_eq!(
+            bridge.read(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(companion.wait().unwrap().success());
+    }
 }

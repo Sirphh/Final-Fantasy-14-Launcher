@@ -382,6 +382,7 @@ fn game_window_preferences_survive_a_settings_round_trip() {
         "game_window_preferences_survive_a_settings_round_trip",
         |_| {
             let config = LauncherConfig {
+                close_on_game_start: false,
                 minimize_on_game_start: true,
                 restore_on_game_exit: false,
                 ..LauncherConfig::default()
@@ -404,6 +405,7 @@ wine_prefix = '/my/prefix'
     let config: LauncherConfig = toml::from_str(legacy).unwrap();
     assert_eq!(config.theme, Theme::Dark);
     assert!(config.automatic_update_checks);
+    assert!(config.close_on_game_start);
     assert!(!config.minimize_on_game_start);
     assert!(config.restore_on_game_exit);
     let saved = toml::Value::try_from(&config).unwrap();

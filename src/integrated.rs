@@ -188,7 +188,21 @@ pub fn run(
     plan: CommandSpec,
     steam_lease: Option<UnixStream>,
     responses: Receiver<Response>,
-    publish: impl FnMut(Event) -> bool,
+    mut publish: impl FnMut(Event) -> bool,
+) -> Result<(), String> {
+    run_with_child(config, plan, steam_lease, responses, |event, _, _| {
+        publish(event)
+    })
+}
+
+/// Allow the frontend to transfer the Steam lease at confirmed game start.
+/// Keep the original lease until child exit if the frontend stays open.
+pub fn run_with_child(
+    config: &LauncherConfig,
+    plan: CommandSpec,
+    steam_lease: Option<UnixStream>,
+    responses: Receiver<Response>,
+    mut publish: impl FnMut(Event, &std::process::Child, Option<&UnixStream>) -> bool,
 ) -> Result<(), String> {
     let (stream, mut child, app_id) = start_companion(config, plan)?;
     let mut ready = false;
@@ -197,7 +211,7 @@ pub fn run(
         app_id,
         &mut ready,
         responses,
-        publish,
+        |event| publish(event, &child, steam_lease.as_ref()),
         SessionAction::Play,
     );
     if !ready {

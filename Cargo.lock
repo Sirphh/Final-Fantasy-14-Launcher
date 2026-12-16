@@ -1649,6 +1649,7 @@ dependencies = [
  "libc",
  "markup5ever_rcdom",
  "reqwest",
+ "rustix 1.1.6",
  "semver",
  "serde",
  "serde_json",
