@@ -20,9 +20,16 @@ enum State {
 }
 
 impl Updates {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(cx: &App) -> Self {
+        let installation = Installation::detect();
+        if let Installation::AppImage(Ok(target)) = &installation {
+            let path = target.path.clone();
+            cx.background_executor()
+                .spawn(async move { update::desktop::repair(&path) })
+                .detach();
+        }
         Self {
-            installation: Installation::detect(),
+            installation,
             release: None,
             state: State::Idle,
             full_notes: false,
@@ -122,9 +129,10 @@ impl Launcher {
             unreachable!();
         };
         cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { staged.install() });
+        let job = cx.background_executor().spawn(async move {
+            let path = staged.target_path().to_owned();
+            staged.install().inspect(|_| update::desktop::repair(&path))
+        });
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {

@@ -4,9 +4,11 @@ use crate::{
     theme::{Palette, THEMES, translucent},
 };
 
+mod character;
 mod cinematic;
 mod setup;
 mod updates;
+pub(crate) use character::CharacterView;
 pub(crate) use setup::Wizard;
 pub(crate) use updates::Updates;
 
@@ -178,6 +180,7 @@ impl Launcher {
         for (label, page) in [
             ("Home", Page::Home),
             ("Worlds", Page::Worlds),
+            ("Character", Page::Character),
             ("Config", Page::Settings),
         ] {
             let active = self.page == page;
@@ -185,7 +188,17 @@ impl Launcher {
                 palette
                     .control(label)
                     .relative()
-                    .px_3()
+                    .px(px(if scale < 1. {
+                        4.
+                    } else if scale < 1.15 {
+                        7.
+                    } else {
+                        10.
+                    }))
+                    .whitespace_nowrap()
+                    .when(page == Page::Character && self.sign_in.is_some(), |item| {
+                        item.opacity(0.45)
+                    })
                     .h(px(39. * scale))
                     .flex()
                     .items_center()
@@ -1363,6 +1376,26 @@ impl Launcher {
             .card()
             .child(serif("Appearance", 22., palette.ink))
             .child(
+                palette
+                    .pair(
+                        "Show primary character on Home",
+                        self.cfg.characters.show_on_home,
+                    )
+                    .child(if self.cfg.characters.show_on_home {
+                        "  ·  On"
+                    } else {
+                        "  ·  Off"
+                    })
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.set_cfg(
+                            |cfg| {
+                                cfg.characters.show_on_home = !cfg.characters.show_on_home;
+                            },
+                            cx,
+                        )
+                    })),
+            )
+            .child(
                 div()
                     .grid()
                     .grid_cols(appearance_columns)
@@ -1623,6 +1656,7 @@ impl Launcher {
                 ElementId::from("worlds-scroll"),
                 self.worlds_page(width, palette, cx),
             ),
+            Page::Character => return self.character_page(size, palette, cx),
             Page::Settings => (
                 ElementId::from("settings-scroll"),
                 self.settings(width - 48., compact, palette, cx),
@@ -1695,6 +1729,11 @@ impl Render for Launcher {
             .tab_group()
             .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
                 match event.keystroke.key.as_str() {
+                    key @ ("escape" | "enter")
+                        if s.page == Page::Character && s.character_key(key, w, cx) =>
+                    {
+                        cx.stop_propagation()
+                    }
                     "tab" => {
                         if event.keystroke.modifiers.shift {
                             w.focus_prev()

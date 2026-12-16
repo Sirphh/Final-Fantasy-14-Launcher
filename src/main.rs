@@ -37,6 +37,7 @@ const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
 enum Page {
     Home,
     Worlds,
+    Character,
     Settings,
 }
 
@@ -84,6 +85,7 @@ impl Field {
 
 struct Launcher {
     cfg: LauncherConfig,
+    characters: ui::CharacterView,
     updates: ui::Updates,
     wizard: Option<ui::Wizard>,
     page: Page,
@@ -203,7 +205,8 @@ impl Launcher {
         cx.observe(&backdrop, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             cfg,
-            updates: ui::Updates::new(),
+            characters: ui::CharacterView::default(),
+            updates: ui::Updates::new(cx),
             wizard: None,
             page: Page::Home,
             layout_draft: layout_drafts.then_some(HomeLayout::Current),
@@ -246,6 +249,7 @@ impl Launcher {
             view.start_setup(None, cx);
         }
         view.refresh_installation(cx);
+        view.load_character_directory(cx);
         Self::monitor_game(window, cx);
         if !offline {
             if view.cfg.automatic_update_checks {
@@ -527,7 +531,13 @@ impl Launcher {
         self.status("Settings saved.", false, cx);
     }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Character && self.sign_in.is_some() {
+            return;
+        }
         self.page = page;
+        if page == Page::Character {
+            self.open_character(cx);
+        }
         self.feature_hovered = false;
         self.feature_changed = Instant::now();
         cx.notify();
@@ -630,6 +640,9 @@ impl Launcher {
     }
 
     fn start_sign_in(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
+        if self.page == Page::Character {
+            self.navigate(Page::Home, cx);
+        }
         let fallback = cfg.clone();
         let (responses, input) = mpsc::channel();
         let (output, events) = async_channel::bounded(16);

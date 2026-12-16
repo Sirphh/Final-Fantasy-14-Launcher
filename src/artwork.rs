@@ -166,6 +166,10 @@ impl Backdrop {
         self.custom_error.as_deref()
     }
 
+    pub fn expansion_image(&self) -> Option<Arc<RenderImage>> {
+        self.cache.get(&self.current?).cloned()
+    }
+
     fn show(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
         self.load.take();
         self.rotation.take();

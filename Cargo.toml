@@ -9,6 +9,7 @@ license = "MIT"
 default = ["gui"]
 gui = [
     "dep:async-channel",
+    "dep:chrono",
     "dep:gpui",
     "dep:html5ever",
     "dep:image",
@@ -24,6 +25,7 @@ gui = [
 
 [dependencies]
 async-channel = { version = "2", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 gpui = { version = "0.2.2", optional = true }
 html5ever = { version = "0.27", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }

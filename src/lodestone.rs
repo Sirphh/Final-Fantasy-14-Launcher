@@ -9,6 +9,8 @@ use url::Url;
 
 use crate::bulletin::{Story, article_url, get};
 
+pub mod character;
+
 const BASE: &str = "https://na.finalfantasyxiv.com";
 pub const WORLDS: &str = "https://na.finalfantasyxiv.com/lodestone/worldstatus/";
 pub const PATCHES: &str = "https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/";
@@ -71,7 +73,7 @@ fn document(bytes: &[u8]) -> Handle {
         .clone()
 }
 
-fn descendants(root: &Handle) -> impl Iterator<Item = Handle> {
+fn descendants(root: &Handle) -> impl Iterator<Item = Handle> + use<> {
     let mut pending = vec![root.clone()];
     std::iter::from_fn(move || {
         let node = pending.pop()?;
@@ -153,6 +155,10 @@ fn first_image(node: &Handle) -> Option<String> {
 
 fn artwork(url: &str, width: u32) -> Option<Artwork> {
     let bytes = get(url, 2 * 1024 * 1024).ok()?;
+    decode_artwork(bytes, width)
+}
+
+fn decode_artwork(bytes: Vec<u8>, width: u32) -> Option<Artwork> {
     let format = image::guess_format(&bytes).ok()?;
     if !matches!(format, ImageFormat::Png | ImageFormat::Jpeg) {
         return None;

@@ -106,7 +106,7 @@ fn parse_feed(bytes: &[u8]) -> Result<Vec<Story>, String> {
     }
 }
 
-fn read_body(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_body(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
         .take(limit + 1)

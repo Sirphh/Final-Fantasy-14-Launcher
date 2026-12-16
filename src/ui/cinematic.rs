@@ -9,6 +9,9 @@ impl Launcher {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        if self.page == Page::Character {
+            return self.character_page(size, palette, cx);
+        }
         let width = f32::from(size.width);
         let panel_width = (width * 0.36).clamp(292., 760.);
         let stage_width = width - panel_width;
@@ -124,7 +127,12 @@ impl Launcher {
                                 brand.child(text("Offline", 11., palette.muted).ml_auto())
                             }),
                     )
-                    .child(self.navigation(false, scale, palette, cx)),
+                    .child(self.navigation(
+                        false,
+                        (content_width / 315.).clamp(0.9, scale),
+                        palette,
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -215,7 +223,7 @@ impl Launcher {
                 "stage-settings",
                 self.settings(content_width, true, palette, cx),
             )),
-            Page::Home => None,
+            Page::Home | Page::Character => None,
         };
         div()
             .relative()
@@ -241,7 +249,7 @@ impl Launcher {
             })
             .when(self.page == Page::Home, |stage| {
                 let headline = self.stories.first().filter(|_| !self.news_open);
-                stage.child(
+                stage.children(self.primary_preview(palette, cx)).child(
                     palette
                         .control("news-drawer")
                         .absolute()

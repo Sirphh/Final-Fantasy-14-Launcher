@@ -23,6 +23,10 @@ The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configurat
 - For an **AppImage**, select **Download AppImage**. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
 - For a **DEB** or **RPM** installation, follow the verification and package manager commands in Config. Run those commands yourself in a terminal.
 
+**AppImage menu shortcuts.** The updater replaces the running AppImage in place, so its filename can still show an older version. Previously the menu could keep launching a different file, including a separate build in `~/.local/bin`. If you move the AppImage or the menu opens an older copy, open the AppImage you want once, even offline. Check the running version in Config.
+
+At window startup and after a successful replacement, Aethergate repairs the user’s `applications/aethergate.desktop` and its Play and Offline actions under `$XDG_DATA_HOME` (default `~/.local/share`). They use a stable symlink at `ffxiv-native-launcher/appimage/aethergate` under the same directory. Opening the updater’s backup leaves that link alone. Recognized older shortcuts remain available to pins by desktop ID but stay hidden from the menu. Aethergate leaves system packages and external managers’ entries alone. If a manager owns the visible shortcut, use that manager to move or repair its copy. A pin saved as a literal file path may need to be pinned again.
+
 To build from source, run:
 
 ```sh
@@ -50,13 +54,24 @@ For account prompts and update progress inside Aethergate, choose **Config → I
 
 ```sh
 ./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or public feed requests
-./target/release/ffxiv-native-launcher --offline  # native UI with Lodestone feeds and update checks paused
+./target/release/ffxiv-native-launcher --offline  # cached characters only; no Lodestone requests or update checks
 ./target/release/ffxiv-native-launcher --help
 ```
 
-To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause the Lodestone feeds and launcher update checks. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
+To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause Lodestone requests and launcher update checks. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
 
-`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds or Config.
+`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds, Character or Config. Escape first dismisses a removal prompt or returns from discovery to a saved profile.
+
+### Lodestone character profiles
+
+Open **Character → +** to search by name and optional home world, enter a numeric character ID, or paste an official HTTPS [Lodestone character](https://na.finalfantasyxiv.com/lodestone/character/) URL. Select a match to preview it, then choose **Add character**. No sign-in is required. These are snapshots of public English (NA) Lodestone pages, not live game statistics. Selecting a profile does not change the game account or launch route.
+
+- Switch characters in the sidebar. Select the star to set a primary character. **Config → Appearance → Show primary character on Home** is off by default. When enabled, the saved preview opens that character's profile.
+- Switch between **Combat**, **Crafting** and **Gathering**. Hover a job for available EXP or a gear slot for item attributes and materia. Select a linked item to open the Eorzea Database. Average item level is calculated only with complete slot levels, counting a known two-handed weapon twice. Missing EXP has no progress bar.
+- Expand **Achievements** to filter up to 50 recent completions by category. Overall progress appears only when the public category counts agree with the completed total. Private sections are marked private, not counted as zero.
+- **Details** shows the retrieval time in UTC. Choose **Refresh** to check again or **Lodestone** to open the original profile. Opening a saved profile checks for updates after one hour, or five minutes for an incomplete snapshot. During outages the last saved snapshot remains available. `--offline` disables discovery and refresh.
+
+Settings store character IDs, selection and the Home preference. Public snapshots and images are cached separately under `$XDG_CACHE_HOME/ffxiv-native-launcher/characters/v1` (default `~/.cache/ffxiv-native-launcher/characters/v1`). The image cache is limited to 64 MiB and images are refreshed after 30 days when online. **Remove selected character** removes the local entry, snapshot, avatar and portrait, not the character on Lodestone. A private or missing profile response also clears its cached snapshot. An offline copy cannot reflect later privacy changes until checked online.
 
 ### Game sessions
 
@@ -68,7 +83,7 @@ Under **Config → Play options**, choose **Minimize** to minimize Aethergate on
 
 ## Requirements
 
-- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for public Lodestone content and world status.
+- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for Lodestone news and world status. Character profiles use the launcher's built-in HTTPS client.
 - For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree.
 - Steam + Proton, Wine, or XIVLauncher.Core/XLM is needed **only for the corresponding route**. Run the launcher and installer as your normal user.
 
@@ -142,6 +157,8 @@ cargo test --locked live_fetch -- --ignored          # optional; contacts the re
 cargo test --locked live_appimage_download -- --ignored  # optional; downloads and verifies the official AppImage
 cargo test --locked --no-default-features             # backend only, without GPUI
 ```
+
+`cargo test --locked desktop_integration` covers shortcut migration, repeated replacements, interrupted updates, rollback and coexistence with native and managed entries. In an isolated desktop session, a patched 0.3.0 AppImage updated to the published 0.3.1 through Config. Direct launch and both desktop IDs opened 0.3.1, with one visible menu item. KDE and GIO resolved the shortcut, and KWin reported the Wayland app ID `aethergate`.
 
 On Linux, the native window was smoke-tested on X11 and Wayland. **Run installer** opened the official `ffxivsetup.exe` region/language screen under Wine 11.23 in an isolated prefix. The test stopped there; it did not install the game or sign in. On a fresh prefix, Wine may first ask to install Wine Mono.
 

@@ -4,6 +4,7 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, Write},
+    num::NonZeroU32,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -70,6 +71,49 @@ pub enum ExpansionArtwork {
     Dawntrail,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Characters {
+    pub saved: Vec<NonZeroU32>,
+    pub selected: Option<NonZeroU32>,
+    pub show_on_home: bool,
+}
+
+impl Characters {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn primary(&self) -> Option<NonZeroU32> {
+        self.saved.first().copied()
+    }
+
+    pub fn current(&self) -> Option<NonZeroU32> {
+        self.selected
+            .filter(|id| self.saved.contains(id))
+            .or_else(|| self.primary())
+    }
+
+    pub fn add(&mut self, id: NonZeroU32) {
+        if !self.saved.contains(&id) {
+            self.saved.push(id);
+        }
+        self.selected = Some(id);
+    }
+
+    pub fn make_primary(&mut self, id: NonZeroU32) {
+        if let Some(index) = self.saved.iter().position(|saved| *saved == id) {
+            self.selected = self.current();
+            self.saved[..=index].rotate_right(1);
+        }
+    }
+
+    pub fn remove(&mut self, id: NonZeroU32) {
+        self.saved.retain(|saved| *saved != id);
+        self.selected = self.current();
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
@@ -101,6 +145,8 @@ pub struct LauncherConfig {
     pub official_launcher: Option<PathBuf>,
     pub official_installer: Option<PathBuf>,
     pub wine_prefix: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Characters::is_default")]
+    pub characters: Characters,
 }
 
 const COMPANION_COMMAND: &str = "xivlauncher-core-aethergate";
@@ -135,6 +181,7 @@ impl Default for LauncherConfig {
             official_launcher: None,
             official_installer: None,
             wine_prefix: None,
+            characters: Characters::default(),
         }
     }
 }
@@ -163,9 +210,12 @@ impl LauncherConfig {
     }
 
     fn parse(text: &str) -> io::Result<Self> {
-        toml::from_str(text).map_err(|e: toml::de::Error| {
+        let mut config: Self = toml::from_str(text).map_err(|e: toml::de::Error| {
             io::Error::new(io::ErrorKind::InvalidData, e.message().to_owned())
-        })
+        })?;
+        let mut seen = std::collections::HashSet::new();
+        config.characters.saved.retain(|id| seen.insert(*id));
+        Ok(config)
     }
 
     fn read_settings_text(path: &Path) -> io::Result<Option<String>> {

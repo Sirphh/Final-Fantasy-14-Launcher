@@ -42,6 +42,55 @@ fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
 }
 
 #[test]
+fn character_selection_primary_and_home_preference_survive_restarts() {
+    isolated(
+        "character_selection_primary_and_home_preference_survive_restarts",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "theme = 'DeepBlue'\n").unwrap();
+            let mut config = LauncherConfig::try_load().unwrap();
+            let first = std::num::NonZeroU32::MIN;
+            let second = std::num::NonZeroU32::new(2).unwrap();
+            assert_eq!(config.characters.current(), None);
+            assert!(!config.characters.show_on_home);
+            config.characters.add(first);
+            config.characters.add(second);
+            config.characters.add(second);
+            config.characters.show_on_home = true;
+            config.save().unwrap();
+            let mut saved = LauncherConfig::try_load().unwrap();
+            assert_eq!(saved, config);
+            assert_eq!(saved.characters.saved, [first, second]);
+            assert_eq!(saved.characters.primary(), Some(first));
+            assert_eq!(saved.characters.current(), Some(second));
+            saved.characters.selected = None;
+            saved.characters.make_primary(second);
+            saved.save().unwrap();
+            let mut saved = LauncherConfig::try_load().unwrap();
+            assert_eq!(saved.characters.primary(), Some(second));
+            assert_eq!(saved.characters.current(), Some(first));
+            saved.characters.remove(first);
+            assert_eq!(saved.characters.current(), Some(second));
+            saved.characters.remove(second);
+            assert_eq!(saved.characters.current(), None);
+            assert_eq!(saved.theme, Theme::DeepBlue);
+            saved.characters.show_on_home = false;
+            saved.save().unwrap();
+            assert_eq!(LauncherConfig::try_load().unwrap(), saved);
+            fs::write(&path, "[characters]\nsaved = [2, 1, 2]\n").unwrap();
+            assert_eq!(
+                LauncherConfig::try_load().unwrap().characters.saved,
+                [second, first]
+            );
+            fs::write(&path, "[characters]\nsaved = [0]\n").unwrap();
+            assert!(LauncherConfig::try_load().is_err());
+            assert!(saved.save().is_err());
+        },
+    );
+}
+
+#[test]
 fn malformed_config_cannot_be_overwritten_by_legacy_load_save() {
     isolated(
         "malformed_config_cannot_be_overwritten_by_legacy_load_save",

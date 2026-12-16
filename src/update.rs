@@ -1,3 +1,5 @@
+pub mod desktop;
+
 use reqwest::{
     StatusCode,
     blocking::{Client, Response},
@@ -611,6 +613,8 @@ impl Staged {
 
 #[cfg(test)]
 mod tests {
+    mod desktop_integration;
+
     use super::*;
 
     const ORIGINAL: &[u8] = b"\x7fELF\0\0\0\0AI\x02original";

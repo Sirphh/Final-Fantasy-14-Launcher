@@ -2,6 +2,14 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [Unreleased]
+
+### Added
+
+- Native **Character** tab with public Lodestone search, ID and profile URL previews, saved characters, primary selection and an optional Home preview.
+- Responsive profiles with official portraits and icons, job levels, equipped items and database links, and expandable public achievements with category filters.
+- Local character snapshots and image caching for offline viewing, manual refresh, and distinct private, unavailable and cached states.
+
 ## [0.3.1] - 2026-12-08
 
 ### Changed
