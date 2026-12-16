@@ -2,6 +2,19 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [0.3.2] - 2026-12-16
+
+### Added
+
+- Add public Lodestone character profiles
+
+### Changed
+
+- Close Aethergate on confirmed game start by default
+- Track game sessions and prevent duplicate launches
+
+**Full changelog:** [v0.3.1...v0.3.2](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.3.1...v0.3.2)
+
 ## [Unreleased]
 
 ### Added
