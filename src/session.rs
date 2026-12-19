@@ -5,6 +5,8 @@ use ffxiv_native_launcher::{
 };
 use std::time::{Duration, Instant};
 
+const STEAM_WAIT: Duration = Duration::from_secs(120);
+
 #[derive(Default)]
 pub struct WindowPolicy {
     previous: Option<Session>,
@@ -69,6 +71,8 @@ pub enum Session {
     Downloading,
     Applying,
     StartingGame,
+    WaitingForFfxiv(Instant),
+    SteamUnconfirmed,
     HandedOff(&'static str, Instant),
     Running {
         process: Option<Identity>,
@@ -84,6 +88,7 @@ pub enum Session {
 impl Session {
     pub fn blocks_play(self) -> bool {
         self.running()
+            || matches!(self, Self::WaitingForFfxiv(_))
             || matches!(self, Self::HandedOff(_, at) if at.elapsed() < Duration::from_secs(3))
     }
 
@@ -126,6 +131,8 @@ impl Session {
             Self::Downloading => "Downloading updates…",
             Self::Applying => "Applying updates…",
             Self::StartingGame => "Starting game…",
+            Self::WaitingForFfxiv(_) => "Waiting for FFXIV…",
+            Self::SteamUnconfirmed => "Game start not confirmed",
             Self::HandedOff(label, _) => return format!("Handed off to {label}"),
             Self::Running { .. } | Self::Exited(_) => {
                 let state = if self.running() {
@@ -155,7 +162,9 @@ impl Session {
                 since,
                 ..
             } if since.elapsed() >= Duration::from_secs(15) => Duration::from_secs(5),
-            Self::Running { .. } | Self::StartingGame => Duration::from_secs(1),
+            Self::Running { .. } | Self::StartingGame | Self::WaitingForFfxiv(_) => {
+                Duration::from_secs(1)
+            }
             Self::HandedOff(_, at) if at.elapsed() < Duration::from_secs(120) => {
                 Duration::from_secs(1)
             }
@@ -166,7 +175,7 @@ impl Session {
     /// Returns true only when a Play handoff becomes a confirmed external
     /// session. Integrated launches need the companion's GameStarted event.
     pub fn observe(&mut self, observation: Observation, companion_live: bool) -> bool {
-        let handed_off = matches!(self, Self::HandedOff(..));
+        let handed_off = matches!(self, Self::HandedOff(..) | Self::WaitingForFfxiv(_));
         match observation {
             Observation::Absent if *self == Self::Detecting => *self = Self::Ready,
             Observation::Found(identity, initial) => {
@@ -184,6 +193,11 @@ impl Session {
                     };
                 }
             }
+            // Give the final scan a chance to confirm the game before releasing Retry.
+            Observation::Absent | Observation::Unavailable if matches!(self, Self::WaitingForFfxiv(at) if at.elapsed() >= STEAM_WAIT) =>
+            {
+                *self = Self::SteamUnconfirmed;
+            }
             Observation::Absent if self.process().is_some() => {
                 *self = Self::Exited(self.elapsed().unwrap());
             }
@@ -196,6 +210,17 @@ impl Session {
             _ => {}
         }
         handed_off && self.running()
+    }
+
+    /// A Retry must positively rule out a late start. A game found during
+    /// preflight is a passive attachment, never an auto-close signal.
+    pub fn preflight(&mut self, observation: Observation, retry: bool) -> bool {
+        if retry && observation == Observation::Unavailable {
+            *self = Self::SteamUnconfirmed;
+            return false;
+        }
+        self.observe(observation, false);
+        !self.running()
     }
 
     pub fn companion(&mut self, event: &Event) {
@@ -255,8 +280,11 @@ mod tests {
 
     #[test]
     fn steam_and_wine_handoffs_are_not_game_sessions() {
-        for launcher in ["Steam", "Square Enix launcher", "XIVLauncher.Core"] {
-            let handoff = Session::HandedOff(launcher, Instant::now());
+        for handoff in [
+            Session::WaitingForFfxiv(Instant::now()),
+            Session::HandedOff("Square Enix launcher", Instant::now()),
+            Session::HandedOff("XIVLauncher.Core", Instant::now()),
+        ] {
             let mut session = handoff;
             assert!(session.blocks_play());
             assert!(session.launcher_exited(handoff, false));
@@ -276,6 +304,60 @@ mod tests {
             let mut failed = handoff;
             assert!(failed.launcher_exited(handoff, true));
             assert_eq!(failed, Session::Failed);
+        }
+    }
+
+    #[test]
+    fn slow_steam_start_blocks_repeated_play_even_after_client_exit() {
+        let attempt = Session::WaitingForFfxiv(Instant::now() - Duration::from_secs(90));
+        let mut session = attempt;
+        assert!(session.launcher_exited(attempt, false));
+        for observation in [
+            Observation::Absent,
+            Observation::Unavailable,
+            Observation::Absent,
+        ] {
+            assert!(!session.observe(observation, false));
+            assert_eq!(session.label(), "Waiting for FFXIV…");
+            assert!(session.blocks_play());
+            assert_eq!(session.interval(), Duration::from_secs(1));
+        }
+        assert!(session.observe(FOUND, false));
+        assert!(!session.observe(FOUND, false));
+    }
+
+    #[test]
+    fn steam_timeout_releases_retry_and_late_game_is_a_passive_attachment() {
+        let expired = Session::WaitingForFfxiv(Instant::now() - STEAM_WAIT);
+        for observation in [Observation::Absent, Observation::Unavailable] {
+            let mut session = expired;
+            assert!(!session.observe(observation, false));
+            assert_eq!(session.label(), "Game start not confirmed");
+            assert!(!session.blocks_play());
+            assert!(session.interval() > expired.interval());
+            assert!(!session.launcher_exited(expired, true));
+            assert!(!session.observe(FOUND, false));
+            assert!(session.running());
+        }
+        let mut last_scan = expired;
+        assert!(last_scan.observe(FOUND, false));
+    }
+
+    #[test]
+    fn retry_rechecks_for_a_game_and_ignores_the_old_steam_child() {
+        let expired = Session::WaitingForFfxiv(Instant::now() - STEAM_WAIT);
+        let mut session = Session::StartingLauncher;
+        assert!(!session.preflight(Observation::Unavailable, true));
+        assert_eq!(session, Session::SteamUnconfirmed);
+        session = Session::StartingLauncher;
+        assert!(session.preflight(Observation::Absent, true));
+        session = Session::WaitingForFfxiv(Instant::now());
+        assert!(!session.launcher_exited(expired, true));
+        assert!(session.blocks_play());
+        for retry in [true, false] {
+            session = Session::StartingLauncher;
+            assert!(!session.preflight(FOUND, retry));
+            assert_eq!(session.process(), Some(GAME));
         }
     }
 
@@ -413,7 +495,7 @@ mod tests {
             minimize_on_game_start: true,
             ..Default::default()
         };
-        let mut session = Session::HandedOff("Steam", Instant::now());
+        let mut session = Session::WaitingForFfxiv(Instant::now());
         assert_eq!(policy.update(session, &cfg, true), None);
         assert!(session.observe(FOUND, false));
         policy.game_started();

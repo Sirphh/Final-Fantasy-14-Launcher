@@ -204,6 +204,9 @@ fn explicit_flatpak_steam_selection_keeps_the_matching_library_entry() {
             let command = build_command(&config, LaunchMode::Native).unwrap();
             assert_eq!(command.program, sandbox);
             assert_eq!(command.args, ["run", STEAM, "-applaunch", "312060"]);
+            let open = config.open_steam_library().unwrap();
+            assert_eq!(open.program, sandbox);
+            assert_eq!(open.args, ["run", STEAM, "steam://open/library"]);
             let config = LauncherConfig {
                 steam_client: SteamClient::Auto,
                 ..config
@@ -248,6 +251,10 @@ fn steam_prefers_executable_on_path_and_selects_trial_app_id() {
                 config.steam_trial = trial;
                 let plan = build_command(&config, LaunchMode::Steam).unwrap();
                 assert_eq!(plan.args, ["-applaunch", app]);
+                assert_eq!(
+                    config.open_steam_library().unwrap().args,
+                    ["steam://open/library"]
+                );
                 assert_eq!(plan.program, steam);
                 assert!(plan.current_dir.is_none() && plan.env.is_empty());
             }
@@ -300,6 +307,9 @@ fn custom_steam_is_a_single_executable_and_never_silently_replaced() {
                     .contains("Steam wrapper")
             );
             script(custom.clone(), "exit 0");
+            let open = config.open_steam_library().unwrap();
+            assert_eq!(open.program, custom);
+            assert_eq!(open.args, ["steam://open/library"]);
             assert_eq!(
                 build_command(&config, LaunchMode::Steam).unwrap().program,
                 custom

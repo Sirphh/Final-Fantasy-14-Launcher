@@ -940,7 +940,7 @@ impl Launcher {
                     if patched {
                         s.launch_planned(
                             "XIVLauncher.Core",
-                            false,
+                            None,
                             move || integrated::companion(&draft.companion_command),
                             cx,
                         );

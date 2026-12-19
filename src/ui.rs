@@ -1060,7 +1060,13 @@ impl Launcher {
     }
 
     fn play_button(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        if self.play_blocked() {
+        if matches!(self.session, Session::WaitingForFfxiv(_)) {
+            palette
+                .button("open-steam", "Open Steam")
+                .h(px(44. * scale))
+                .text_size(px(15. * scale))
+                .on_click(cx.listener(|s, _, _, cx| s.open_steam(cx)))
+        } else if self.play_blocked() {
             palette
                 .button(
                     "active-launch",
@@ -1082,7 +1088,14 @@ impl Launcher {
                 .tab_stop(false)
         } else {
             palette
-                .primary("play", "Play")
+                .primary(
+                    "play",
+                    if self.session == Session::SteamUnconfirmed {
+                        "Retry"
+                    } else {
+                        "Play"
+                    },
+                )
                 .h(px(44. * scale))
                 .text_size(px(15. * scale))
                 .on_click(cx.listener(|s, _, _, cx| s.play(cx)))
@@ -1144,12 +1157,18 @@ impl Launcher {
     }
 
     fn current_route(&self) -> &'static str {
-        let steam = self.cfg.edition == Edition::Steam;
-        match (steam, self.cfg.native_backend, self.cfg.steam_trial) {
-            (true, true, _) if self.cfg.uses_integrated_sign_in() => "Steam · Integrated sign-in",
-            (false, true, _) if self.cfg.uses_integrated_sign_in() => {
-                "Windows · Integrated sign-in"
-            }
+        let cfg = if matches!(
+            self.session,
+            Session::WaitingForFfxiv(_) | Session::SteamUnconfirmed
+        ) {
+            self.steam_attempt.as_ref().unwrap_or(&self.cfg)
+        } else {
+            &self.cfg
+        };
+        let steam = cfg.edition == Edition::Steam;
+        match (steam, cfg.native_backend, cfg.steam_trial) {
+            (true, true, _) if cfg.uses_integrated_sign_in() => "Steam · Integrated sign-in",
+            (false, true, _) if cfg.uses_integrated_sign_in() => "Windows · Integrated sign-in",
             (true, true, _) => "Steam · XLCore [XLM]",
             (true, false, true) => "Steam · Free Trial",
             (true, false, false) => "Steam · Full Game",

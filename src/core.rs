@@ -467,11 +467,7 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
         }
         // Steam accounts must launch the linked library entry. XLM is selected in Steam itself.
         LaunchMode::Steam | LaunchMode::Native => {
-            let mut plan = if config.uses_custom_steam() {
-                CommandSpec::new(resolve_program(&config.steam_command)?)
-            } else {
-                config.steam_client.command()?
-            };
+            let mut plan = config.steam_runner()?;
             plan.args
                 .extend(["-applaunch".into(), config.steam_app_id().into()]);
             Ok(plan)
@@ -518,6 +514,21 @@ fn detect_boot(prefix: &Path) -> Option<PathBuf> {
 }
 
 impl LauncherConfig {
+    fn steam_runner(&self) -> Result<CommandSpec, String> {
+        if self.uses_custom_steam() {
+            Ok(CommandSpec::new(resolve_program(&self.steam_command)?))
+        } else {
+            self.steam_client.command()
+        }
+    }
+
+    /// Show Steam without sending another game launch request.
+    pub fn open_steam_library(&self) -> Result<CommandSpec, String> {
+        let mut plan = self.steam_runner()?;
+        plan.args.push("steam://open/library".into());
+        Ok(plan)
+    }
+
     pub fn uses_custom_steam(&self) -> bool {
         self.steam_client == SteamClient::Auto && self.steam_command != Path::new("steam")
     }

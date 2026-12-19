@@ -113,6 +113,7 @@ struct Launcher {
     alert: bool,
     busy: bool,
     session: Session,
+    steam_attempt: Option<LauncherConfig>,
     window_policy: session::WindowPolicy,
     sign_in: Option<SignIn>,
     integrated_fallback: Option<LauncherConfig>,
@@ -238,6 +239,7 @@ impl Launcher {
             alert,
             busy: false,
             session: Session::Detecting,
+            steam_attempt: None,
             window_policy: session::WindowPolicy::default(),
             sign_in: None,
             integrated_fallback: None,
@@ -538,6 +540,9 @@ impl Launcher {
         self.cfg = next;
         self.integrated_fallback = None;
         if route_changed {
+            if self.session == Session::SteamUnconfirmed {
+                self.session = Session::Ready;
+            }
             self.refresh_installation(cx);
         }
         self.status("Settings saved.", false, cx);
@@ -613,7 +618,38 @@ impl Launcher {
         self.set_cfg(|cfg| field.set(cfg, None), cx);
     }
     fn play(&mut self, cx: &mut Context<Self>) {
-        self.request_play(self.cfg.clone(), self.cfg.uses_integrated_sign_in(), cx);
+        if self.session == Session::SteamUnconfirmed
+            && let Some(cfg) = self.steam_attempt.clone()
+        {
+            // Retrying an external fallback must not reopen integrated sign-in.
+            self.request_play(cfg, false, cx);
+        } else {
+            self.request_play(self.cfg.clone(), self.cfg.uses_integrated_sign_in(), cx);
+        }
+    }
+
+    fn open_steam(&mut self, cx: &mut Context<Self>) {
+        let cfg = if matches!(self.session, Session::WaitingForFfxiv(_)) {
+            self.steam_attempt.as_ref().unwrap_or(&self.cfg)
+        } else {
+            &self.cfg
+        }
+        .clone();
+        // A Steam client may stay open indefinitely. Reap it separately,
+        // without changing the Play attempt or occupying a GPUI worker.
+        let job = cx.background_executor().spawn(async move {
+            let mut child = cfg.open_steam_library()?.spawn()?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Ok::<_, String>(())
+        });
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = job.await {
+                let _ = view.update(cx, |s, cx| s.status(error, true, cx));
+            }
+        })
+        .detach();
     }
 
     fn play_blocked(&self) -> bool {
@@ -624,27 +660,34 @@ impl Launcher {
         if self.play_blocked() {
             return;
         }
+        let retry = self.session == Session::SteamUnconfirmed;
         self.integrated_fallback = None;
         self.busy = true;
         self.session = Session::StartingLauncher;
         self.status("", false, cx);
-        let check = cx
-            .background_executor()
-            .spawn(async { game_process::observe(None) });
+        let check = cx.background_executor().spawn(async move {
+            // Resolve potentially slow Flatpak plans before the last game check.
+            let plan = (!integrated).then(|| build_command(&cfg, play_mode(&cfg)));
+            (cfg, plan, game_process::observe(None))
+        });
         cx.spawn(async move |view, cx| {
-            let observation = check.await;
+            let (mut cfg, plan, observation) = check.await;
             let _ = view.update(cx, |view, cx| {
                 view.busy = false;
-                if let Observation::Found(..) = observation {
-                    view.session.observe(observation, false);
-                }
-                if view.session.running() {
-                    view.status("Already running. No new launcher started.", false, cx);
-                } else if integrated {
-                    view.start_sign_in(cfg, cx);
+                if !view.session.preflight(observation, retry) {
+                    if view.session.running() {
+                        view.status("Already running. No new launcher started.", false, cx);
+                    } else {
+                        view.status("Couldn’t check for a running game. Try again.", true, cx);
+                    }
+                } else if let Some(plan) = plan {
+                    let label = launcher_label(&cfg, play_mode(&cfg));
+                    let edition = cfg.edition;
+                    cfg.integrated_login = false;
+                    view.steam_attempt = (edition == Edition::Steam).then_some(cfg);
+                    view.launch_planned(label, Some(edition), move || plan, cx);
                 } else {
-                    let mode = play_mode(&cfg);
-                    view.launch_config(cfg, mode, cx);
+                    view.start_sign_in(cfg, cx);
                 }
             });
         })
@@ -895,21 +938,18 @@ impl Launcher {
     }
 
     fn launch_config(&mut self, cfg: LauncherConfig, mode: LaunchMode, cx: &mut Context<Self>) {
-        let label = match mode {
-            LaunchMode::Steam => "Steam",
-            LaunchMode::Official => "Square Enix launcher",
-            LaunchMode::Installer => "Square Enix installer",
-            LaunchMode::Native if cfg.edition == Edition::Steam => "Steam",
-            LaunchMode::Native => "XIVLauncher.Core",
-        };
-        let play = mode != LaunchMode::Installer && self.wizard.is_none();
-        self.launch_planned(label, play, move || build_command(&cfg, mode), cx);
+        self.launch_planned(
+            launcher_label(&cfg, mode),
+            None,
+            move || build_command(&cfg, mode),
+            cx,
+        );
     }
 
     fn launch_planned(
         &mut self,
         label: &'static str,
-        play: bool,
+        play: Option<Edition>,
         plan: impl FnOnce() -> Result<CommandSpec, String> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -917,7 +957,7 @@ impl Launcher {
             return;
         }
         self.busy = true;
-        if !play {
+        if play.is_none() {
             self.status(format!("Starting {label}…"), false, cx);
         }
         let job = cx
@@ -928,16 +968,20 @@ impl Launcher {
                 Err(error) => {
                     let _ = view.update(cx, |s, cx| {
                         s.busy = false;
-                        if play && !s.session.running() {
+                        if play.is_some() && !s.session.running() {
                             s.session = Session::Failed;
                         }
                         s.status(error, true, cx);
                     });
                 }
                 Ok(mut child) => {
-                    let handoff = Session::HandedOff(label, Instant::now());
+                    let handoff = if play == Some(Edition::Steam) {
+                        Session::WaitingForFfxiv(Instant::now())
+                    } else {
+                        Session::HandedOff(label, Instant::now())
+                    };
                     let _ = view.update(cx, |s, cx| {
-                        if play {
+                        if play.is_some() {
                             s.busy = false;
                             if s.session == Session::StartingLauncher {
                                 s.session = handoff;
@@ -956,10 +1000,10 @@ impl Launcher {
                     };
                     let _ = view.update(cx, |s, cx| {
                         let failed = !result.as_ref().is_ok_and(|code| code.success());
-                        if play && !s.session.launcher_exited(handoff, failed) {
+                        if play.is_some() && !s.session.launcher_exited(handoff, failed) {
                             return;
                         }
-                        if !play {
+                        if play.is_none() {
                             s.busy = false;
                         }
                         s.refresh_installation(cx);
@@ -977,6 +1021,16 @@ impl Launcher {
             }
         })
         .detach();
+    }
+}
+
+fn launcher_label(cfg: &LauncherConfig, mode: LaunchMode) -> &'static str {
+    match mode {
+        LaunchMode::Steam => "Steam",
+        LaunchMode::Official => "Square Enix launcher",
+        LaunchMode::Installer => "Square Enix installer",
+        LaunchMode::Native if cfg.edition == Edition::Steam => "Steam",
+        LaunchMode::Native => "XIVLauncher.Core",
     }
 }
 

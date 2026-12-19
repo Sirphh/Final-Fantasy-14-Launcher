@@ -75,7 +75,9 @@ Settings store character IDs, selection and the Home preference. Public snapshot
 
 ### Game sessions
 
-**Handed off** means Aethergate started the external command, not that the game started. Steam may already be open, and external launchers don't report login, cancellation or patch progress to Aethergate. Integrated sign-in shows those stages from the companion. A companion disconnect before game start is a launch failure; after start, Aethergate keeps tracking a visible game or shows **Game status unknown**. Only a confirmed end or disappearance of a tracked game counts as **Game exited**. This includes crashes; the exit reason isn't always available.
+After **Play** starts an external Steam entry, **Waiting for FFXIV…** keeps repeat launches disabled for up to two minutes. Use **Open Steam** to finish prompts. Steam can return immediately when already open. If no game is confirmed, **Game start not confirmed** offers **Retry**. Check the external launcher first, since it may still be patching or waiting for sign-in. Retry checks for a running game again and keeps an external fallback external. Aethergate never stops Steam on timeout.
+
+Other external launchers show **Handed off** after the command starts. External launchers don’t report login, cancellation or patch progress to Aethergate. Integrated sign-in shows those stages from the companion. A companion disconnect before game start is a launch failure; after start, Aethergate keeps tracking a visible game or shows **Game status unknown**. Only a confirmed end or disappearance of a tracked game counts as **Game exited**. This includes crashes; the exit reason isn't always available.
 
 Aethergate checks Linux `/proc` for your `ffxiv_dx11.exe` or `ffxiv.exe` process, including Wine and Proton, even offline. It tracks PID and start time, shows elapsed play time, and reconnects after a restart without saving session data. Play, external fallback, and `--launch` check for an existing game before starting another. Sandboxes or restricted process visibility may prevent detection and duplicate protection.
 
