@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    install::SteamFiles,
     lodestone::{Availability, DataCenter, PATCHES, WORLDS, World},
     theme::{Palette, THEMES, translucent},
 };
@@ -1156,7 +1157,7 @@ impl Launcher {
         )
     }
 
-    fn current_route(&self) -> &'static str {
+    fn current_route(&self) -> String {
         let cfg = if matches!(
             self.session,
             Session::WaitingForFfxiv(_) | Session::SteamUnconfirmed
@@ -1165,16 +1166,90 @@ impl Launcher {
         } else {
             &self.cfg
         };
-        let steam = cfg.edition == Edition::Steam;
-        match (steam, cfg.native_backend, cfg.steam_trial) {
-            (true, true, _) if cfg.uses_integrated_sign_in() => "Steam · Integrated sign-in",
-            (false, true, _) if cfg.uses_integrated_sign_in() => "Windows · Integrated sign-in",
-            (true, true, _) => "Steam · XLCore [XLM]",
-            (true, false, true) => "Steam · Free Trial",
-            (true, false, false) => "Steam · Full Game",
-            (false, true, _) => "Windows · XIVLauncher.Core",
-            (false, false, _) => "Windows · Wine",
+        if cfg.edition == Edition::Steam {
+            let engine = if cfg.uses_integrated_sign_in() {
+                "Integrated sign-in"
+            } else if cfg.native_backend {
+                "XLCore [XLM]"
+            } else {
+                "Steam"
+            };
+            let entry = if cfg.steam_trial {
+                "Free Trial"
+            } else {
+                "Full Game"
+            };
+            format!("{engine} · {entry}")
+        } else if cfg.uses_integrated_sign_in() {
+            "Windows · Integrated sign-in".into()
+        } else if cfg.native_backend {
+            "Windows · XIVLauncher.Core".into()
+        } else {
+            "Windows · Wine".into()
         }
+    }
+
+    fn steam_files(&self) -> Option<SteamFiles> {
+        if self.cfg.edition != Edition::Steam || self.play_blocked() {
+            return None;
+        }
+        self.installation.as_ref()?.steam
+    }
+
+    fn steam_hint(&self, files: SteamFiles, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let trial = self.cfg.steam_trial;
+        let (selected, other) = if trial {
+            ("Free Trial", "Full Game")
+        } else {
+            ("Full Game", "Free Trial")
+        };
+        let hint = div().flex().flex_col().gap_1();
+        let message = match files {
+            SteamFiles::Found => {
+                return hint.child(text("Game files detected", 12., palette.muted));
+            }
+            SteamFiles::Missing => "Game files not found".into(),
+            SteamFiles::Unknown => "Couldn’t inspect Steam libraries".into(),
+            SteamFiles::OtherEdition => format!("{selected} selected · {other} detected"),
+        };
+        let mismatch = files == SteamFiles::OtherEdition;
+        hint.child(text(message, 12., palette.caution))
+            .when(mismatch, |hint| {
+                hint.child(text(
+                    "Files don’t confirm your account’s license.",
+                    11.,
+                    palette.muted,
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_3()
+                    .items_center()
+                    .when(mismatch, |row| {
+                        row.child(
+                            palette
+                                .control("switch-steam-entry")
+                                .child(text(format!("Use {other}"), 12., palette.link))
+                                .hover(|s| s.underline())
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    if s.cfg.steam_trial == trial
+                                        && s.steam_files() == Some(SteamFiles::OtherEdition)
+                                    {
+                                        s.set_cfg(|cfg| cfg.steam_trial = !trial, cx);
+                                    }
+                                })),
+                        )
+                    })
+                    .child(
+                        palette
+                            .control("steam-library")
+                            .child(text("Open Steam Library", 12., palette.link))
+                            .hover(|s| s.underline())
+                            .on_click(cx.listener(|s, _, _, cx| s.open_steam(cx))),
+                    ),
+            )
     }
 
     fn edition_picker(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
@@ -1204,14 +1279,17 @@ impl Launcher {
             )
     }
 
-    fn launch_status(&self, palette: &Palette) -> Div {
+    fn launch_status(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
         div()
             .min_w(px(0.))
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(px(2.))
             .child(text(self.session.label(), 14., palette.ink))
             .child(text(self.current_route(), 12., palette.muted))
+            .when_some(self.steam_files(), |status, files| {
+                status.child(self.steam_hint(files, palette, cx))
+            })
             .when_some(self.sign_in.as_ref(), |s, state| {
                 s.when_some(state.progress, |row, progress| {
                     row.child(div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
@@ -1257,7 +1335,7 @@ impl Launcher {
                 section.w(px(if compact { 188. } else { 225. }))
             });
         let status = self
-            .launch_status(palette)
+            .launch_status(palette, cx)
             .when(!sidebar, |section| section.flex_1());
         let cancel = self.cancel_button(palette, cx);
         let play = self.play_button(1., palette, cx).map(|button| {

@@ -59,12 +59,21 @@ impl Launcher {
             ImageSource::from(self.game_logo.clone())
         };
         let inset = (width * 0.07).clamp(18., 48.);
-        let scale = (width / 385.).min(height / 590.).clamp(1.22, 1.6);
         let compact = height < 590.;
+        let scale = if compact {
+            1.08
+        } else {
+            (width / 385.).min(height / 590.).clamp(1.22, 1.6)
+        };
         let content_width = (width - 2. * inset).min(640.);
         let mut logo_width = content_width.min(height * 0.55);
-        if compact && self.sign_in.is_some() {
-            logo_width = logo_width.min(220.);
+        if compact {
+            let reserved = match self.steam_files() {
+                Some(SteamFiles::OtherEdition) => 330.,
+                Some(SteamFiles::Missing | SteamFiles::Unknown) => 290.,
+                _ => 250.,
+            };
+            logo_width = logo_width.min((height - reserved).max(140.));
         }
         let inset = px(inset);
         let content = div()
@@ -76,7 +85,7 @@ impl Launcher {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10. * scale))
+            .gap(px(if compact { 6. } else { 10. * scale }))
             .child(
                 img(logo)
                     .w(px(logo_width))
@@ -172,11 +181,11 @@ impl Launcher {
     }
 
     fn launch_panel_body(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_col().gap(px(8. * scale));
+        let body = div().flex().flex_col().gap(px(6. * scale));
         let body = match self.sign_in.as_ref() {
             Some(session) => match session.prompt.as_ref() {
                 Some(prompt) => body.child(self.sign_in_prompt(prompt, true, palette, cx)),
-                None => body.child(self.launch_status(palette)),
+                None => body.child(self.launch_status(palette, cx)),
             }
             .children(
                 self.cancel_button(palette, cx)
@@ -184,7 +193,7 @@ impl Launcher {
             ),
             None => body
                 .child(self.edition_picker(scale, palette, cx))
-                .child(self.launch_status(palette))
+                .child(self.launch_status(palette, cx))
                 .child(self.play_button(scale, palette, cx)),
         };
         body.when(self.alert, |body| {

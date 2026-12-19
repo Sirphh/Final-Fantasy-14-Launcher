@@ -224,6 +224,7 @@ fn find_wine_installations(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::SteamFiles;
     use std::{os::unix::fs::PermissionsExt, process::Command};
 
     #[test]
@@ -322,11 +323,47 @@ mod tests {
         assert_eq!(detection.wine_installations.len(), 2);
         assert_eq!(detection.wine_installations[0].prefix, prefixes[0]);
         assert!(detection.wine_installations[1].game);
+
+        // Auto resolves to native Steam. Only the Flatpak has the secondary trial.
+        let native = root.join(".local/share/Steam/steamapps");
+        fs::create_dir_all(native.join("common/Full/game")).unwrap();
+        fs::write(native.join("common/Full/game/ffxiv.exe"), "").unwrap();
+        fs::write(native.join("common/Full/game/ffxivgame.ver"), "2026.01").unwrap();
+        fs::write(
+            native.join("appmanifest_39210.acf"),
+            r#""AppState" { "appid" "39210" "installdir" "Full" }"#,
+        )
+        .unwrap();
+        let mut route = config.clone();
+        assert_eq!(
+            install::inspect(&route).steam,
+            Some(SteamFiles::OtherEdition)
+        );
+        route.steam_trial = false;
+        let full = install::inspect(&route);
+        assert_eq!(full.steam, Some(SteamFiles::Found));
+        assert_eq!(full.version.as_deref(), Some("2026.01"));
+        route.steam_client = SteamClient::Flatpak;
+        let mismatch = install::inspect(&route);
+        assert_eq!(mismatch.steam, Some(SteamFiles::OtherEdition));
+        assert_eq!(mismatch.version, None);
+        route.steam_trial = true;
+        assert_eq!(install::inspect(&route).steam, Some(SteamFiles::Found));
+
+        route.steam_client = SteamClient::Auto;
+        route.steam_command = root.join("bin/steam");
+        assert_eq!(install::inspect(&route).steam, Some(SteamFiles::Unknown));
+        fs::remove_file(root.join("bin/steam")).unwrap();
+        assert_eq!(install::inspect(&config).steam, Some(SteamFiles::Found));
+        route.steam_client = SteamClient::Native;
+        assert_eq!(install::inspect(&route).steam, Some(SteamFiles::Unknown));
+
         let windows = LauncherConfig {
             edition: Edition::Windows,
             ..config
         };
         assert_eq!(detection.recommend_engine(&windows), Engine::Official);
         assert!(detection.wine_boot.unwrap().starts_with(&prefixes[0]));
+        assert_eq!(install::inspect(&windows).steam, None);
     }
 }

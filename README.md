@@ -46,6 +46,8 @@ Pick the edition **your account owns**, not the store you would like to use. Ste
 
 Aethergate itself runs natively; **the game does not**. In official mode Steam/Proton or Wine starts Square Enix's launcher, which handles login, MFA, patching, and the game. In XIVLauncher.Core mode the external engine performs those jobs. No game files, compatibility tools, account data, or Square Enix executables are bundled. Runtime compatibility depends on the selected runner and the current game launcher.
 
+Next to **Play**, Aethergate checks the selected Steam client’s libraries, including secondary locations. If only the other entry is detected, choose **Use Full Game** or **Use Free Trial** to switch. Files can’t identify the license on your account. Nothing switches automatically. An incomplete scan leaves Play available. Use **Open Steam Library** to check the installation and **News & updates → Installation → Check again** to refresh the result.
+
 For account prompts and update progress inside Aethergate, choose **Settings → Integrated sign-in** after installing the compatible companion. Native Steam also needs the Aethergate hook for XLCore [XLM]. [Build and setup](docs/integrated-sign-in.md)
 
 [View the configuration screen](docs/settings.png)
