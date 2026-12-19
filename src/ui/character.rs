@@ -263,9 +263,7 @@ impl Launcher {
         Some(
             palette
                 .control("primary-character")
-                .absolute()
-                .top_5()
-                .left_5()
+                .max_w_full()
                 .px_3()
                 .py_2()
                 .flex()
@@ -278,12 +276,16 @@ impl Launcher {
                 .child(avatar(image.clone(), 44., palette))
                 .child(
                     div()
-                        .child(text(person.name.clone(), 15., palette.ink))
-                        .child(text(
-                            format!("{}  ·  {}", job_label(person), person.world),
-                            12.,
-                            palette.muted,
-                        )),
+                        .min_w(px(0.))
+                        .child(text(person.name.clone(), 15., palette.ink).truncate())
+                        .child(
+                            text(
+                                format!("{}  ·  {}", job_label(person), person.world),
+                                12.,
+                                palette.muted,
+                            )
+                            .truncate(),
+                        ),
                 )
                 .tooltip(hint(
                     self.cfg.theme,

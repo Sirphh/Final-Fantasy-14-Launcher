@@ -42,6 +42,31 @@ fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
 }
 
 #[test]
+fn pinned_world_is_optional_and_survives_setup_and_restart() {
+    isolated(
+        "pinned_world_is_optional_and_survives_setup_and_restart",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "theme = 'DeepBlue'\n").unwrap();
+            let mut cfg = LauncherConfig::try_load().unwrap();
+            assert!(cfg.pinned_world.is_none());
+            cfg.pinned_world = Some("Siren".into());
+            cfg.save().unwrap();
+            let original = LauncherConfig::try_load().unwrap();
+            assert_eq!(original.pinned_world.as_deref(), Some("Siren"));
+            cfg.steam_trial = true;
+            cfg.save_setup(Some(&original)).unwrap();
+            let mut saved = LauncherConfig::try_load().unwrap();
+            assert_eq!(saved, cfg);
+            saved.pinned_world = None;
+            saved.save().unwrap();
+            assert!(!fs::read_to_string(path).unwrap().contains("pinned_world"));
+        },
+    );
+}
+
+#[test]
 fn character_selection_primary_and_home_preference_survive_restarts() {
     isolated(
         "character_selection_primary_and_home_preference_survive_restarts",

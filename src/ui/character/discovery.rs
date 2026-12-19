@@ -27,6 +27,7 @@ impl Launcher {
         let world = form.world.read(cx).value().trim();
         let world = self
             .worlds
+            .regions
             .iter()
             .flat_map(|region| &region.centers)
             .flat_map(|center| &center.worlds)

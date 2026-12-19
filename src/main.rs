@@ -12,6 +12,7 @@ mod steam_sign_in;
 mod theme;
 mod ui;
 mod update;
+mod worlds;
 
 use ffxiv_native_launcher::core::{
     CommandSpec, Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
@@ -103,11 +104,10 @@ struct Launcher {
     feature_changed: Instant,
     feature_hovered: bool,
     feature_paused: bool,
-    worlds: Vec<lodestone::Region>,
-    world_region: usize,
-    world_attempt: Option<Instant>,
-    world_loading: bool,
-    world_failed: bool,
+    worlds: worlds::WorldFeed,
+    world_scroll: ScrollHandle,
+    pinned_anchor: ScrollAnchor,
+    reveal_pin: bool,
     installation: Option<install::Installation>,
     installation_revision: usize,
     message: String,
@@ -209,6 +209,7 @@ impl Launcher {
             backdrop
         });
         cx.observe(&backdrop, |_, _, cx| cx.notify()).detach();
+        let world_scroll = ScrollHandle::new();
         let mut view = Self {
             cfg,
             characters: ui::CharacterView::default(),
@@ -231,11 +232,10 @@ impl Launcher {
             feature_changed: Instant::now(),
             feature_hovered: false,
             feature_paused: false,
-            worlds: Vec::new(),
-            world_region: 0,
-            world_attempt: None,
-            world_loading: false,
-            world_failed: false,
+            worlds: worlds::WorldFeed::default(),
+            pinned_anchor: ScrollAnchor::for_handle(world_scroll.clone()),
+            world_scroll,
+            reveal_pin: false,
             installation: None,
             installation_revision: 0,
             message,
@@ -362,6 +362,7 @@ impl Launcher {
     fn start_timers(cx: &mut Context<Self>) {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
+            let mut displayed_minute = None;
             loop {
                 executor.timer(Duration::from_secs(1)).await;
                 let alive = view.update(cx, |s, cx| {
@@ -373,7 +374,15 @@ impl Launcher {
                     {
                         s.change_feature(true, cx);
                     }
-                    if s.world_attempt
+                    if s.page == Page::Home && s.cfg.pinned_world.is_some() {
+                        let minute = s.worlds.age_minutes(Instant::now());
+                        if displayed_minute != minute {
+                            displayed_minute = minute;
+                            cx.notify();
+                        }
+                    }
+                    if s.worlds
+                        .attempt
                         .is_some_and(|at| at.elapsed() >= WORLD_INTERVAL)
                     {
                         s.refresh_worlds(cx);
@@ -403,27 +412,16 @@ impl Launcher {
     }
 
     fn refresh_worlds(&mut self, cx: &mut Context<Self>) {
-        if self.offline || self.world_loading {
+        if !self.worlds.begin(self.offline) {
             return;
         }
-        self.world_loading = true;
-        self.world_attempt = Some(Instant::now());
         let job = cx
             .background_executor()
             .spawn(async { lodestone::worlds() });
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
-                s.world_loading = false;
-                s.world_failed = result.is_err();
-                if let Ok(worlds) = result {
-                    let selected = s.worlds.get(s.world_region).map(|region| &region.name);
-                    s.world_region = worlds
-                        .iter()
-                        .position(|region| Some(&region.name) == selected)
-                        .unwrap_or(0);
-                    s.worlds = worlds;
-                }
+                s.worlds.finish(result, Instant::now());
                 cx.notify();
             });
         })
@@ -542,7 +540,14 @@ impl Launcher {
                 scene.configure(&next, imported_artwork, cx);
             });
         }
+        let pinned_world_changed = self.cfg.pinned_world != next.pinned_world;
         self.cfg = next;
+        if pinned_world_changed && !route_changed {
+            // The selected row is the confirmation. Leave launch errors and
+            // their external fallback action available while browsing Worlds.
+            cx.notify();
+            return;
+        }
         self.integrated_fallback = None;
         if route_changed {
             if self.session == Session::SteamUnconfirmed {
@@ -557,6 +562,10 @@ impl Launcher {
             return;
         }
         self.page = page;
+        self.reveal_pin = false;
+        if page == Page::Worlds {
+            self.world_scroll.set_offset(Point::default());
+        }
         if page == Page::Character {
             self.open_character(cx);
         }

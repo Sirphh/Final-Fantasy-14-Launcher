@@ -149,6 +149,8 @@ pub struct LauncherConfig {
     pub wine_prefix: Option<PathBuf>,
     #[serde(skip_serializing_if = "Characters::is_default")]
     pub characters: Characters,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_world: Option<String>,
 }
 
 const COMPANION_COMMAND: &str = "xivlauncher-core-aethergate";
@@ -185,6 +187,7 @@ impl Default for LauncherConfig {
             official_installer: None,
             wine_prefix: None,
             characters: Characters::default(),
+            pinned_world: None,
         }
     }
 }

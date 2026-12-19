@@ -624,18 +624,93 @@ impl Launcher {
             .on_click(move |_, _, cx| cx.open_url(&url))
     }
 
+    fn world_badge(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let name = self.cfg.pinned_world.as_ref()?;
+        let status = self.worlds.status(name, self.offline, Instant::now());
+        let (label, color) = availability_label(
+            status
+                .as_ref()
+                .map_or(Availability::Unknown, |s| s.availability),
+            palette,
+        );
+        Some(
+            palette
+                .control("pinned-world")
+                .max_w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_2()
+                .rounded(px(5.))
+                .bg(translucent(palette.canvas, 0.96))
+                .border_color(rgb(palette.rule))
+                .hover(|s| s.bg(rgb(palette.hover)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(palette.dot(color))
+                        .child(
+                            text(name.clone(), 14., palette.ink)
+                                .min_w(px(0.))
+                                .truncate(),
+                        )
+                        .child(text(label, 12., color).flex_none()),
+                )
+                .when_some(status, |badge, status| {
+                    let prefix = if status.last_known {
+                        "Last known · "
+                    } else {
+                        ""
+                    };
+                    badge.child(text(
+                        format!("{prefix}checked {} min ago", status.minutes),
+                        11.,
+                        palette.muted,
+                    ))
+                })
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.navigate(Page::Worlds, cx);
+                    s.reveal_pin = true;
+                })),
+        )
+    }
+
+    fn pin_button(&self, name: &str, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let pinned = self.cfg.pinned_world.as_deref() == Some(name);
+        let next = (!pinned).then(|| name.to_owned());
+        palette
+            .control(SharedString::from(format!("pin-world-{name}")))
+            .px_2()
+            .py_1()
+            .flex_none()
+            .border_color(rgb(if pinned { palette.accent } else { palette.rule }))
+            .hover(|s| s.bg(rgb(palette.hover)))
+            .child(text(
+                if pinned { "Unpin" } else { "Pin" },
+                12.,
+                palette.link,
+            ))
+            .on_click(cx.listener(move |s, _, _, cx| {
+                s.reveal_pin = false;
+                s.set_cfg(|cfg| cfg.pinned_world = next.clone(), cx);
+            }))
+    }
+
     fn world_notice(&self) -> &'static str {
         if self.offline {
             "Offline mode · live status is paused"
-        } else if self.world_loading {
+        } else if self.worlds.loading {
             "Checking Lodestone…"
-        } else if self.world_failed {
-            if self.worlds.is_empty() {
+        } else if self.worlds.failed {
+            if self.worlds.regions.is_empty() {
                 "World status is currently unavailable"
             } else {
-                "Showing last report · refresh failed"
+                "Last known · refresh failed"
             }
-        } else if self.worlds.is_empty() {
+        } else if self.worlds.regions.is_empty() {
             "Waiting for Lodestone status"
         } else {
             "The Lodestone · refreshes every 3 min"
@@ -662,7 +737,7 @@ impl Launcher {
                     ),
             )
             .child(text(self.world_notice(), 11., palette.muted));
-        if let Some(region) = self.worlds.get(self.world_region) {
+        if let Some(region) = self.worlds.regions.get(self.worlds.selected) {
             body = body.child(palette.cap(region.name.clone()).mt_2());
             for center in &region.centers {
                 let (label, color) = center_status(center, palette);
@@ -857,7 +932,7 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .when(!self.offline && !self.world_loading, |s| {
+                        .when(!self.offline && !self.worlds.loading, |s| {
                             s.child(
                                 palette
                                     .button("refresh-worlds", "Refresh")
@@ -867,15 +942,37 @@ impl Launcher {
                         .child(palette.link("open-worlds", "Official status ↗", WORLDS)),
                 ),
         );
-        if let Some(region) = self.worlds.get(self.world_region) {
+        if let Some(name) = &self.cfg.pinned_world
+            && self.worlds.find(name).is_none()
+        {
+            page = page.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(name.clone(), 14., palette.ink)
+                            .min_w(px(0.))
+                            .truncate(),
+                    )
+                    .child(text("Status unavailable", 12., palette.muted))
+                    .when(self.sign_in.is_none(), |row| {
+                        row.child(self.pin_button(name, palette, cx))
+                    }),
+            );
+        }
+        if let Some(region) = self.worlds.regions.get(self.worlds.selected) {
             let mut selectors = div().flex().flex_wrap().gap_2();
-            for (index, region) in self.worlds.iter().enumerate() {
+            for (index, region) in self.worlds.regions.iter().enumerate() {
                 selectors = selectors.child(
                     palette
                         .button(("world-region", index), region.name.clone())
-                        .when(index == self.world_region, |s| s.bg(rgb(palette.selected)))
+                        .when(index == self.worlds.selected, |s| {
+                            s.bg(rgb(palette.selected))
+                        })
                         .on_click(cx.listener(move |s, _, _, cx| {
-                            s.world_region = index;
+                            s.worlds.selected = index;
+                            s.reveal_pin = false;
                             cx.notify();
                         })),
                 );
@@ -909,7 +1006,18 @@ impl Launcher {
                                     .child(text(description, 12., palette.muted)),
                             )
                             .child(palette.line())
-                            .children(dc.worlds.iter().map(|world| world_row(world, palette)))
+                            .children(dc.worlds.iter().map(|world| {
+                                let pinned = self.cfg.pinned_world.as_ref() == Some(&world.name);
+                                world_row(world, self.worlds.failed, palette)
+                                    .id(SharedString::from(format!("world-{}", world.name)))
+                                    .when(pinned, |row| {
+                                        row.anchor_scroll(Some(self.pinned_anchor.clone()))
+                                            .bg(rgb(palette.selected))
+                                    })
+                                    .when(self.sign_in.is_none(), |row| {
+                                        row.child(self.pin_button(&world.name, palette, cx))
+                                    })
+                            }))
                     },
                 )));
             }
@@ -1763,13 +1871,17 @@ fn center_status(center: &DataCenter, palette: &Palette) -> (String, u32) {
     }
 }
 
-fn world_row(world: &World, palette: &Palette) -> Div {
-    let (availability, color) = match world.availability {
+fn availability_label(availability: Availability, palette: &Palette) -> (&'static str, u32) {
+    match availability {
         Availability::Online => ("Online", palette.online),
         Availability::PartialMaintenance => ("Partial maintenance", palette.caution),
         Availability::Maintenance => ("Maintenance", palette.alert),
-        Availability::Unknown => ("Unknown", palette.muted),
-    };
+        Availability::Unknown => ("Status unavailable", palette.muted),
+    }
+}
+
+fn world_row(world: &World, stale: bool, palette: &Palette) -> Div {
+    let (availability, color) = availability_label(world.availability, palette);
     let classification = world.classification.as_deref().unwrap_or("");
     let creation = match world.character_creation {
         Some(true) => "New characters open",
@@ -1795,7 +1907,19 @@ fn world_row(world: &World, palette: &Palette) -> Div {
                     s.child(text(details, 11., palette.muted).line_height(px(16.)))
                 }),
         )
-        .child(text(availability, 12., color).line_height(px(19.)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(text(availability, 12., color).line_height(px(19.)))
+                .when(
+                    stale && world.availability != Availability::Unknown,
+                    |label| {
+                        label.child(text("Last known", 11., palette.muted).line_height(px(16.)))
+                    },
+                ),
+        )
 }
 
 impl Launcher {
@@ -1815,7 +1939,15 @@ impl Launcher {
         let (id, page) = match self.page {
             Page::Home => (
                 ElementId::from(("home-scroll", layout as usize)),
-                self.draft_home(layout, width, size.height.into(), palette, cx),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .children(
+                        self.world_badge(palette, cx)
+                            .map(|badge| div().flex().child(badge)),
+                    )
+                    .child(self.draft_home(layout, width, size.height.into(), palette, cx)),
             ),
             Page::Worlds => (
                 ElementId::from("worlds-scroll"),
@@ -1838,6 +1970,9 @@ impl Launcher {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scroll()
+                    .when(self.page == Page::Worlds, |page| {
+                        page.track_scroll(&self.world_scroll)
+                    })
                     .child(div().w_full().max_w(px(1440.)).mx_auto().p_6().child(page)),
             )
             .children(
@@ -1879,6 +2014,19 @@ impl Render for Launcher {
         {
             let focus = prompt.first().read(cx).focus.clone();
             window.defer(cx, move |window, _| focus.focus(window));
+        }
+        // Resolve by name after a refresh or region reorder. Scroll only on a
+        // badge click, once GPUI has laid out the destination row.
+        if self.page == Page::Worlds
+            && self.reveal_pin
+            && self.wizard.is_none()
+            && let Some(name) = &self.cfg.pinned_world
+            && let Some((region, _)) = self.worlds.find(name)
+        {
+            self.worlds.selected = region;
+            self.reveal_pin = false;
+            self.pinned_anchor.scroll_to(window, cx);
+            window.request_animation_frame();
         }
         let size = window.viewport_size();
         let palette = Palette::for_theme(self.cfg.theme);

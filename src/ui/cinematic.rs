@@ -249,6 +249,9 @@ impl Launcher {
                         .left(px(padding))
                         .w(px(overlay_width))
                         .overflow_y_scroll()
+                        .when(self.page == Page::Worlds, |page| {
+                            page.track_scroll(&self.world_scroll)
+                        })
                         .p_3()
                         .bg(panel_color)
                         .border_1()
@@ -258,52 +261,69 @@ impl Launcher {
             })
             .when(self.page == Page::Home, |stage| {
                 let headline = self.stories.first().filter(|_| !self.news_open);
-                stage.children(self.primary_preview(palette, cx)).child(
-                    palette
-                        .control("news-drawer")
-                        .absolute()
-                        .left(px(padding))
-                        .bottom_5()
-                        .max_w(px((width - padding - 226.).clamp(190., 447.)))
-                        .min_w(px(173.))
-                        .p_3()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .bg(panel_color)
-                        .border_color(rgb(palette.rule))
-                        .hover(|s| s.bg(rgb(palette.hover)))
-                        .child(
+                stage
+                    .when(!self.news_open, |stage| {
+                        stage.child(
                             div()
-                                .min_w(px(0.))
+                                .absolute()
+                                .top_5()
+                                .left_5()
+                                .max_w(px(width - 40.))
                                 .flex()
                                 .flex_col()
-                                .gap_1()
-                                .child(text(
-                                    if self.news_open {
-                                        "Close news & updates"
-                                    } else {
-                                        "News & updates"
-                                    },
-                                    13.,
-                                    palette.ink,
-                                ))
-                                .when_some(headline, |label, story| {
-                                    label.child(
-                                        text(story.title.clone(), 11., palette.muted).truncate(),
-                                    )
-                                }),
+                                .items_start()
+                                .gap_2()
+                                .children(self.primary_preview(palette, cx))
+                                .children(self.world_badge(palette, cx)),
                         )
-                        .child(
-                            text(if self.news_open { "↓" } else { "↑" }, 14., palette.accent)
-                                .ml_auto()
-                                .flex_none(),
-                        )
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.news_open = !s.news_open;
-                            cx.notify();
-                        })),
-                )
+                    })
+                    .child(
+                        palette
+                            .control("news-drawer")
+                            .absolute()
+                            .left(px(padding))
+                            .bottom_5()
+                            .max_w(px((width - padding - 226.).clamp(190., 447.)))
+                            .min_w(px(173.))
+                            .p_3()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .bg(panel_color)
+                            .border_color(rgb(palette.rule))
+                            .hover(|s| s.bg(rgb(palette.hover)))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(text(
+                                        if self.news_open {
+                                            "Close news & updates"
+                                        } else {
+                                            "News & updates"
+                                        },
+                                        13.,
+                                        palette.ink,
+                                    ))
+                                    .when_some(headline, |label, story| {
+                                        label.child(
+                                            text(story.title.clone(), 11., palette.muted)
+                                                .truncate(),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                text(if self.news_open { "↓" } else { "↑" }, 14., palette.accent)
+                                    .ml_auto()
+                                    .flex_none(),
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.news_open = !s.news_open;
+                                cx.notify();
+                            })),
+                    )
             })
     }
 
