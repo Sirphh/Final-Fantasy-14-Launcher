@@ -1124,6 +1124,23 @@ impl Launcher {
         )
     }
 
+    fn report_button(
+        &self,
+        id: &'static str,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let label = if self.report_copied.is_some_and(|(button, _)| button == id) {
+            "Launch report copied"
+        } else {
+            "Copy launch report"
+        };
+        palette
+            .button(id, label)
+            .flex_none()
+            .on_click(cx.listener(move |s, _, _, cx| s.copy_launch_report(id, cx)))
+    }
+
     fn launch_error(&self, stacked: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
         div().bg(rgb(palette.alert_fill)).child(
             div()
@@ -1153,7 +1170,8 @@ impl Launcher {
                                 ),
                         )
                     },
-                ),
+                )
+                .child(self.report_button("report-error", palette, cx)),
         )
     }
 
@@ -1190,7 +1208,10 @@ impl Launcher {
     }
 
     fn steam_files(&self) -> Option<SteamFiles> {
-        if self.cfg.edition != Edition::Steam || self.play_blocked() {
+        if self.cfg.edition != Edition::Steam
+            || self.play_blocked()
+            || self.session == Session::SteamUnconfirmed
+        {
             return None;
         }
         self.installation.as_ref()?.steam
@@ -1287,6 +1308,10 @@ impl Launcher {
             .gap(px(2.))
             .child(text(self.session.label(), 14., palette.ink))
             .child(text(self.current_route(), 12., palette.muted))
+            .when(
+                self.session == Session::SteamUnconfirmed && !self.alert,
+                |status| status.child(self.report_button("report-timeout", palette, cx)),
+            )
             .when_some(self.steam_files(), |status, files| {
                 status.child(self.steam_hint(files, palette, cx))
             })
@@ -1472,7 +1497,16 @@ impl Launcher {
         let close = self.cfg.close_on_game_start;
         let general = palette
             .card()
-            .child(serif("General", 22., palette.ink))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(serif("General", 22., palette.ink))
+                    .child(self.report_button("report-settings", palette, cx)),
+            )
             .child(
                 palette
                     .pair("Close launcher when game starts", close)

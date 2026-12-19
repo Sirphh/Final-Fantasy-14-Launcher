@@ -3,12 +3,14 @@ use super::AppImage;
 use std::{
     env,
     fs::{self, File},
-    io::{self, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    io::{self, Read, Write},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
 
 const ID: &str = "aethergate.desktop";
+const APPIMAGE_DIR: &str = "ffxiv-native-launcher/appimage";
+const ENTRY_LIMIT: u64 = 128 * 1024;
 const TEMPLATE: &str = include_str!("../../packaging/aethergate.desktop");
 const MARKER: &str = "X-Aethergate-AppImage=true";
 const ICON: &[u8] = include_bytes!("../../assets/crystal.svg");
@@ -19,7 +21,7 @@ pub fn repair(image: &Path) {
     }
 }
 
-fn register(image: &Path) -> io::Result<()> {
+fn user_dirs() -> io::Result<(PathBuf, Option<PathBuf>)> {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
@@ -28,6 +30,85 @@ fn register(image: &Path) -> io::Result<()> {
         .filter(|p| p.is_absolute())
         .or_else(|| home.as_ref().map(|p| p.join(".local/share")))
         .ok_or_else(|| io::Error::other("no user data directory"))?;
+    Ok((data, home))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    Target(PathBuf),
+    Missing,
+    Unavailable,
+}
+
+/// Inspect only our primary desktop ID. A stale target is still useful for diagnosis.
+pub fn shortcut_target() -> Shortcut {
+    match user_dirs().and_then(|(data, _)| read_shortcut(&data)) {
+        Ok(Some(path)) => Shortcut::Target(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Shortcut::Missing,
+        Ok(None) | Err(_) => Shortcut::Unavailable,
+    }
+}
+
+fn read_shortcut(data: &Path) -> io::Result<Option<PathBuf>> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(data.join("applications").join(ID))?;
+    let metadata = file.metadata()?;
+    let uid = unsafe { libc::geteuid() };
+    if !metadata.is_file() || metadata.uid() != uid || metadata.len() > ENTRY_LIMIT {
+        return Ok(None);
+    }
+    let mut entry = String::new();
+    file.take(ENTRY_LIMIT + 1).read_to_string(&mut entry)?;
+    if entry.len() as u64 > ENTRY_LIMIT || entry.contains('\0') {
+        return Ok(None);
+    }
+    let Some(keys) = desktop_keys(&entry) else {
+        return Ok(None);
+    };
+    let unique = |key: &str| {
+        let mut values = keys.iter().filter_map(|line| line.strip_prefix(key));
+        let value = values.next()?;
+        values.next().is_none().then_some(value)
+    };
+    let (Some("Aethergate"), Some("Application"), Some(exec)) =
+        (unique("Name="), unique("Type="), unique("Exec="))
+    else {
+        return Ok(None);
+    };
+
+    // Match the writer's exact encodings without interpreting an Exec command line.
+    let link = data.join(APPIMAGE_DIR).join("aethergate");
+    if keys.contains(&MARKER)
+        && (exec == exec_path(&link, false)? || exec == exec_path(&link, true)?)
+    {
+        let metadata = link.symlink_metadata()?;
+        if !metadata.is_symlink() || metadata.uid() != uid {
+            return Ok(None);
+        }
+        let target = fs::read_link(link)?;
+        return Ok(target.is_absolute().then_some(target));
+    }
+
+    // Older shortcuts named a single absolute AppImage directly.
+    let path = Path::new(exec.trim_matches('"'));
+    if path.is_absolute()
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("appimage"))
+        && (exec == exec_path(path, false)?
+            || exec
+                .chars()
+                .all(|c| c.is_alphanumeric() || "/._-+".contains(c)))
+    {
+        return Ok(Some(path.to_owned()));
+    }
+    Ok(None)
+}
+
+fn register(image: &Path) -> io::Result<()> {
+    let (data, home) = user_dirs()?;
     let dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -59,7 +140,7 @@ pub(super) fn integrate(
         return Ok(());
     }
     let applications = data.join("applications");
-    let private = data.join("ffxiv-native-launcher/appimage");
+    let private = data.join(APPIMAGE_DIR);
     fs::create_dir_all(&private)?;
     let directory = File::open(&private)?;
     directory.lock()?;
@@ -134,7 +215,7 @@ fn shortcuts(applications: &Path, home: Option<&Path>) -> io::Result<Option<Shor
             continue;
         }
         let metadata = file.metadata()?;
-        let entry = if metadata.is_file() && metadata.len() <= 128 * 1024 {
+        let entry = if metadata.is_file() && metadata.len() <= ENTRY_LIMIT {
             fs::read_to_string(&path).ok()
         } else {
             None
@@ -167,16 +248,23 @@ fn shortcuts(applications: &Path, home: Option<&Path>) -> io::Result<Option<Shor
     Ok(Some(shortcuts))
 }
 
-fn can_migrate(entry: &str, primary: bool, home: Option<&Path>) -> bool {
+fn desktop_keys(entry: &str) -> Option<Vec<&str>> {
     let mut lines = entry.lines();
     if lines.next() != Some("[Desktop Entry]") {
-        return false;
+        return None;
     }
     let keys: Vec<_> = lines.take_while(|line| !line.starts_with('[')).collect();
     // X-AppImage*, X-CachyOS-PI-*, X-GearLever-* etc. indicate foreign ownership.
     if keys.iter().any(|k| k.starts_with("X-") && *k != MARKER) {
-        return false;
+        return None;
     }
+    Some(keys)
+}
+
+fn can_migrate(entry: &str, primary: bool, home: Option<&Path>) -> bool {
+    let Some(keys) = desktop_keys(entry) else {
+        return false;
+    };
     if keys.contains(&MARKER) {
         return true;
     }

@@ -36,6 +36,10 @@ impl Updates {
         }
     }
 
+    pub(crate) fn installation(&self) -> &Installation {
+        &self.installation
+    }
+
     pub(crate) fn installing(&self) -> bool {
         matches!(self.state, State::Installing)
     }

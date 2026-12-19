@@ -4,6 +4,7 @@ mod cli;
 mod game_process;
 mod install;
 mod lodestone;
+mod report;
 mod session;
 mod setup;
 mod sign_in;
@@ -113,6 +114,8 @@ struct Launcher {
     alert: bool,
     busy: bool,
     session: Session,
+    last_launch_stage: Session,
+    report_copied: Option<(&'static str, Instant)>,
     steam_attempt: Option<LauncherConfig>,
     window_policy: session::WindowPolicy,
     sign_in: Option<SignIn>,
@@ -239,6 +242,8 @@ impl Launcher {
             alert,
             busy: false,
             session: Session::Detecting,
+            last_launch_stage: Session::Detecting,
+            report_copied: None,
             steam_attempt: None,
             window_policy: session::WindowPolicy::default(),
             sign_in: None,
@@ -617,6 +622,37 @@ impl Launcher {
         }
         self.set_cfg(|cfg| field.set(cfg, None), cx);
     }
+
+    fn copy_launch_report(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        let report = report::LaunchReport::new(
+            &self.cfg,
+            self.updates.installation(),
+            self.session,
+            self.last_launch_stage,
+        );
+        let job = cx
+            .background_executor()
+            .spawn(async move { report.collect() });
+        cx.spawn(async move |view, cx| {
+            let text = job.await;
+            let copied = (id, Instant::now());
+            let _ = view.update(cx, |s, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                // Feedback must leave any launch error and fallback action intact.
+                s.report_copied = Some(copied);
+                cx.notify();
+            });
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _ = view.update(cx, |s, cx| {
+                if s.report_copied == Some(copied) {
+                    s.report_copied = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn play(&mut self, cx: &mut Context<Self>) {
         if self.session == Session::SteamUnconfirmed
             && let Some(cfg) = self.steam_attempt.clone()
@@ -664,6 +700,7 @@ impl Launcher {
         self.integrated_fallback = None;
         self.busy = true;
         self.session = Session::StartingLauncher;
+        self.last_launch_stage = self.session;
         self.status("", false, cx);
         let check = cx.background_executor().spawn(async move {
             // Resolve potentially slow Flatpak plans before the last game check.
@@ -796,6 +833,9 @@ impl Launcher {
             return;
         };
         self.session.companion(&event);
+        if self.session != Session::Failed {
+            self.last_launch_stage = self.session;
+        }
         session.prompt = None;
         session.progress = None;
         session.details.clear();
@@ -985,6 +1025,7 @@ impl Launcher {
                             s.busy = false;
                             if s.session == Session::StartingLauncher {
                                 s.session = handoff;
+                                s.last_launch_stage = handoff;
                             }
                             cx.notify();
                         } else {

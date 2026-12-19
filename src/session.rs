@@ -121,7 +121,9 @@ impl Session {
         }
     }
 
-    pub fn label(self) -> String {
+    /// A fixed vocabulary for the UI and clipboard. Keep process details,
+    /// command labels, error text and sign-in data out of diagnostics.
+    pub fn stage(self) -> &'static str {
         match self {
             Self::Detecting => "Checking for a running game…",
             Self::Ready => "Ready to play",
@@ -133,26 +135,31 @@ impl Session {
             Self::StartingGame => "Starting game…",
             Self::WaitingForFfxiv(_) => "Waiting for FFXIV…",
             Self::SteamUnconfirmed => "Game start not confirmed",
-            Self::HandedOff(label, _) => return format!("Handed off to {label}"),
-            Self::Running { .. } | Self::Exited(_) => {
-                let state = if self.running() {
-                    "Game running"
-                } else {
-                    "Game exited"
-                };
-                let seconds = self.elapsed().unwrap().as_secs();
-                return format!(
-                    "{state} · {:02}:{:02}:{:02}",
-                    seconds / 3600,
-                    seconds / 60 % 60,
-                    seconds % 60
-                );
-            }
+            Self::HandedOff(..) => "Handed off to external launcher",
+            Self::Running { .. } => "Game running",
+            Self::Exited(_) => "Game exited",
             Self::Failed => "Launch failed",
             Self::Cancelled => "Sign-in cancelled",
             Self::Unknown => "Game status unknown",
         }
-        .into()
+    }
+
+    pub fn label(self) -> String {
+        if let Self::HandedOff(label, _) = self {
+            return format!("Handed off to {label}");
+        }
+        let state = self.stage();
+        if let Some(elapsed) = self.elapsed() {
+            let seconds = elapsed.as_secs();
+            format!(
+                "{state} · {:02}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            )
+        } else {
+            state.into()
+        }
     }
 
     pub fn interval(self) -> Duration {

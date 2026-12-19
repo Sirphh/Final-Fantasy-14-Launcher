@@ -75,6 +75,10 @@ Open **Character → +** to search by name and optional home world, enter a nume
 
 Settings store character IDs, selection and the Home preference. Public snapshots and images are cached separately under `$XDG_CACHE_HOME/ffxiv-native-launcher/characters/v1` (default `~/.cache/ffxiv-native-launcher/characters/v1`). The image cache is limited to 64 MiB and images are refreshed after 30 days when online. **Remove selected character** removes the local entry, snapshot, avatar and portrait, not the character on Lodestone. A private or missing profile response also clears its cached snapshot. An offline copy cannot reflect later privacy changes until checked online.
 
+### Copy a launch report
+
+Use **Settings → General → Copy launch report** or the same action alongside a launch error or Steam timeout. It copies the running version, package type, redacted AppImage and Aethergate shortcut targets, whether they match, Steam client type, selected edition and last launch stage. Target comparison uses the original paths. Missing or unrecognized targets show an unknown match. Copying never repairs a shortcut, changes settings or uploads data. It omits sign-in data, logs, command lines and custom filenames.
+
 ### Game sessions
 
 After **Play** starts an external Steam entry, **Waiting for FFXIV…** keeps repeat launches disabled for up to two minutes. Use **Open Steam** to finish prompts. Steam can return immediately when already open. If no game is confirmed, **Game start not confirmed** offers **Retry**. Check the external launcher first, since it may still be patching or waiting for sign-in. Retry checks for a running game again and keeps an external fallback external. Aethergate never stops Steam on timeout.

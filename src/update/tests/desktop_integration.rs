@@ -198,3 +198,100 @@ fn failed_repair_leaves_existing_shortcut_and_regular_files_intact() {
     assert_eq!(fs::read_to_string(data.join(ENTRY)).unwrap(), TEMPLATE);
     assert_eq!(fs::read_to_string(data.join(LINK)).unwrap(), "user file");
 }
+
+#[test]
+fn shortcut_lookup_is_read_only_and_uses_only_the_owned_primary_exec() {
+    use desktop::Shortcut::{Missing, Target, Unavailable};
+    use std::{env, process::Command};
+
+    // Exercise both XDG paths and extraction modes without changing the test runner's environment.
+    let Some(data) = env::var_os("AETHERGATE_SHORTCUT_FIXTURE") else {
+        for (custom, extract) in [(false, false), (true, false), (true, true)] {
+            let root = tempfile::tempdir().unwrap();
+            let data = if custom {
+                root.path().join(r#"share %U "$`\ data"#)
+            } else {
+                root.path().join(".local/share")
+            };
+            let mut test = Command::new(env::current_exe().unwrap());
+            test.args(["--exact", std::thread::current().name().unwrap()])
+                .env_clear()
+                .env("HOME", root.path())
+                .env("AETHERGATE_SHORTCUT_FIXTURE", &data);
+            test.env(
+                "XDG_DATA_HOME",
+                if custom { &data } else { Path::new("relative") },
+            );
+            if extract {
+                test.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+            }
+            let output = test.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+        return;
+    };
+
+    let data = PathBuf::from(data);
+    assert_eq!(desktop::shortcut_target(), Missing);
+    assert!(!data.exists());
+    let entry = data.join(ENTRY);
+    let link = data.join(LINK);
+    let root = tempfile::tempdir().unwrap();
+    let image = fake_image(root.path());
+    register(&image.path, &data);
+    let original = fs::read_to_string(&entry).unwrap();
+    let inode = fs::symlink_metadata(&link).unwrap().ino();
+    assert_eq!(desktop::shortcut_target(), Target(image.path.clone()));
+    assert_eq!(fs::read_to_string(&entry).unwrap(), original);
+    assert_eq!(fs::symlink_metadata(&link).unwrap().ino(), inode);
+
+    for command in ["/gone/Old.AppImage", "\"/gone/Old copy.AppImage\""] {
+        fs::write(&entry, TEMPLATE.replace("ffxiv-native-launcher", command)).unwrap();
+        assert_eq!(
+            desktop::shortcut_target(),
+            Target(command.trim_matches('"').into())
+        );
+    }
+    let legacy = fs::read_to_string(&entry).unwrap();
+    let manager = data.join("applications/appimage-aethergate.desktop");
+    fs::rename(&entry, &manager).unwrap();
+    assert_eq!(desktop::shortcut_target(), Missing);
+    symlink(&manager, &entry).unwrap();
+    assert_eq!(desktop::shortcut_target(), Unavailable);
+    fs::remove_file(&entry).unwrap();
+    for contents in [
+        legacy.replace("Name=Aethergate", "Name=Foreign"),
+        legacy.replace(
+            "Type=Application",
+            "Type=Application\nX-CachyOS-PI-AppImage=true",
+        ),
+        original.replace("Name=Aethergate", "Name=Foreign"),
+        original.replace("X-Aethergate-AppImage=true", "X-GearLever-Managed=true"),
+        original.replace("X-Aethergate-AppImage=true", ""),
+        original.replacen("Exec=", "Exec=/bin/sh -c ", 1),
+        original.replacen("Exec=", "Exec=/other.AppImage\nExec=", 1),
+        TEMPLATE.replace("ffxiv-native-launcher", "/bin/tool /other.AppImage"),
+        TEMPLATE.replace(
+            "ffxiv-native-launcher",
+            "\"/one.AppImage\" \"/two.AppImage\"",
+        ),
+        legacy.replace("Old copy", "%U"),
+    ] {
+        fs::write(&entry, &contents).unwrap();
+        assert_eq!(desktop::shortcut_target(), Unavailable);
+        assert_eq!(fs::read_to_string(&entry).unwrap(), contents);
+    }
+
+    fs::write(&entry, &original).unwrap();
+    assert_eq!(desktop::shortcut_target(), Target(image.path));
+    fs::remove_file(&link).unwrap();
+    assert_eq!(desktop::shortcut_target(), Missing);
+    assert!(!link.is_symlink());
+    fs::write(&link, "occupied").unwrap();
+    assert_eq!(desktop::shortcut_target(), Unavailable);
+    assert_eq!(fs::read_to_string(&link).unwrap(), "occupied");
+}
