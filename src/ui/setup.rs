@@ -387,6 +387,7 @@ impl Launcher {
     pub(super) fn setup_wizard(
         &self,
         wizard: &Wizard,
+        client: bool,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -445,8 +446,18 @@ impl Launcher {
                             .gap_3()
                             .px_5()
                             .py_2()
-                            .child(self.brand(palette))
-                            .child(text("Setup wizard", 14., palette.muted)),
+                            .child(
+                                super::header::draggable()
+                                    .flex()
+                                    .flex_1()
+                                    .gap_3()
+                                    .items_center()
+                                    .child(self.brand(palette))
+                                    .child(text("Setup wizard", 14., palette.muted)),
+                            )
+                            .when(client, |row| {
+                                row.child(self.window_controls(palette.ink, palette))
+                            }),
                     ),
             )
             .child(

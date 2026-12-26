@@ -35,9 +35,11 @@ pub struct PublishedPatch {
     pub url: String,
 }
 
+#[derive(Default)]
 pub struct Promotions {
     pub features: Vec<Feature>,
-    pub patch: Option<PublishedPatch>,
+    pub patches: Vec<PublishedPatch>,
+    pub cached: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -240,7 +242,14 @@ fn expansion_source(bytes: &[u8]) -> Option<FeatureSource> {
     })
 }
 
-fn patch_sources(bytes: &[u8]) -> Option<(PublishedPatch, Option<FeatureSource>)> {
+#[derive(Default)]
+struct PatchArchive {
+    notes: Vec<PublishedPatch>,
+    release: Option<FeatureSource>,
+    images: HashMap<String, String>,
+}
+
+fn patch_sources(bytes: &[u8]) -> Option<PatchArchive> {
     let doc = document(bytes);
     let major = descendants(&doc).find(|node| has_class(node, "major_patch"))?;
     let notes: Vec<_> = descendants(&major)
@@ -266,7 +275,20 @@ fn patch_sources(bytes: &[u8]) -> Option<(PublishedPatch, Option<FeatureSource>)
             image: first_image(&link)?,
         })
     })();
-    Some((notes.into_iter().last()?, feature))
+    let images = descendants(&doc)
+        .filter(|node| has_class(node, "major_patch__image"))
+        .filter_map(|node| {
+            Some((
+                promotion_url(&property(&node, "href")?)?,
+                first_image(&node)?,
+            ))
+        })
+        .collect();
+    Some(PatchArchive {
+        notes: notes.into_iter().rev().collect(),
+        release: feature,
+        images,
+    })
 }
 
 fn banner_sources(bytes: &[u8]) -> Vec<FeatureSource> {
@@ -291,38 +313,88 @@ fn banner_sources(bytes: &[u8]) -> Vec<FeatureSource> {
         .collect()
 }
 
-pub fn promotions() -> Promotions {
-    let (banners, mut expansion, archive) = thread::scope(|scope| {
+// Only dated event banners on the Lodestone home page. Permanently
+// advertised services and external campaign links aren't seasonal events.
+fn event_sources(bytes: &[u8]) -> Vec<FeatureSource> {
+    descendants(&document(bytes))
+        .filter(|node| tag(node, "a"))
+        .filter_map(|node| {
+            let mut url = official_url(&property(&node, "href")?)?;
+            if url.host_str() != Some("na.finalfantasyxiv.com") {
+                return None;
+            }
+            let mut parts = url.path().strip_prefix("/lodestone/special/")?.split('/');
+            let series = parts.next()?;
+            let event = parts.next()?;
+            let title = if series == "mogmog-collection"
+                && event.len() == 6
+                && event.bytes().all(|c| c.is_ascii_digit())
+            {
+                "Moogle Treasure Trove".to_string()
+            } else if series.len() == 4
+                && series.bytes().all(|c| c.is_ascii_digit())
+                && !event.is_empty()
+                && event
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            {
+                event.replace('_', " ")
+            } else {
+                return None;
+            };
+            url.set_query(None);
+            Some(FeatureSource {
+                category: "EVENT",
+                title,
+                url: url.into(),
+                image: first_image(&node)?,
+            })
+        })
+        .take(2)
+        .collect()
+}
+
+pub fn promotions(offline: bool) -> Promotions {
+    let load_archive = || {
+        crate::bulletin::cached_feed("patches.html", PATCHES, PAGE_LIMIT, offline, |bytes| {
+            patch_sources(bytes).ok_or_else(|| "No published patch notes found".into())
+        })
+        .unwrap_or_default()
+    };
+    if offline {
+        let (archive, cached) = load_archive();
+        return Promotions {
+            patches: archive.notes,
+            cached,
+            ..Default::default()
+        };
+    }
+    let (banners, home, (archive, cached)) = thread::scope(|scope| {
         let banners = scope.spawn(|| {
             get(BANNERS, 64 * 1024)
                 .map(|body| banner_sources(&body))
                 .unwrap_or_default()
         });
-        let expansion = scope.spawn(|| expansion_source(&get(HOME, PAGE_LIMIT).ok()?));
-        let archive = scope.spawn(|| get(PATCHES, PAGE_LIMIT).ok());
+        let home = scope.spawn(|| get(HOME, PAGE_LIMIT).unwrap_or_default());
+        let archive = load_archive();
         (
             banners.join().unwrap_or_default(),
-            expansion.join().ok().flatten(),
-            archive.join().ok().flatten(),
+            home.join().unwrap_or_default(),
+            archive,
         )
     });
-    if let (Some(expansion), Some(archive)) = (&mut expansion, &archive) {
-        let doc = document(archive);
-        let promo = descendants(&doc)
-            .filter(|node| has_class(node, "major_patch__image"))
-            .find(|node| {
-                property(node, "href")
-                    .and_then(|url| promotion_url(&url))
-                    .as_deref()
-                    == Some(expansion.url.as_str())
-            });
-        if let Some(image) = promo.as_ref().and_then(first_image) {
-            expansion.image = image;
-        }
+    let mut expansion = expansion_source(&home);
+    if let Some(expansion) = &mut expansion
+        && let Some(image) = archive.images.get(&expansion.url)
+    {
+        expansion.image.clone_from(image);
     }
-    let patch = archive.as_deref().and_then(patch_sources);
-    let (patch, release) = patch.map_or((None, None), |(patch, release)| (Some(patch), release));
-    let sources = release.into_iter().chain(expansion).chain(banners);
+    let sources = archive
+        .release
+        .into_iter()
+        .chain(expansion)
+        .chain(event_sources(&home))
+        .chain(banners);
     let features = thread::scope(|scope| {
         let jobs: Vec<_> = sources
             .map(|source| scope.spawn(move || load_feature(source)))
@@ -331,7 +403,11 @@ pub fn promotions() -> Promotions {
             .filter_map(|job| job.join().ok().flatten())
             .collect()
     });
-    Promotions { features, patch }
+    Promotions {
+        features,
+        patches: archive.notes,
+        cached,
+    }
 }
 
 fn load_feature(source: FeatureSource) -> Option<Feature> {
@@ -342,17 +418,19 @@ fn load_feature(source: FeatureSource) -> Option<Feature> {
         art: None,
         full_bleed: false,
     };
-    if source.category == "PATCH RELEASE"
+    if matches!(source.category, "PATCH RELEASE" | "EVENT")
         && let Ok(page) = get(&feature.url, PAGE_LIMIT)
     {
+        let doc = document(&page);
         let metadata = |key: &str| {
-            descendants(&document(&page))
+            descendants(&doc)
                 .find(|node| {
                     tag(node, "meta") && property(node, "property").as_deref() == Some(key)
                 })
                 .and_then(|node| property(&node, "content"))
         };
-        if let Some(title) = metadata("og:title")
+        if source.category == "PATCH RELEASE"
+            && let Some(title) = metadata("og:title")
             && let Some((_, release)) = title.rsplit_once('|')
             && let Some(name) = release.trim().strip_prefix(&feature.title)
             && !name.trim().is_empty()
@@ -365,7 +443,8 @@ fn load_feature(source: FeatureSource) -> Option<Feature> {
     if feature.art.is_none() {
         feature.art = artwork(&source.image, 1200);
     }
-    (feature.art.is_some() || source.category != "LODESTONE FEATURE").then_some(feature)
+    (feature.art.is_some() || !matches!(source.category, "LODESTONE FEATURE" | "EVENT"))
+        .then_some(feature)
 }
 
 fn world(node: &Handle) -> Option<World> {
@@ -472,6 +551,24 @@ mod tests {
     }
 
     #[test]
+    fn seasonal_tiles_only_use_dated_lodestone_pages_and_official_images() {
+        let html = br#"
+        <a href="https://example.com/lodestone/special/2026/Untrusted/"><img src="https://lds-img.finalfantasyxiv.com/a.jpg"></a>
+        <a href="/lodestone/special/2026/Bad_Image/"><img src="https://example.com/evil.jpg"></a>
+        <a href="/lodestone/special/friend_recruit/"><img src="https://img.finalfantasyxiv.com/other.jpg"></a>
+        <a href="/lodestone/special/2026/Starlight_Celebration/id?utm_source=test"><img src="https://lds-img.finalfantasyxiv.com/winter.jpg"></a>
+        <a href="/lodestone/special/mogmog-collection/202612/id"><img src="https://img.finalfantasyxiv.com/mog.jpg"></a>"#;
+        let sources = event_sources(html);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].title, "Starlight Celebration");
+        assert_eq!(
+            sources[0].url,
+            format!("{BASE}/lodestone/special/2026/Starlight_Celebration/id")
+        );
+        assert_eq!(sources[1].title, "Moogle Treasure Trove");
+    }
+
+    #[test]
     fn uses_latest_published_notes_from_the_first_patch_series() {
         let bytes = br#"<ul><li class="major_patch">
         <a href="/dawntrail/patch_7_5/" class="major_patch__image">
@@ -479,8 +576,8 @@ mod tests {
         <a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a>
         <a href="/lodestone/topics/detail/1111111111111111111111111111111111111111/">Patch 7.57 Notes</a>
         </li><li class="major_patch"><a href="/lodestone/topics/detail/2222222222222222222222222222222222222222/">Patch 7.4 Notes</a></li></ul>"#;
-        let (release, promo) = patch_sources(bytes).unwrap();
-        assert_eq!(release.title, "Patch 7.57 Notes");
-        assert_eq!(promo.unwrap().title, "Patch 7.5");
+        let archive = patch_sources(bytes).unwrap();
+        assert_eq!(archive.notes[0].title, "Patch 7.57 Notes");
+        assert_eq!(archive.release.unwrap().title, "Patch 7.5");
     }
 }

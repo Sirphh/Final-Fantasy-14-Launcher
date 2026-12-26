@@ -11,7 +11,7 @@ use std::{
 use ffxiv_native_launcher::core::{ExpansionArtwork, LauncherConfig, Theme};
 use gpui::{prelude::*, *};
 
-use crate::theme::{Palette, translucent};
+use crate::theme::Palette;
 
 const ROTATION_INTERVAL: Duration = Duration::from_secs(30);
 const FADE_DURATION: Duration = Duration::from_millis(700);
@@ -24,6 +24,25 @@ pub const EXPANSIONS: [ExpansionArtwork; 3] = [
     ExpansionArtwork::Shadowbringers,
     ExpansionArtwork::Dawntrail,
 ];
+
+pub struct HomeArt {
+    pub header: Arc<Image>,
+    pub dawntrail_logo: Arc<Image>,
+    pub crossroads: Arc<Image>,
+    pub pictomancer: Arc<Image>,
+}
+
+impl HomeArt {
+    pub fn new() -> Self {
+        let jpeg = |bytes: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes.to_vec()));
+        Self {
+            header: jpeg(include_bytes!("../assets/artwork/crystarium.jpg")),
+            dawntrail_logo: crate::embedded(include_bytes!("../assets/artwork/dawntrail.png")),
+            crossroads: jpeg(include_bytes!("../assets/artwork/dawntrail.jpg")),
+            pictomancer: jpeg(include_bytes!("../assets/artwork/pictomancer.jpg")),
+        }
+    }
+}
 
 pub fn title(expansion: ExpansionArtwork) -> &'static str {
     match expansion {
@@ -41,7 +60,7 @@ fn decode(expansion: ExpansionArtwork) -> image::ImageResult<Arc<RenderImage>> {
         ExpansionArtwork::Shadowbringers => {
             (include_bytes!("../assets/artwork/shadowbringers.jpg"), 1040)
         }
-        ExpansionArtwork::Dawntrail => (include_bytes!("../assets/artwork/dawntrail.jpg"), 1240),
+        ExpansionArtwork::Dawntrail => (include_bytes!("../assets/artwork/tural.jpg"), 0),
     };
     let wallpaper = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?;
     let pixels = wallpaper
@@ -55,17 +74,6 @@ fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
         pixel.0.swap(0, 2); // GPUI uploads BGRA textures.
     }
     Arc::new(RenderImage::new([image::Frame::new(pixels)]))
-}
-
-pub fn light_wordmark(bytes: &[u8]) -> Arc<RenderImage> {
-    let mut pixels = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .expect("bundled FINAL FANTASY XIV wordmark")
-        .into_rgba8();
-    let [_, red, green, blue] = Palette::for_theme(Theme::Light).ink.to_be_bytes();
-    for pixel in pixels.pixels_mut() {
-        pixel.0[..3].copy_from_slice(&[red, green, blue]);
-    }
-    render_image(pixels)
 }
 
 pub fn load_custom(path: &Path) -> Result<Arc<RenderImage>, String> {
@@ -116,6 +124,7 @@ pub struct Backdrop {
     custom_path: Option<PathBuf>,
     custom_image: Option<Arc<RenderImage>>,
     custom_error: Option<String>,
+    browsing: bool,
     custom_load: Option<Task<()>>,
 }
 
@@ -127,6 +136,7 @@ impl Backdrop {
         cx: &mut Context<Self>,
     ) {
         self.theme = cfg.theme;
+        self.browsing = false;
         self.rotate = cfg.rotate_artwork && cfg.custom_artwork.is_none();
         if self.custom_path != cfg.custom_artwork || imported.is_some() {
             self.custom_load.take();
@@ -168,6 +178,27 @@ impl Backdrop {
 
     pub fn expansion_image(&self) -> Option<Arc<RenderImage>> {
         self.cache.get(&self.current?).cloned()
+    }
+
+    pub fn selected(&self) -> Option<ExpansionArtwork> {
+        self.current
+            .filter(|_| self.browsing || self.custom_image.is_none())
+    }
+
+    pub fn has_custom(&self) -> bool {
+        self.custom_image.is_some()
+    }
+
+    // Manual navigation is session-local. A saved custom image remains the
+    // first slide and still suppresses automatic rotation.
+    pub fn select(&mut self, slide: Option<ExpansionArtwork>, cx: &mut Context<Self>) {
+        self.browsing = slide.is_some();
+        if let Some(expansion) = slide {
+            self.show(expansion, cx);
+        } else {
+            self.load.take();
+        }
+        cx.notify();
     }
 
     fn show(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
@@ -224,22 +255,38 @@ impl Backdrop {
 impl Render for Backdrop {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
-        let layer = |image: &Arc<RenderImage>, opacity, custom: bool| {
+        let layer = |image: &Arc<RenderImage>, opacity, expansion: Option<ExpansionArtwork>| {
             let image = image.clone();
+            let portrait = expansion.is_none() && image.size(0).height >= image.size(0).width;
             div()
                 .absolute()
-                .inset_0()
-                .size_full()
+                .right_0()
+                .top_0()
+                .h_full()
+                .w(relative(match expansion {
+                    Some(ExpansionArtwork::Endwalker | ExpansionArtwork::Shadowbringers) => 0.65,
+                    None if portrait => 0.55,
+                    _ => 1.,
+                }))
                 .opacity(opacity)
                 .child(
                     canvas(
                         |_, _, _| (),
                         move |bounds, _, window, _| {
-                            let mut framed = ObjectFit::Cover.get_bounds(bounds, image.size(0));
+                            let fit = if portrait {
+                                ObjectFit::Contain
+                            } else {
+                                ObjectFit::Cover
+                            };
+                            let mut framed = fit.get_bounds(bounds, image.size(0));
                             // Favor faces near the top when a wider window crops the built-in art.
-                            if !custom {
+                            if let Some(expansion) = expansion {
+                                let focus = match expansion {
+                                    ExpansionArtwork::Dawntrail => 0.22,
+                                    _ => 0.09,
+                                };
                                 framed.origin.y = bounds.origin.y
-                                    + (bounds.size.height - framed.size.height) * 0.18;
+                                    + (bounds.size.height - framed.size.height) * focus;
                             }
                             if let Err(error) =
                                 window.paint_image(framed, Corners::default(), image, 0, false)
@@ -257,13 +304,13 @@ impl Render for Backdrop {
             let progress = start.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32();
             if progress < 1. {
                 opacity = progress * progress * (3. - 2. * progress);
-                previous = self.cache.get(&old);
+                previous = self.cache.get(&old).map(|image| (image, old));
                 window.request_animation_frame();
             } else {
                 self.transition = None;
             }
         }
-        let custom = self.custom_image.as_ref();
+        let custom = self.custom_image.as_ref().filter(|_| !self.browsing);
         let expansion = self.current.filter(|_| custom.is_none());
         let current = expansion.and_then(|id| self.cache.get(&id));
         div()
@@ -272,47 +319,14 @@ impl Render for Backdrop {
             .children(
                 previous
                     .filter(|_| custom.is_none())
-                    .map(|image| layer(image, 1., false)),
+                    .map(|(image, old)| layer(image, 1., Some(old))),
             )
-            .children(current.map(|image| layer(image, opacity, false)))
-            .children(custom.map(|image| layer(image, 1., true)))
+            .children(current.map(|image| layer(image, opacity, expansion)))
+            .children(custom.map(|image| layer(image, 1., None)))
             .when_some(
                 palette.artwork_tint.filter(|_| current.is_some()),
                 |scene, tint| scene.child(div().absolute().inset_0().bg(rgba(tint))),
             )
-            .when(current.is_some() || custom.is_some(), |scene| {
-                scene.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(184.))
-                        .bg(linear_gradient(
-                            0.,
-                            linear_color_stop(translucent(palette.canvas, 0.94), 0.),
-                            linear_color_stop(translucent(palette.canvas, 0.), 1.),
-                        )),
-                )
-            })
-            .when_some(expansion, |scene, expansion| {
-                scene.child(
-                    div()
-                        .absolute()
-                        .right_6()
-                        .bottom_5()
-                        .text_right()
-                        .text_color(rgb(palette.ink))
-                        .child(
-                            div()
-                                .font_family("Liberation Serif")
-                                .text_size(px(29.))
-                                .line_height(px(32.))
-                                .child(title(expansion)),
-                        )
-                        .child(div().text_size(px(10.)).child("© SQUARE ENIX")),
-                )
-            })
     }
 }
 

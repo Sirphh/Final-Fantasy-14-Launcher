@@ -1,8 +1,8 @@
 # Aethergate
 
-A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). The left panel holds Play, integrated sign-in, and patch progress alongside full-height expansion artwork. Open **News & updates** on Home for Lodestone headlines and features, world status, and local installation details.
+A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts expansion artwork, Lodestone headlines and featured events beside the launch panel. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
 
-![Aethergate on Linux in offline mode](docs/home.png)
+![Aethergate Home on Linux with Dawntrail artwork and Lodestone news](docs/home.png)
 
 ## Start
 
@@ -40,13 +40,15 @@ Pick the edition **your account owns**, not the store you would like to use. Ste
 
 | Edition | First-time setup |
 | --- | --- |
-| **Steam** | Install FFXIV in Steam and enable Proton for the game. Choose **Steam** on Home. In **Settings → Steam library entry**, select **Full Game** (`39210`) or **Free Trial** (`312060`). Press **Play**. The native Steam client is preferred; an installed Steam Flatpak also works. |
-| **Square Enix Windows** | Open **Settings → Official download** to get [`ffxivsetup.exe` from Square Enix](https://na.finalfantasyxiv.com/windows/download/). Select the Wine prefix you want to use, browse to the downloaded file under **Website installer**, then choose **Run installer**. After installation, select **Windows → Play** on Home. Aethergate looks for `boot/ffxivboot.exe` or `boot/ffxivboot64.exe` under the standard install folders inside that prefix. For a custom install, choose the file under **Installed boot executable**. If already installed, skip the installer. |
+| **Steam** | Install FFXIV in Steam and enable Proton for the game. Under **Game Version**, select **Steam · Full Game** (`39210`) or **Steam · Free Trial** (`312060`). Press **Play**. The native Steam client is preferred; an installed Steam Flatpak also works. |
+| **Square Enix Windows** | Open **Settings → Official download** to get [`ffxivsetup.exe` from Square Enix](https://na.finalfantasyxiv.com/windows/download/). Select the Wine prefix you want to use, browse to the downloaded file under **Website installer**, then choose **Run installer**. After installation, select **Square Enix Windows** in the account menu and press **Play**. Aethergate looks for `boot/ffxivboot.exe` or `boot/ffxivboot64.exe` under the standard install folders inside that prefix. For a custom install, choose the file under **Installed boot executable**. If already installed, skip the installer. |
 | **Optional: skip the Windows launcher UI** | Follow the [XIVLauncher Linux guide](https://goatcorp.github.io/faq/steamdeck.html), then choose **Settings → External XIVLauncher.Core**. For a Windows account, Aethergate opens your separately installed `xivlauncher-core`, `xivlauncher`, or `dev.goats.xivlauncher` Flatpak. Configure the game path there. For a Steam account, first set **Properties → Compatibility → XLCore [XLM]** in Steam. Aethergate starts the actual Steam library entry; it does not install XLM or change your Steam settings. |
 
 Aethergate itself runs natively; **the game does not**. In official mode Steam/Proton or Wine starts Square Enix's launcher, which handles login, MFA, patching, and the game. In XIVLauncher.Core mode the external engine performs those jobs. No game files, compatibility tools, account data, or Square Enix executables are bundled. Runtime compatibility depends on the selected runner and the current game launcher.
 
-Next to **Play**, Aethergate checks the selected Steam client’s libraries, including secondary locations. If only the other entry is detected, choose **Use Full Game** or **Use Free Trial** to switch. Files can’t identify the license on your account. Nothing switches automatically. An incomplete scan leaves Play available. Use **Open Steam Library** to check the installation and **News & updates → Installation → Check again** to refresh the result.
+Next to **Play**, Aethergate checks the selected Steam client’s libraries, including secondary locations. If only the other entry is detected, choose **Use Full Game** or **Use Free Trial** to switch. Files can’t identify the license on your account. Nothing switches automatically. An incomplete scan leaves Play available. Use **Open Steam Library** to check the installation and **Manage Game → Check again** to refresh the result.
+
+The account menu switches between Steam and Square Enix Windows. Your launcher manages the saved login. **Game Settings** opens the engine, Steam and Wine options also available in **Settings**.
 
 For account prompts and update progress inside Aethergate, choose **Settings → Integrated sign-in** after installing the compatible companion. Native Steam also needs the Aethergate hook for XLCore [XLM]. [Build and setup](docs/integrated-sign-in.md)
 
@@ -56,13 +58,19 @@ For account prompts and update progress inside Aethergate, choose **Settings →
 
 ```sh
 ./target/release/ffxiv-native-launcher --launch   # saved route, no GPUI window or public feed requests
-./target/release/ffxiv-native-launcher --offline  # cached characters only; no Lodestone requests or update checks
+./target/release/ffxiv-native-launcher --offline  # use saved news, patch notes and characters, skip launcher update checks
 ./target/release/ffxiv-native-launcher --help
 ```
 
 To try the native layout drafts from the checkout, run `cargo run --locked -- --layout-drafts`. Add `--offline` to pause Lodestone requests and launcher update checks. Use **Layout Drafts** to switch between the classic layout and the three alternatives. The layout choice lasts for the current session.
 
-`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from Worlds, Character or Settings. Escape first dismisses a removal prompt or returns from discovery to a saved profile.
+`--launch` waits for the program it starts and reports a failed handoff. A Steam client may return before the game session ends. Playing the game can still require a connection when Aethergate runs with `--offline`. Tab and Shift+Tab move focus, Enter or Space activate a control, and Escape returns to Home from other pages. Escape first dismisses an open menu or removal prompt, cancels an active sign-in when available, or returns from discovery to a saved profile.
+
+### Home and news
+
+Use the arrows or dots on the Home banner to browse expansions and any custom image for this session. **Learn More** opens the official expansion site or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
+
+Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
 
 ### Lodestone character profiles
 
@@ -116,8 +124,9 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 - Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.
 - **Worlds** refreshes every three minutes. Choose **Pin** on a world to show its status and check time on Home. Click the badge to jump to that row, then choose **Unpin** to remove it. A failed refresh keeps the **Last known** result and its original check time. Only the name is saved. Starting offline or missing status data shows **Status unavailable**. [Lodestone Server Status](https://na.finalfantasyxiv.com/lodestone/worldstatus/)
-- **Installation** checks for local game files and their build marker, the selected executable, and a per-game Steam compatibility override where available. XIVLauncher.Core manages patching and supplies download metrics when integrated sign-in is active. [Lodestone patch archive](https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/)
-- Official promotional images and article thumbnails load from the public Lodestone at runtime for noncommercial use. © SQUARE ENIX. [FFXIV Materials Usage Policy](https://support.na.square-enix.com/rule.php?id=5382&la=1&tag=authc)
+- **Manage Game** checks for local game files and their build marker, the selected executable, and a per-game Steam compatibility override where available. XIVLauncher.Core manages patching and supplies download metrics when integrated sign-in is active. [Lodestone patch archive](https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/)
+- **Integrity Check** reads the game executable header, build marker and two base SqPack headers. Use **Choose folder…** to inspect a directory containing `game/`. This spot check cannot verify every file or make repairs.
+- Seasonal artwork and article thumbnails load from the public Lodestone at runtime for noncommercial use. © SQUARE ENIX. [FFXIV Materials Usage Policy](https://support.na.square-enix.com/rule.php?id=5382&la=1&tag=authc)
 
 ## Development
 

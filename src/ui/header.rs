@@ -1,0 +1,470 @@
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Menu {
+    Account,
+    Game,
+}
+
+pub(crate) struct OpenMenu {
+    kind: Menu,
+    trigger: FocusHandle,
+    items: Vec<FocusHandle>,
+}
+
+impl OpenMenu {
+    pub(super) fn step(&self, backwards: bool, window: &mut Window) {
+        let len = self.items.len();
+        let current = self
+            .items
+            .iter()
+            .position(|item| item.is_focused(window))
+            .unwrap_or(0);
+        let step = if backwards { len - 1 } else { 1 };
+        window.focus(&self.items[(current + step) % len]);
+    }
+}
+
+impl Menu {
+    fn options(self, integrated: bool) -> &'static [(&'static str, Edition, Option<bool>)] {
+        use Edition::*;
+        match self {
+            Self::Account => &[
+                ("Steam", Steam, None),
+                ("Square Enix Windows", Windows, None),
+            ],
+            Self::Game if integrated => &[
+                ("Steam · Full Game", Steam, Some(false)),
+                ("Steam · Free Trial", Steam, Some(true)),
+                ("Windows · Full Game", Windows, Some(false)),
+                ("Windows · Free Trial", Windows, Some(true)),
+            ],
+            Self::Game => &[
+                ("Steam · Full Game", Steam, Some(false)),
+                ("Steam · Free Trial", Steam, Some(true)),
+                ("Windows Edition", Windows, None),
+            ],
+        }
+    }
+}
+
+pub(super) fn draggable() -> Div {
+    div()
+        .on_mouse_down(MouseButton::Left, |e, window, _| {
+            if e.click_count == 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        })
+        .on_mouse_down(MouseButton::Right, |e, window, _| {
+            window.show_window_menu(e.position)
+        })
+}
+
+pub(super) fn resize_handles() -> impl Iterator<Item = Div> {
+    use ResizeEdge::*;
+    let edge = || div().absolute().occlude();
+    let corner = || edge().size(px(10.));
+    [
+        (Top, edge().top_0().w_full().h(px(5.))),
+        (Bottom, edge().bottom_0().w_full().h(px(5.))),
+        (Left, edge().left_0().h_full().w(px(5.))),
+        (Right, edge().right_0().h_full().w(px(5.))),
+        (TopLeft, corner().top_0().left_0()),
+        (TopRight, corner().top_0().right_0()),
+        (BottomLeft, corner().bottom_0().left_0()),
+        (BottomRight, corner().bottom_0().right_0()),
+    ]
+    .into_iter()
+    .map(|(side, handle)| {
+        handle
+            .cursor(match side {
+                Left | Right => CursorStyle::ResizeLeftRight,
+                Top | Bottom => CursorStyle::ResizeUpDown,
+                TopLeft | BottomRight => CursorStyle::ResizeUpLeftDownRight,
+                TopRight | BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+            })
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(side);
+            })
+    })
+}
+
+pub(super) fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
+    let svg = format!(
+        r##"<svg width="64" height="64" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="{path}" stroke="#{color:06x}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##
+    );
+    img(Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        svg.into_bytes(),
+    )))
+    .size(px(size))
+    .flex_none()
+}
+
+impl Launcher {
+    pub(super) fn window_controls(&self, color: u32, p: &Palette) -> Div {
+        div().flex().items_center().children(
+            [
+                ("Minimize", "M4 12h16"),
+                ("Maximize or restore", "M5 5h14v14H5z"),
+                ("Close", "M5 5l14 14M19 5L5 19"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, path))| {
+                p.control(name)
+                    .size(px(34.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(move |s| {
+                        s.bg(if i == 2 {
+                            rgb(0xb23643)
+                        } else {
+                            translucent(color, 0.14)
+                        })
+                    })
+                    .child(icon(path, 18., color))
+                    .tooltip(character::hint(self.cfg.theme, name, vec![]))
+                    .on_click(move |_, w, _| match i {
+                        0 => w.minimize_window(),
+                        1 => w.zoom_window(),
+                        _ => w.remove_window(),
+                    })
+            }),
+        )
+    }
+
+    pub(super) fn dismiss_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.take() {
+            window.focus(&menu.trigger);
+            cx.notify();
+        }
+    }
+
+    fn game_label(&self) -> &'static str {
+        match self.cfg.edition {
+            Edition::Steam if self.cfg.steam_trial => "Steam · Free Trial",
+            Edition::Steam => "Steam · Full Game",
+            Edition::Windows if !self.cfg.uses_integrated_sign_in() => "Windows Edition",
+            Edition::Windows if self.cfg.windows_trial => "Windows · Free Trial",
+            Edition::Windows => "Windows · Full Game",
+        }
+    }
+
+    pub(super) fn selector(
+        &self,
+        menu: Menu,
+        scale: f32,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let account = menu == Menu::Account;
+        let options = menu.options(self.cfg.uses_integrated_sign_in());
+        let popup = self.menu.as_ref().filter(|m| m.kind == menu);
+        let open = popup.is_some();
+        let steam = self.cfg.edition == Edition::Steam;
+        let locked = self.busy || self.sign_in.is_some() || self.session.blocks_play();
+        let color = if account { 0xf5f7ff } else { p.ink };
+        let label = if account {
+            if steam {
+                "Steam Account"
+            } else {
+                "Square Enix Account"
+            }
+        } else {
+            self.game_label()
+        };
+        let trigger = p
+            .control(if account { "accounts" } else { "game-version" })
+            .h(px(38. * scale))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(!account, |b| {
+                b.bg(rgb(p.raised)).border_color(translucent(p.muted, 0.34))
+            })
+            .when(account, |b| {
+                b.child(icon(
+                    "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z",
+                    18.,
+                    color,
+                ))
+            })
+            .child(text(label, scale * if account { 14. } else { 15. }, color).whitespace_nowrap())
+            .when(!locked, |b| {
+                b.child(div().ml_auto().child(icon("M5 9l7 7 7-7", 16., color)))
+                    .hover(|s| s.bg(translucent(color, 0.11)))
+                    .when(open, |s| s.border_color(rgb(p.accent)))
+                    .on_click(cx.listener(move |s, _, window, cx| {
+                        if open {
+                            s.dismiss_menu(window, cx);
+                            return;
+                        }
+                        let trigger = window.focused(cx).unwrap_or_else(|| s.root_focus.clone());
+                        // The account menu also contains the Mog Station link.
+                        let items: Vec<_> = (0..options.len() + usize::from(account))
+                            .map(|_| cx.focus_handle().tab_index(0))
+                            .collect();
+                        window.focus(&items[0]);
+                        s.menu = Some(OpenMenu {
+                            kind: menu,
+                            trigger,
+                            items,
+                        });
+                        cx.notify();
+                    }))
+            })
+            .when(locked, |b| b.tab_stop(false).cursor_default());
+        div()
+            .relative()
+            .child(trigger)
+            .when_some(popup.filter(|_| !locked), |body, popup| {
+                // Include the trigger in the outside-click boundary, so a
+                // second click closes the menu instead of reopening it.
+                let bounds = div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .pt(px(38. * scale + 4.))
+                    .w(px(228. * scale))
+                    .when(!account, |s| s.w_full())
+                    .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                        s.menu = None;
+                        cx.notify();
+                    }));
+                let mut list = p.card().p_1().gap_1().shadow_lg().occlude();
+                for (i, &(title, edition, trial)) in options.iter().enumerate() {
+                    let selected = edition == self.cfg.edition
+                        && trial.is_none_or(|t| {
+                            t == if steam {
+                                self.cfg.steam_trial
+                            } else {
+                                self.cfg.windows_trial
+                            }
+                        });
+                    list = list.child(
+                        p.control(("selector-item", i))
+                            .track_focus(&popup.items[i])
+                            .px_2()
+                            .py_2()
+                            .flex()
+                            .items_center()
+                            .when(selected, |b| b.bg(rgb(p.selected)))
+                            .hover(|s| s.bg(rgb(p.hover)))
+                            .child(text(title, 13., p.ink))
+                            .when(selected, |b| b.child(text("✓", 13., p.link).ml_auto()))
+                            .on_click(cx.listener(move |s, _, window, cx| {
+                                s.dismiss_menu(window, cx);
+                                if !selected {
+                                    s.set_cfg(
+                                        |c| {
+                                            c.edition = edition;
+                                            if let Some(trial) = trial {
+                                                match edition {
+                                                    Edition::Steam => c.steam_trial = trial,
+                                                    Edition::Windows => c.windows_trial = trial,
+                                                }
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                if account {
+                    list = list.child(p.line()).child(
+                        p.link(
+                            "account-service",
+                            "Mog Station  ↗",
+                            "https://www.mogstation.com/",
+                        )
+                        .track_focus(&popup.items[options.len()])
+                        .on_click(cx.listener(|s, _, w, cx| s.dismiss_menu(w, cx))),
+                    );
+                }
+                body.child(deferred(bounds.child(list)))
+            })
+    }
+
+    pub(super) fn masthead(
+        &self,
+        width: f32,
+        height: f32,
+        client: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let small = width < 1050.;
+        let nav_height = (height * 0.33).clamp(35., 56.);
+        let logo_height = ((height - nav_height) * 0.78).min(width * 0.069);
+        let pad = (width * 0.036).clamp(18., 68.);
+        let mut tabs =
+            div()
+                .flex()
+                .items_center()
+                .pl(px(pad))
+                .gap(px(if small { 4. } else { 10. }));
+        for (name, page) in [
+            ("Home", Page::Home),
+            ("News", Page::News),
+            ("Patch Notes", Page::Patches),
+            ("Worlds", Page::Worlds),
+            ("Character", Page::Character),
+            ("Settings", Page::Settings),
+        ] {
+            let selected = self.page == page
+                || (page == Page::Settings
+                    && matches!(self.page, Page::Manage | Page::GameSettings));
+            let disabled = self.sign_in.is_some() && page == Page::Character;
+            tabs = tabs.child(
+                p.control(("nav", page as usize))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .px(px((width * 0.014).clamp(9., 27.)))
+                    .h(px(nav_height))
+                    .whitespace_nowrap()
+                    .text_size(px((width * 0.013).clamp(14., 21.)))
+                    .font_weight(if selected {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(rgb(if selected { 0xffffff } else { 0xd3d6e3 }))
+                    .child(name)
+                    .when(selected, |b| {
+                        b.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .rounded_t(px(2.))
+                                .h(px(2.5))
+                                .bg(rgb(p.primary_top))
+                                .when(
+                                    matches!(
+                                        self.cfg.theme,
+                                        ffxiv_native_launcher::core::Theme::Dark
+                                            | ffxiv_native_launcher::core::Theme::Light
+                                    ),
+                                    |s| s.bg(rgb(0x67caff)),
+                                ),
+                        )
+                    })
+                    .when(disabled, |b| {
+                        b.cursor_default().tab_stop(false).opacity(0.5)
+                    })
+                    .when(!disabled, |b| {
+                        b.hover(|s| s.bg(rgba(0xffffff16)).text_color(gpui::white()))
+                            .on_click(cx.listener(move |s, event, window, cx| {
+                                if matches!(event, ClickEvent::Mouse(_)) {
+                                    window.focus(&s.root_focus);
+                                }
+                                s.navigate(page, cx);
+                            }))
+                    }),
+            );
+        }
+        let control_scale = (nav_height / 51.).clamp(1., 1.2);
+        // On compact pages the account and window controls sit over the
+        // draggable artwork. Keep pointer presses out of the drag handler.
+        let controls = div()
+            .occlude()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pr_2()
+            .py(px(2.))
+            .bg(rgba(0x090e1bdc))
+            .rounded_l(px(8.))
+            .child(self.selector(Menu::Account, control_scale, p, cx))
+            .when(client, |bar| {
+                bar.child(div().h(px(20.)).w(px(1.)).bg(rgba(0xffffff29)))
+                    .child(self.window_controls(0xe5e9f3, p))
+            });
+        let bottom = !small && nav_height >= 44.;
+        div()
+            .relative()
+            .flex_none()
+            .h(px(height))
+            .bg(rgb(0x0d1320))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .overflow_hidden()
+                    .child(
+                        img(self.artwork.header.clone())
+                            .absolute()
+                            .w_full()
+                            .h(px(width * 0.5625))
+                            .top(px((height - width * 0.5625) * 0.165)),
+                    )
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        90.,
+                        linear_color_stop(rgba(0x060b15fa), 0.22),
+                        linear_color_stop(rgba(0x0b101c03), 0.72),
+                    )))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        0.,
+                        linear_color_stop(rgba(0x080c19cf), 0.),
+                        linear_color_stop(rgba(0x0b112000), 0.62),
+                    ))),
+            )
+            .child(
+                draggable()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom(px(nav_height))
+                    .pl(px(pad))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        img(self.game_logo.clone())
+                            .w(px(logo_height * 3.2))
+                            .h(px(logo_height))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .child(
+                        div()
+                            .h(px(logo_height * 0.56))
+                            .w(px(1.))
+                            .bg(rgba(0xffffff55)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(img(self.emblem.clone()).size(px((logo_height * 0.44).max(21.))))
+                            .child(serif(
+                                "Aethergate",
+                                (logo_height * 0.33).clamp(17., 27.),
+                                0xf1f3fa,
+                            )),
+                    ),
+            )
+            .child(div().absolute().bottom_0().left_0().child(tabs))
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .when(bottom, |s| s.bottom(px(5.)))
+                    .when(!bottom, |s| {
+                        s.top(px(((height - nav_height - 42.) / 2.).max(2.)))
+                    })
+                    .child(controls),
+            )
+    }
+}

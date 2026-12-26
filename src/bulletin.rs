@@ -1,8 +1,13 @@
-//! Public NA launcher headlines. No client state, credentials, images, or cache.
+//! Public NA launcher headlines. Only validated public responses enter the disk cache.
 
 use serde_json::Value;
-use std::io::Read;
 use std::process::{Command, Stdio};
+use std::{
+    env, fs,
+    io::{Read, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
 
 const FEED: &str = "https://frontier.ffxiv.com/news/headline.json?lang=en-us&media=pcapp";
 const MAX_BYTES: u64 = 128 * 1024;
@@ -118,8 +123,67 @@ pub(crate) fn read_body(reader: impl Read, limit: u64) -> Result<Vec<u8>, String
     Ok(bytes)
 }
 
-pub fn fetch() -> Result<Vec<Story>, String> {
-    parse_feed(&get(FEED, MAX_BYTES)?)
+fn cache_path(name: &str) -> Option<PathBuf> {
+    let base = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))?;
+    Some(base.join("ffxiv-native-launcher/news").join(name))
+}
+
+// Keep one bounded snapshot per feed. Re-parse on every read so cached links
+// are subject to exactly the same host/path restrictions as live responses.
+pub(crate) fn cached_feed<T>(
+    name: &str,
+    url: &str,
+    limit: u64,
+    offline: bool,
+    parse: impl Fn(&[u8]) -> Result<T, String>,
+) -> Result<(T, bool), String> {
+    let response = if offline {
+        Err("Offline".into())
+    } else {
+        get(url, limit)
+    };
+    with_snapshot(cache_path(name).as_deref(), limit, response, parse)
+}
+
+fn with_snapshot<T>(
+    path: Option<&Path>,
+    limit: u64,
+    response: Result<Vec<u8>, String>,
+    parse: impl Fn(&[u8]) -> Result<T, String>,
+) -> Result<(T, bool), String> {
+    let live = response.and_then(|bytes| {
+        let parsed = parse(&bytes)?;
+        if let Some(path) = path
+            && let Some(dir) = path.parent()
+            && fs::create_dir_all(dir).is_ok()
+            && let Ok(mut file) = tempfile::NamedTempFile::new_in(dir)
+            && file.write_all(&bytes).is_ok()
+        {
+            let _ = file.persist(path);
+        }
+        Ok((parsed, false))
+    });
+    live.or_else(|error| {
+        if let Some(path) = path
+            && let Ok(file) = fs::File::options()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+                .open(path)
+            && file.metadata().is_ok_and(|m| m.is_file())
+            && let Ok(bytes) = read_body(file, limit)
+            && let Ok(parsed) = parse(&bytes)
+        {
+            return Ok((parsed, true));
+        }
+        Err(error)
+    })
+}
+
+pub fn fetch(offline: bool) -> Result<(Vec<Story>, bool), String> {
+    cached_feed("headlines.json", FEED, MAX_BYTES, offline, parse_feed)
 }
 
 pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
@@ -165,6 +229,24 @@ mod tests {
     const ID: &str = "6b2b9e6e614b2c4d77f23bdfdab74974955204ef";
 
     #[test]
+    fn retains_valid_news_and_rechecks_cached_links_and_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snapshot");
+        let fetch = |response| with_snapshot(Some(&path), MAX_BYTES, response, parse_feed);
+        let live = format!(r#"{{"news":[{{"title":"Maintenance","id":"{ID}"}}]}}"#).into_bytes();
+        let (rows, cached) = fetch(Ok(live.clone())).unwrap();
+        assert!(!cached);
+        assert_eq!(fetch(Err("Offline".into())).unwrap(), (rows.clone(), true));
+        let invalid = br#"{"news":[{"title":"Invalid","url":"https://example.org/"}]}"#.to_vec();
+        assert_eq!(fetch(Ok(invalid.clone())).unwrap(), (rows, true));
+        assert_eq!(fs::read(&path).unwrap(), live);
+        for invalid in [invalid, vec![0; MAX_BYTES as usize + 1]] {
+            fs::write(&path, invalid).unwrap();
+            assert!(fetch(Err("Offline".into())).is_err());
+        }
+    }
+
+    #[test]
     fn caps_stdout_even_without_a_content_length() {
         use std::io::{Read, repeat};
         assert_eq!(
@@ -179,7 +261,7 @@ mod tests {
     #[test]
     #[ignore = "contacts the public NA headline service"]
     fn live_fetch() {
-        let rows = fetch().expect("live NA headlines");
+        let rows = parse_feed(&get(FEED, MAX_BYTES).unwrap()).expect("live NA headlines");
         assert!(!rows.is_empty());
         assert!(rows.iter().all(|s| {
             s.url

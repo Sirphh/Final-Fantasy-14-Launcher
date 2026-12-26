@@ -38,6 +38,10 @@ const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Page {
     Home,
+    News,
+    Patches,
+    Manage,
+    GameSettings,
     Worlds,
     Character,
     Settings,
@@ -92,13 +96,14 @@ struct Launcher {
     wizard: Option<ui::Wizard>,
     page: Page,
     layout_draft: Option<HomeLayout>,
-    news_open: bool,
+    menu: Option<ui::OpenMenu>,
     offline: bool,
     loading: bool,
     stories: Vec<bulletin::Story>,
     thumbnails: HashMap<String, lodestone::Artwork>,
     feed_error: Option<String>,
     promotions: lodestone::Promotions,
+    promotions_loading: bool,
     feature: usize,
     feature_revision: usize,
     feature_changed: Instant,
@@ -110,6 +115,7 @@ struct Launcher {
     reveal_pin: bool,
     installation: Option<install::Installation>,
     installation_revision: usize,
+    integrity: Option<ui::Integrity>,
     message: String,
     alert: bool,
     busy: bool,
@@ -122,7 +128,7 @@ struct Launcher {
     integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
     game_logo: Arc<Image>,
-    light_game_logo: Arc<RenderImage>,
+    artwork: artwork::HomeArt,
     backdrop: Entity<artwork::Backdrop>,
     artwork_pick: Option<Task<()>>,
     root_focus: FocusHandle,
@@ -217,16 +223,14 @@ impl Launcher {
             wizard: None,
             page: Page::Home,
             layout_draft: layout_drafts.then_some(HomeLayout::Current),
-            news_open: false,
+            menu: None,
             offline,
             loading: false,
             stories: vec![],
             thumbnails: HashMap::new(),
             feed_error: None,
-            promotions: lodestone::Promotions {
-                features: Vec::new(),
-                patch: None,
-            },
+            promotions: lodestone::Promotions::default(),
+            promotions_loading: false,
             feature: 0,
             feature_revision: 0,
             feature_changed: Instant::now(),
@@ -238,6 +242,7 @@ impl Launcher {
             reveal_pin: false,
             installation: None,
             installation_revision: 0,
+            integrity: None,
             message,
             alert,
             busy: false,
@@ -250,7 +255,7 @@ impl Launcher {
             integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
             game_logo: embedded(GAME_LOGO),
-            light_game_logo: artwork::light_wordmark(GAME_LOGO),
+            artwork: artwork::HomeArt::new(),
             backdrop,
             artwork_pick: None,
             root_focus,
@@ -261,12 +266,12 @@ impl Launcher {
         view.refresh_installation(cx);
         view.load_character_directory(cx);
         Self::monitor_game(window, cx);
+        view.refresh_promotions(cx);
+        view.refresh(cx);
         if !offline {
             if view.cfg.automatic_update_checks {
                 view.check_updates(cx);
             }
-            view.refresh_promotions(cx);
-            view.refresh(cx);
             view.refresh_worlds(cx);
             Self::start_timers(cx);
         }
@@ -344,14 +349,25 @@ impl Launcher {
         .detach();
     }
 
-    fn refresh_promotions(&self, cx: &mut Context<Self>) {
+    fn refresh_promotions(&mut self, cx: &mut Context<Self>) {
+        if self.promotions_loading {
+            return;
+        }
+        self.promotions_loading = true;
+        let offline = self.offline;
+        cx.notify();
         let job = cx
             .background_executor()
-            .spawn(async { lodestone::promotions() });
+            .spawn(async move { lodestone::promotions(offline) });
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
+                s.promotions_loading = false;
+                for image in s.promotions.features.iter().filter_map(|f| f.art.as_ref()) {
+                    cx.drop_image(image.clone(), None);
+                }
                 s.promotions = result;
+                s.feature = 0;
                 s.feature_changed = Instant::now();
                 cx.notify();
             });
@@ -366,7 +382,7 @@ impl Launcher {
             loop {
                 executor.timer(Duration::from_secs(1)).await;
                 let alive = view.update(cx, |s, cx| {
-                    if s.page == Page::Home
+                    if (s.page == Page::News || (s.layout_draft.is_some() && s.page == Page::Home))
                         && !s.feature_hovered
                         && !s.feature_paused
                         && s.feature_changed.elapsed() >= FEATURE_INTERVAL
@@ -431,6 +447,7 @@ impl Launcher {
 
     fn refresh_installation(&mut self, cx: &mut Context<Self>) {
         self.installation = None;
+        self.integrity = None;
         self.installation_revision = self.installation_revision.wrapping_add(1);
         let revision = self.installation_revision;
         let config = self.cfg.clone();
@@ -451,22 +468,29 @@ impl Launcher {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.offline || self.loading {
+        if self.loading {
             return;
         }
         self.loading = true;
-        let job = cx.background_executor().spawn(async { bulletin::fetch() });
+        let offline = self.offline;
+        let job = cx
+            .background_executor()
+            .spawn(async move { bulletin::fetch(offline) });
         cx.spawn(async move |view, cx| {
             let result = job.await;
-            let stories = result.as_ref().ok().cloned();
+            let stories = result
+                .as_ref()
+                .ok()
+                .filter(|(_, cached)| !*cached)
+                .map(|(rows, _)| rows.clone());
             let _ = view.update(cx, |s, cx| {
                 s.loading = false;
                 match result {
-                    Ok(rows) => {
+                    Ok((rows, cached)) => {
                         s.stories = rows;
-                        s.feed_error = None
+                        s.feed_error = (cached && !offline).then(|| "Refresh failed".into());
                     }
-                    Err(e) => s.feed_error = Some(e),
+                    Err(e) => s.feed_error = (!offline).then_some(e),
                 }
                 cx.notify();
             });
@@ -522,6 +546,7 @@ impl Launcher {
         let route_changed = next.edition != self.cfg.edition
             || next.native_backend != self.cfg.native_backend
             || next.integrated_login != self.cfg.integrated_login
+            || next.windows_trial != self.cfg.windows_trial
             || next.steam_trial != self.cfg.steam_trial
             || next.steam_client != self.cfg.steam_client
             || next.steam_command != self.cfg.steam_command
@@ -561,6 +586,7 @@ impl Launcher {
         if page == Page::Character && self.sign_in.is_some() {
             return;
         }
+        self.menu = None;
         self.page = page;
         self.reveal_pin = false;
         if page == Page::Worlds {
@@ -1180,10 +1206,18 @@ fn main() -> ExitCode {
                     }
                 })
                 .detach();
-                let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+                let minimum = size(px(760.), px(470.));
+                let mut initial = size(px(1280.), px(800.));
+                if let Some(display) = cx.primary_display() {
+                    let area = display.bounds().size;
+                    initial.width = (area.width * 0.96).clamp(minimum.width, initial.width);
+                    initial.height = (area.height * 0.92).clamp(minimum.height, initial.height);
+                }
+                let bounds = Bounds::centered(None, initial, cx);
                 let opts = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(760.), px(470.))),
+                    window_decorations: (!layout_drafts).then_some(WindowDecorations::Client),
+                    window_min_size: Some(minimum),
                     app_id: Some("aethergate".into()),
                     titlebar: Some(TitlebarOptions {
                         title: Some(NAME.into()),

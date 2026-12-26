@@ -60,25 +60,25 @@ impl Palette {
 
 const DARK: Palette = Palette {
     name: "Dark",
-    canvas: 0x090d17,
-    surface: 0x101623,
-    raised: 0x181f2d,
-    hover: 0x262c39,
-    ink: 0xf1eee7,
-    muted: 0xb9becb,
-    rule: 0x514b43,
-    accent: 0xdbbf89,
-    link: 0xe5cea3,
-    focus: 0xf4d596,
-    selected: 0x30303a,
-    primary_top: 0xf3dbac,
-    primary_bottom: 0xcba365,
-    primary_ink: 0x241912,
+    canvas: 0x0b0f18,
+    surface: 0x161b26,
+    raised: 0x1e2535,
+    hover: 0x293247,
+    ink: 0xf3f5fb,
+    muted: 0xadb5c8,
+    rule: 0x303849,
+    accent: 0x75c7ff,
+    link: 0x98ceff,
+    focus: 0xb3e6ff,
+    selected: 0x213955,
+    primary_top: 0x247ce9,
+    primary_bottom: 0x184ba6,
+    primary_ink: 0xffffff,
     online: 0x91d6b9,
     caution: 0xe8bc84,
     alert: 0xffbaa7,
     alert_fill: 0x3c232a,
-    artwork: ExpansionArtwork::Endwalker,
+    artwork: ExpansionArtwork::Dawntrail,
     artwork_tint: None,
 };
 
@@ -95,12 +95,15 @@ const LIGHT: Palette = Palette {
     link: 0x235b7d,
     focus: 0x1e6e9f,
     selected: 0xdceaf2,
+    primary_top: 0xf3dbac,
+    primary_bottom: 0xcba365,
+    primary_ink: 0x241912,
     online: 0x27684d,
     caution: 0x86543b,
     alert: 0x852f27,
     alert_fill: 0xf7e4e0,
+    artwork: ExpansionArtwork::Endwalker,
     artwork_tint: Some(0xe6ce9c20),
-    ..DARK
 };
 
 const OLED_BLACK: Palette = Palette {
@@ -127,6 +130,7 @@ const OLED_BLACK: Palette = Palette {
 
 const DEEP_BLUE: Palette = Palette {
     name: "Deep Blue",
+    artwork: ExpansionArtwork::Endwalker,
     canvas: 0x081424,
     surface: 0x0e2035,
     raised: 0x152f49,

@@ -17,6 +17,7 @@ pub struct Installation {
     pub state: &'static str,
     pub runtime: String,
     pub version: Option<String>,
+    pub root: Option<PathBuf>,
     pub steam: Option<SteamFiles>,
 }
 
@@ -56,6 +57,7 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
                 },
                 runtime,
                 version: path.as_deref().and_then(version),
+                root: path,
                 steam: Some(files),
             }
         }
@@ -76,6 +78,7 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
                 state: "Installation managed by XIVLauncher.Core",
                 runtime: runtime.into(),
                 version: None,
+                root: None,
                 steam: None,
             }
         }
@@ -107,6 +110,7 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
                 },
                 runtime,
                 version: game.and_then(version),
+                root: game.map(Path::to_owned),
                 steam: None,
             }
         }
@@ -181,8 +185,44 @@ pub fn supports_aethergate_hook(tool: &Path) -> bool {
 fn version(path: &Path) -> Option<String> {
     let text = read(&path.join("game/ffxivgame.ver"), 128)?;
     let value = text.trim();
-    (!value.is_empty() && value.bytes().all(|c| c.is_ascii_digit() || c == b'.'))
+    value
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
         .then(|| value.into())
+}
+
+/// Read-only spot check. No manifest or expected hashes are available here,
+/// so report the specific headers inspected and never claim a full repair.
+pub fn check_files(root: &Path) -> [(&'static str, bool); 4] {
+    use std::os::unix::fs::OpenOptionsExt;
+    let header = |name: &str, signature: &[u8]| {
+        let mut data = [0; 8];
+        File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(root.join(name))
+            .is_ok_and(|mut file| {
+                file.metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() >= 1024)
+                    && file.read_exact(&mut data).is_ok()
+                    && data.starts_with(signature)
+            })
+    };
+    [
+        (
+            "Game executable",
+            GAME_FILES.iter().any(|file| header(file, b"MZ")),
+        ),
+        ("Build marker · ffxivgame.ver", version(root).is_some()),
+        (
+            "Base index · 000000.win32.index",
+            header("game/sqpack/ffxiv/000000.win32.index", b"SqPack"),
+        ),
+        (
+            "Base data · 000000.win32.dat0",
+            header("game/sqpack/ffxiv/000000.win32.dat0", b"SqPack"),
+        ),
+    ]
 }
 
 const GAME_FILES: [&str; 2] = ["game/ffxiv_dx11.exe", "game/ffxiv.exe"];
@@ -531,6 +571,39 @@ fn proton_in(directory: &Path) -> bool {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn spot_check_reports_each_missing_or_malformed_header_without_modifying_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let game = root.join("game");
+        let packs = game.join("sqpack/ffxiv");
+        fs::create_dir_all(&packs).unwrap();
+        assert!(check_files(root).iter().all(|(_, found)| !found));
+
+        let fixture = |header: &[u8]| {
+            let mut data = [0; 1024];
+            data[..header.len()].copy_from_slice(header);
+            data
+        };
+        fs::write(game.join("ffxiv_dx11.exe"), fixture(b"MZ")).unwrap();
+        fs::write(game.join("ffxivgame.ver"), "2026.12.01.0000.0000").unwrap();
+        fs::write(packs.join("000000.win32.index"), fixture(b"SqPack")).unwrap();
+        let data = packs.join("000000.win32.dat0");
+        fs::write(&data, b"SqPack").unwrap();
+        assert_eq!(
+            check_files(root).map(|(_, ok)| ok),
+            [true, true, true, false]
+        );
+        assert_eq!(fs::read(&data).unwrap(), b"SqPack");
+        fs::write(&data, fixture(b"SqPack")).unwrap();
+        fs::write(game.join("ffxivgame.ver"), "...").unwrap();
+        fs::write(game.join("ffxiv_dx11.exe"), fixture(b"missing")).unwrap();
+        assert_eq!(
+            check_files(root).map(|(_, ok)| ok),
+            [false, false, true, true]
+        );
+    }
 
     fn add_trial(client: &Path) {
         let steamapps = client.join("steamapps");

@@ -4,12 +4,16 @@ Aethergate bundles the following Square Enix images for noncommercial community 
 
 | Local asset | Square Enix source |
 | --- | --- |
-| `assets/artwork/endwalker.jpg` | Endwalker key art, the same illustration as the design reference. [Official Fan Kit](https://na.finalfantasyxiv.com/lodestone/special/fankit/desktop_wallpaper/6_0/) · [2560 × 1440 original](https://lds-img.finalfantasyxiv.com/h/1/EPptkGFMvUVk1nm2TndbZGLiW0.jpg) |
+| `assets/artwork/endwalker.jpg` | Endwalker key art. [Official Fan Kit](https://na.finalfantasyxiv.com/lodestone/special/fankit/desktop_wallpaper/6_0/) · [2560 × 1440 original](https://lds-img.finalfantasyxiv.com/h/1/EPptkGFMvUVk1nm2TndbZGLiW0.jpg) |
 | `assets/artwork/shadowbringers.jpg` | Shadowbringers key art. [Official Fan Kit](https://na.finalfantasyxiv.com/lodestone/special/fankit/desktop_wallpaper/5_0/) · [2560 × 1440 original](https://lds-img.finalfantasyxiv.com/h/2/OmO15msqwMOJKT2G1RZ95_M1Xo.jpg) |
 | `assets/artwork/dawntrail.jpg` | Dawntrail Patch 7.1 “Crossroads” illustration. [Official Fan Kit](https://na.finalfantasyxiv.com/lodestone/special/fankit/desktop_wallpaper/7_0/) · [2560 × 1440 original](https://lds-img.finalfantasyxiv.com/h/Y/kCfs5p0EsqMSbK2kQyg4HCYOZA.jpg) |
 | `assets/artwork/ffxiv-online.png` | FINAL FANTASY XIV Online wordmark. [Official promotional site](https://na.finalfantasyxiv.com/) · [1280 × 400 original](https://lds-img.finalfantasyxiv.com/promo/h/9/TBVRsar5baT4eGcagTZYfHtPbY.png) |
+| `assets/artwork/crystarium.jpg` | The Crystarium, used in the header. [Official promotional site](https://na.finalfantasyxiv.com/shadowbringers/story/) · [1920 × 1080 original](https://lds-img.finalfantasyxiv.com/promo/h/U/eOHf1bfjJudtlycbbuW7g6G_8E.jpg) |
+| `assets/artwork/tural.jpg` | Dawntrail landscape for the Home banner. [Official promotional site](https://na.finalfantasyxiv.com/dawntrail/) · [1920 × 1080 original](https://lds-img.finalfantasyxiv.com/promo/h/G/X6-U2JYbC9_Oeyr19fH_rwiyeE.jpg) |
+| `assets/artwork/dawntrail.png` | Dawntrail wordmark. [Official promotional site](https://na.finalfantasyxiv.com/dawntrail/) · [1280 × 640 original](https://lds-img.finalfantasyxiv.com/promo/h/P/vlB4zV5DeQaEK3K8BN2Qr975YU.png) |
+| `assets/artwork/pictomancer.jpg` | Pictomancer job guide tile. [Official promotional site](https://na.finalfantasyxiv.com/dawntrail/media/) · [1920 × 1080 original](https://lds-img.finalfantasyxiv.com/promo/h/4/cpJRO43YYdmNhMWiUUSB8OMF_c.jpg) |
 
-The bundled files retain the original image data. The launcher frames the illustrated side of each wallpaper to fit the window, with copyright credit beside the expansion title. At startup it decodes the selected background on a worker thread. It caches each decoded image the first time it appears and uses the same local assets with or without a connection.
+The bundled files retain the original image data. Home frames each scene to fit the window and displays the copyright credit on the expansion banner. The launcher decodes the selected background on a worker thread and retains it for reuse. The header, expansion banners, Crossroads and Pictomancer are available offline. Online, the launcher can replace the two promotional tiles with current event links and images from the [Lodestone](https://na.finalfantasyxiv.com/lodestone/).
 
 ## Character images at runtime
 

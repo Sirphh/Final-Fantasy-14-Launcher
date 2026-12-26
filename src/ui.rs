@@ -6,10 +6,16 @@ use crate::{
 };
 
 mod character;
-mod cinematic;
+mod header;
+mod home;
+mod launch;
+mod news;
 mod setup;
 mod updates;
 pub(crate) use character::CharacterView;
+use header::Menu;
+pub(crate) use header::OpenMenu;
+pub(crate) use launch::Integrity;
 pub(crate) use setup::Wizard;
 pub(crate) use updates::Updates;
 
@@ -65,6 +71,7 @@ impl Palette {
     fn card(&self) -> Div {
         div()
             .bg(rgb(self.surface))
+            .rounded(px(8.))
             .border_1()
             .border_color(rgb(self.rule))
             .p_4()
@@ -79,9 +86,10 @@ impl Palette {
             .id(id)
             .tab_index(0)
             .cursor_pointer()
-            .rounded(px(2.))
+            .rounded(px(6.))
             .border_1()
             .border_color(transparent_black())
+            .active(|s| s.opacity(0.8))
             .focus(|s| s.border_color(rgb(self.focus)))
     }
 
@@ -311,7 +319,7 @@ impl Launcher {
     }
 
     fn hero(&self, height: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let title_size = if height < 210. {
+        let title_size = if height < 240. {
             26.
         } else if height < 270. {
             35.
@@ -383,6 +391,7 @@ impl Launcher {
                     .top_0()
                     .h_full()
                     .w(relative(if full_bleed { 0.69 } else { 0.63 }))
+                    .overflow_hidden()
                     .when(!full_bleed, |s| s.px_5().py_4())
                     .child(visual),
             )
@@ -409,7 +418,7 @@ impl Launcher {
                     .h_full()
                     .w(relative(0.42))
                     .pl_7()
-                    .pb_9()
+                    .pb(px(50.))
                     .flex()
                     .flex_col()
                     .justify_center()
@@ -436,48 +445,49 @@ impl Launcher {
             });
 
         let count = self.promotions.features.len();
-        hero.when(count > 1, |element| {
-            element.child(
-                div()
-                    .absolute()
-                    .left(px(28.))
-                    .bottom(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        palette
-                            .button("previous-feature", "‹")
-                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
-                    )
-                    .child(text(
-                        format!("{} / {count}", self.feature + 1),
-                        11.,
-                        palette.muted,
-                    ))
-                    .child(
-                        palette
-                            .button("next-feature", "›")
-                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
-                    )
-                    .child(
-                        palette
-                            .button(
-                                "pause-feature",
-                                if self.feature_paused {
-                                    "Resume"
-                                } else {
-                                    "Pause"
-                                },
-                            )
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.feature_paused = !s.feature_paused;
-                                s.feature_changed = Instant::now();
-                                cx.notify();
-                            })),
-                    ),
-            )
-        })
+        hero.child(home::media_frame(palette))
+            .when(count > 1, |element| {
+                element.child(
+                    div()
+                        .absolute()
+                        .left(px(28.))
+                        .bottom(px(16.))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            palette
+                                .button("previous-feature", "‹")
+                                .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
+                        )
+                        .child(text(
+                            format!("{} / {count}", self.feature + 1),
+                            11.,
+                            palette.muted,
+                        ))
+                        .child(
+                            palette
+                                .button("next-feature", "›")
+                                .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
+                        )
+                        .child(
+                            palette
+                                .button(
+                                    "pause-feature",
+                                    if self.feature_paused {
+                                        "Resume"
+                                    } else {
+                                        "Pause"
+                                    },
+                                )
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.feature_paused = !s.feature_paused;
+                                    s.feature_changed = Instant::now();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
     }
 
     fn news(&self, layout: NewsLayout, palette: &Palette, cx: &mut Context<Self>) -> Div {
@@ -792,13 +802,17 @@ impl Launcher {
             }
         }
         body = body.child(palette.line().my_2());
-        if let Some(patch) = &self.promotions.patch {
-            body.child(palette.cap("LATEST PUBLISHED PATCH"))
-                .child(palette.link(
-                    "latest-patch",
-                    format!("{} ↗", patch.title),
-                    patch.url.clone(),
-                ))
+        if let Some(patch) = self.promotions.patches.first() {
+            body.child(palette.cap(if self.promotions.cached {
+                "CACHED PATCH NOTES"
+            } else {
+                "LATEST PUBLISHED PATCH"
+            }))
+            .child(palette.link(
+                "latest-patch",
+                format!("{} ↗", patch.title),
+                patch.url.clone(),
+            ))
         } else {
             body.child(palette.link("patch-archive", "Patch notes ↗", PATCHES))
         }
@@ -1052,19 +1066,19 @@ impl Launcher {
             } => div()
                 .flex()
                 .flex_col()
-                .gap_3()
+                .gap(px(if stacked { 8. } else { 12. }))
                 .child(
                     div()
                         .flex()
                         .when(stacked, |fields| fields.flex_col())
-                        .gap_3()
+                        .gap(px(if stacked { 8. } else { 12. }))
                         .child(field("Square Enix ID", username))
                         .child(field("Password", password)),
                 )
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .when(!stacked, |fields| fields.flex_wrap())
                         .when(stacked, |fields| fields.flex_col())
                         .gap_2()
                         .child(
@@ -1077,7 +1091,9 @@ impl Launcher {
                                     },
                                     *use_otp,
                                 )
-                                .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
+                                .when(stacked, |button| {
+                                    button.flex_none().min_h(px(34.)).text_size(px(13.))
+                                })
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     if let Some(Prompt::Account { use_otp, .. }) = s
                                         .sign_in
@@ -1101,7 +1117,7 @@ impl Launcher {
                                         trial,
                                     )
                                     .when(stacked, |button| {
-                                        button.min_h(px(42.)).text_size(px(15.))
+                                        button.flex_none().min_h(px(34.)).text_size(px(13.))
                                     })
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         if let Some(Prompt::Account {
@@ -1121,6 +1137,7 @@ impl Launcher {
                 ),
             Prompt::Otp { code, .. } => div()
                 .flex()
+                .when(stacked, |row| row.flex_col())
                 .max_w(px(320.))
                 .child(field("Authenticator code", code)),
         };
@@ -1130,13 +1147,13 @@ impl Launcher {
             })
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(if stacked { 8. } else { 12. }))
             .child(serif(
                 match prompt {
                     Prompt::Account { .. } => "Sign in to Square Enix",
                     Prompt::Otp { .. } => "One-time password",
                 },
-                26.,
+                if stacked { 20. } else { 26. },
                 palette.ink,
             ))
             .when(matches!(prompt, Prompt::Otp { .. }), |form| {
@@ -1159,7 +1176,7 @@ impl Launcher {
                     )
                     .map(|button| {
                         if stacked {
-                            button.h(px(54.)).text_size(px(18.))
+                            button.flex_none().h(px(44.)).text_size(px(17.))
                         } else {
                             button.max_w(px(158.))
                         }
@@ -1420,9 +1437,10 @@ impl Launcher {
                 self.session == Session::SteamUnconfirmed && !self.alert,
                 |status| status.child(self.report_button("report-timeout", palette, cx)),
             )
-            .when_some(self.steam_files(), |status, files| {
-                status.child(self.steam_hint(files, palette, cx))
-            })
+            .when_some(
+                self.steam_files().filter(|_| self.layout_draft.is_some()),
+                |status, files| status.child(self.steam_hint(files, palette, cx)),
+            )
             .when_some(self.sign_in.as_ref(), |s, state| {
                 s.when_some(state.progress, |row, progress| {
                     row.child(div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
@@ -1594,6 +1612,101 @@ impl Launcher {
                 .on_click(cx.listener(move |s, _, _, cx| s.pick(field, cx))),
         )
     }
+    fn game_options(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let engine = self.cfg.native_backend;
+        let integrated = self.cfg.uses_integrated_sign_in();
+        let cards = div().flex().gap_3();
+        let cards = if compact {
+            cards.flex_col()
+        } else {
+            cards.items_start()
+        };
+        let card = || palette.card().flex_1();
+        let left = card()
+            .child(palette.heading(
+                "Play options",
+                "Choose who handles account verification and updates.",
+            ))
+            .child(palette.cap("LAUNCHER ENGINE"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(palette.pair("Official", !engine).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = false; c.integrated_login = false; }, cx)),
+                    ))
+                    .child(palette.pair("External XIVLauncher.Core", engine && !integrated).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = false; }, cx)),
+                    ))
+                    .child(palette.pair("Integrated sign-in", integrated).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = true; }, cx)),
+                    )),
+            )
+            .child(text(
+                "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM].",
+                13.,
+                palette.muted,
+            ))
+            .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
+            .child(palette.line())
+            .child(palette.cap("STEAM LIBRARY ENTRY"))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(palette.pair("Full Game", !self.cfg.steam_trial).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = false, cx)),
+                    ))
+                    .child(palette.pair("Free Trial", self.cfg.steam_trial).on_click(
+                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = true, cx)),
+                    )),
+            )
+            .child(text(
+                "Select the library entry that matches your Steam service account.",
+                13.,
+                palette.muted,
+            ));
+        let right =
+            card()
+                .child(palette.heading(
+                    "Square Enix Windows edition",
+                    "Use the same Wine prefix for installation and play.",
+                ))
+                .child(self.field_row(
+                    Field::Prefix,
+                    "Wine prefix",
+                    "Wine default ($WINEPREFIX or ~/.wine)",
+                    palette,
+                    cx,
+                ))
+                .child(self.field_row(
+                    Field::Boot,
+                    "Installed boot executable",
+                    "Detect in the standard install folder",
+                    palette,
+                    cx,
+                ))
+                .child(self.field_row(
+                    Field::Setup,
+                    "Website installer",
+                    "Select your downloaded ffxivsetup.exe",
+                    palette,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(palette.button("run-setup", "Run installer").on_click(
+                            cx.listener(|s, _, _, cx| s.launch(LaunchMode::Installer, cx)),
+                        ))
+                        .child(palette.link("download", "Official download  ↗", DOWNLOAD)),
+                );
+        cards.child(left).child(right)
+    }
+
     fn settings(
         &self,
         width: f32,
@@ -1701,97 +1814,6 @@ impl Launcher {
                             )
                     })),
             );
-        let engine = self.cfg.native_backend;
-        let integrated = self.cfg.uses_integrated_sign_in();
-        let cards = div().flex().gap_3();
-        let cards = if compact {
-            cards.flex_col()
-        } else {
-            cards.items_start()
-        };
-        let card = || palette.card().flex_1();
-        let left = card()
-            .child(palette.heading(
-                "Play options",
-                "Choose who handles account verification and updates.",
-            ))
-            .child(palette.cap("LAUNCHER ENGINE"))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(palette.pair("Official", !engine).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = false; c.integrated_login = false; }, cx)),
-                    ))
-                    .child(palette.pair("External XIVLauncher.Core", engine && !integrated).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = false; }, cx)),
-                    ))
-                    .child(palette.pair("Integrated sign-in", integrated).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = true; }, cx)),
-                    )),
-            )
-            .child(text(
-                "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM].",
-                13.,
-                palette.muted,
-            ))
-            .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
-            .child(palette.line())
-            .child(palette.cap("STEAM LIBRARY ENTRY"))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(palette.pair("Full Game", !self.cfg.steam_trial).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = false, cx)),
-                    ))
-                    .child(palette.pair("Free Trial", self.cfg.steam_trial).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| c.steam_trial = true, cx)),
-                    )),
-            )
-            .child(text(
-                "Select the library entry that matches your Steam service account.",
-                13.,
-                palette.muted,
-            ));
-        let right =
-            card()
-                .child(palette.heading(
-                    "Square Enix Windows edition",
-                    "Use the same Wine prefix for installation and play.",
-                ))
-                .child(self.field_row(
-                    Field::Prefix,
-                    "Wine prefix",
-                    "Wine default ($WINEPREFIX or ~/.wine)",
-                    palette,
-                    cx,
-                ))
-                .child(self.field_row(
-                    Field::Boot,
-                    "Installed boot executable",
-                    "Detect in the standard install folder",
-                    palette,
-                    cx,
-                ))
-                .child(self.field_row(
-                    Field::Setup,
-                    "Website installer",
-                    "Select your downloaded ffxivsetup.exe",
-                    palette,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .items_center()
-                        .child(palette.button("run-setup", "Run installer").on_click(
-                            cx.listener(|s, _, _, cx| s.launch(LaunchMode::Installer, cx)),
-                        ))
-                        .child(palette.link("download", "Official download  ↗", DOWNLOAD)),
-                );
         div()
             .flex()
             .flex_col()
@@ -1822,7 +1844,7 @@ impl Launcher {
             .when(self.layout_draft.is_none(), |settings| {
                 settings.child(self.artwork_options(appearance_columns, palette, cx))
             })
-            .child(cards.child(left).child(right))
+            .child(self.game_options(compact, palette, cx))
             .child(self.update_settings(palette, cx))
             .child(
                 div()
@@ -1949,6 +1971,9 @@ impl Launcher {
                     )
                     .child(self.draft_home(layout, width, size.height.into(), palette, cx)),
             ),
+            Page::News | Page::Patches | Page::Manage | Page::GameSettings => {
+                unreachable!("only available in the main layout")
+            }
             Page::Worlds => (
                 ElementId::from("worlds-scroll"),
                 self.worlds_page(width, palette, cx),
@@ -2028,6 +2053,8 @@ impl Render for Launcher {
             self.pinned_anchor.scroll_to(window, cx);
             window.request_animation_frame();
         }
+        let client = matches!(window.window_decorations(), Decorations::Client { .. })
+            && !window.is_fullscreen();
         let size = window.viewport_size();
         let palette = Palette::for_theme(self.cfg.theme);
         div()
@@ -2042,12 +2069,23 @@ impl Render for Launcher {
             .tab_group()
             .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
                 match event.keystroke.key.as_str() {
+                    key @ ("up" | "down") => {
+                        if let Some(menu) = &s.menu {
+                            menu.step(key == "up", w);
+                            cx.stop_propagation();
+                        }
+                    }
+                    "escape" if s.menu.is_some() => {
+                        s.dismiss_menu(w, cx);
+                        cx.stop_propagation();
+                    }
                     key @ ("escape" | "enter")
                         if s.page == Page::Character && s.character_key(key, w, cx) =>
                     {
                         cx.stop_propagation()
                     }
                     "tab" => {
+                        s.dismiss_menu(w, cx);
                         if event.keystroke.modifiers.shift {
                             w.focus_prev()
                         } else {
@@ -2080,20 +2118,19 @@ impl Render for Launcher {
                         cx.stop_propagation();
                     }
                     "escape" if s.page != Page::Home => s.navigate(Page::Home, cx),
-                    "escape" if s.news_open => {
-                        s.news_open = false;
-                        cx.notify();
-                    }
                     _ => {}
                 }
             }))
             .child(if let Some(wizard) = &self.wizard {
-                self.setup_wizard(wizard, palette, cx)
+                self.setup_wizard(wizard, client, palette, cx)
             } else {
                 match self.layout_draft {
                     Some(layout) => self.draft_shell(layout, size, palette, cx),
-                    None => self.cinematic(size, palette, cx),
+                    None => self.launcher_shell(size, client, palette, cx),
                 }
+            })
+            .when(client && !window.is_maximized(), |root| {
+                root.children(header::resize_handles())
             })
     }
 }

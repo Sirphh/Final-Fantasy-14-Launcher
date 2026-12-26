@@ -255,7 +255,7 @@ impl Launcher {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if !self.cfg.characters.show_on_home || self.news_open || self.sign_in.is_some() {
+        if !self.cfg.characters.show_on_home || self.sign_in.is_some() {
             return None;
         }
         let id = self.cfg.characters.primary()?;
@@ -405,24 +405,27 @@ impl Launcher {
             .border_r_1()
             .border_color(translucent(palette.muted, 0.29))
             .bg(rgb(palette.canvas))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pl_1()
-                    .child(img(self.emblem.clone()).size(px(25.)))
-                    .child(serif("Aethergate", 20., palette.ink))
-                    .when(self.offline, |row| {
-                        row.child(text("Offline", 11., palette.muted).ml_auto())
-                    }),
-            )
-            .child(self.navigation(
-                false,
-                ((width - 2. * inset) / 298.).clamp(0.87, 1.06),
-                palette,
-                cx,
-            ))
+            .when(self.layout_draft.is_some(), |sidebar| {
+                sidebar
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .pl_1()
+                            .child(img(self.emblem.clone()).size(px(25.)))
+                            .child(serif("Aethergate", 20., palette.ink))
+                            .when(self.offline, |row| {
+                                row.child(text("Offline", 11., palette.muted).ml_auto())
+                            }),
+                    )
+                    .child(self.navigation(
+                        false,
+                        ((width - 2. * inset) / 298.).clamp(0.87, 1.06),
+                        palette,
+                        cx,
+                    ))
+            })
             .child(
                 div()
                     .mt_3()
@@ -690,7 +693,7 @@ struct Hint {
     theme: Theme,
 }
 
-fn hint(
+pub(super) fn hint(
     theme: Theme,
     title: impl Into<String>,
     lines: Vec<String>,
