@@ -2,6 +2,25 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [0.4.0] - 2026-12-26
+
+Home now puts Play, sign-in and patch progress beside an expansion carousel and Lodestone headlines. Use the top bar to open News or Patch Notes, including saved entries when offline. On Wayland, you can drag the artwork to move the window and click the tabs to switch pages.
+
+Choose your Steam or Square Enix Windows edition from the account menu. Manage Game shows the detected build and runtime. Integrity Check reads the build marker and selected file headers without modifying your installation.
+
+### Added
+
+- Redesign Home with a dedicated launch panel, featured events and a Patch Notes tab
+
+### Changed
+
+- Pin one Lodestone world on Home with last-known status and direct navigation
+- Copy allowlisted launch diagnostics without modifying shortcuts or settings
+- Show Steam entry and installation checks beside Play
+- Wait for a confirmed FFXIV process after external Steam Play
+
+**Full changelog:** [v0.3.2...v0.4.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.3.2...v0.4.0)
+
 ## [0.3.2] - 2026-12-16
 
 ### Added
