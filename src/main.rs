@@ -1,13 +1,18 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod artwork;
 mod bulletin;
 mod cli;
+mod files;
 mod game_process;
 mod install;
 mod lodestone;
 mod report;
 mod session;
+#[cfg_attr(windows, path = "setup/skip.rs")]
 mod setup;
 mod sign_in;
+#[cfg(unix)]
 mod steam_sign_in;
 mod theme;
 mod ui;
@@ -17,7 +22,9 @@ mod worlds;
 use ffxiv_native_launcher::core::{
     CommandSpec, Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
 };
-use ffxiv_native_launcher::integrated::{self, Event, Response};
+use ffxiv_native_launcher::integrated::Response;
+#[cfg(unix)]
+use ffxiv_native_launcher::integrated::{self, Event};
 use game_process::Observation;
 use gpui::{prelude::*, *};
 use session::Session;
@@ -30,7 +37,7 @@ use std::{
 };
 
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
-const HELP: &str = "Aethergate — unofficial Linux launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
+const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const WORLD_INTERVAL: Duration = Duration::from_secs(180);
 const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
@@ -135,6 +142,7 @@ struct Launcher {
 }
 
 struct SignIn {
+    #[cfg(unix)]
     attempt: Instant,
     responses: mpsc::Sender<Response>,
     prompt: Option<Prompt>,
@@ -145,6 +153,7 @@ struct SignIn {
     details: String,
 }
 
+#[cfg_attr(windows, allow(dead_code))] // Prompts require the Unix companion.
 enum Prompt {
     Account {
         id: u32,
@@ -617,13 +626,7 @@ impl Launcher {
                 Ok(None) => return,
                 Err(e) => {
                     let _ = view.update(cx, |s, cx| {
-                        s.status(
-                            format!(
-                                "Couldn't open the file chooser: {e}. Check your desktop portal."
-                            ),
-                            true,
-                            cx,
-                        );
+                        s.status(format!("Couldn't open the file chooser: {e}"), true, cx);
                     });
                     return;
                 }
@@ -759,13 +762,17 @@ impl Launcher {
                     view.steam_attempt = (edition == Edition::Steam).then_some(cfg);
                     view.launch_planned(label, Some(edition), move || plan, cx);
                 } else {
+                    #[cfg(unix)]
                     view.start_sign_in(cfg, cx);
+                    #[cfg(windows)]
+                    unreachable!("Windows always uses an external launcher");
                 }
             });
         })
         .detach();
     }
 
+    #[cfg(unix)]
     fn start_sign_in(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
         if self.page == Page::Character {
             self.navigate(Page::Home, cx);
@@ -858,6 +865,7 @@ impl Launcher {
         .detach();
     }
 
+    #[cfg(unix)]
     fn sign_in_event(
         &mut self,
         event: Event,
@@ -1106,6 +1114,7 @@ fn launcher_label(cfg: &LauncherConfig, mode: LaunchMode) -> &'static str {
         LaunchMode::Official => "Square Enix launcher",
         LaunchMode::Installer => "Square Enix installer",
         LaunchMode::Native if cfg.edition == Edition::Steam => "Steam",
+        LaunchMode::Native if cfg!(windows) => "XIVLauncher",
         LaunchMode::Native => "XIVLauncher.Core",
     }
 }
@@ -1125,6 +1134,7 @@ fn download_size(bytes: u64) -> String {
     unreachable!()
 }
 
+#[cfg(unix)]
 fn format_remaining_time(seconds: u64) -> String {
     if seconds < 60 {
         format!("{seconds}s")
@@ -1157,6 +1167,7 @@ fn main() -> ExitCode {
     match mode {
         cli::Start::Version => println!("Aethergate {}", env!("CARGO_PKG_VERSION")),
         cli::Start::Help => println!("{HELP}"),
+        #[cfg(unix)]
         cli::Start::SteamBridge(path) => {
             if let Err(error) = steam_sign_in::hold_entry(&path) {
                 eprintln!("Steam sign-in bridge: {error}");
@@ -1193,6 +1204,7 @@ fn main() -> ExitCode {
             offline,
             layout_drafts,
         } => {
+            #[cfg(unix)]
             if std::env::var_os("DISPLAY").is_none()
                 && std::env::var_os("WAYLAND_DISPLAY").is_none()
             {
@@ -1216,7 +1228,8 @@ fn main() -> ExitCode {
                 let bounds = Bounds::centered(None, initial, cx);
                 let opts = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_decorations: (!layout_drafts).then_some(WindowDecorations::Client),
+                    window_decorations: (cfg!(unix) && !layout_drafts)
+                        .then_some(WindowDecorations::Client),
                     window_min_size: Some(minimum),
                     app_id: Some("aethergate".into()),
                     titlebar: Some(TitlebarOptions {

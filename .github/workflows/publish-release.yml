@@ -29,9 +29,9 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       commit: ${{ steps.prepare.outputs.commit }}
@@ -69,10 +69,7 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           printf '### Candidate v%s at `%s`\n' "$version" "$commit" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: ./.github/actions/check
-      - uses: ./.github/actions/linux-packages
-
-      - name: Bundle the verified source commit
+      - name: Bundle the candidate commit
         run: |
           git diff --exit-code HEAD
           git bundle create "$RUNNER_TEMP/release-source/candidate.bundle" HEAD "^$GITHUB_SHA"
@@ -83,9 +80,48 @@ jobs:
           path: ${{ runner.temp }}/release-source/
           if-no-files-found: error
 
+  check:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - &candidate
+        uses: ./.github/actions/release-source
+        with:
+          attempt: ${{ needs.prepare.outputs.attempt }}
+          commit: ${{ needs.prepare.outputs.commit }}
+      - uses: ./.github/actions/check
+      - run: git diff --exit-code HEAD
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - *candidate
+      - uses: ./.github/actions/linux-packages
+
+  windows:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 60
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - *candidate
+      - uses: ./.github/actions/windows-package
+
   publish:
     if: inputs.dry_run == false
-    needs: build
+    needs: [prepare, check, linux, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -98,25 +134,35 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: aethergate-release-source-${{ needs.build.outputs.attempt }}
+          name: aethergate-release-source-${{ needs.prepare.outputs.attempt }}
           path: ${{ runner.temp }}/release-source
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: aethergate-linux-x86_64-${{ needs.build.outputs.attempt }}
+          name: aethergate-linux-x86_64-${{ needs.linux.outputs.attempt }}
           path: ${{ runner.temp }}/aethergate/packages
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: aethergate-windows-x86_64-${{ needs.windows.outputs.attempt }}
+          path: ${{ runner.temp }}/aethergate/packages
+
+      - name: Combine the platform checksums
+        run: |
+          cd "$RUNNER_TEMP/aethergate/packages"
+          cat SHA256SUMS.windows >> SHA256SUMS
 
       - name: Verify artifacts and update Git refs
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
           GIT_TERMINAL_PROMPT: 0
-          VERSION: ${{ needs.build.outputs.version }}
-          CANDIDATE: ${{ needs.build.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CANDIDATE: ${{ needs.prepare.outputs.commit }}
         run: bash .github/scripts/publish.sh push
 
       - name: Upload assets to a draft and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-          CANDIDATE: ${{ needs.build.outputs.commit }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CANDIDATE: ${{ needs.prepare.outputs.commit }}
         run: bash .github/scripts/publish.sh publish

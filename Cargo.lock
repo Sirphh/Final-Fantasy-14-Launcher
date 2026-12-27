@@ -1642,6 +1642,7 @@ version = "0.4.0"
 dependencies = [
  "async-channel 2.5.0",
  "chrono",
+ "embed-resource",
  "gpui",
  "html5ever",
  "image",
@@ -1658,6 +1659,8 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "url",
+ "windows-registry 0.5.3",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

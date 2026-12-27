@@ -1,12 +1,11 @@
-use std::{
-    env, fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-};
+#[cfg(unix)]
+use ffxiv_native_launcher::core::SteamClient;
+use std::{env, fs, path::Path, process::Command};
+#[cfg(unix)]
+use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
 use ffxiv_native_launcher::core::{
-    Edition, LaunchMode, LauncherConfig, SteamClient, Theme, build_command, config_path,
+    Edition, LaunchMode, LauncherConfig, Theme, build_command, config_path,
 };
 
 // Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
@@ -22,9 +21,17 @@ fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
     for dir in ["bin", "home", "config"] {
         fs::create_dir(root.join(dir)).unwrap();
     }
-    let output = Command::new(env::current_exe().unwrap())
+    let mut command = Command::new(env::current_exe().unwrap());
+    command.env_clear();
+    #[cfg(windows)]
+    command
+        .env("SystemRoot", env::var_os("SystemRoot").unwrap())
+        .env("APPDATA", root.join("config"))
+        .env("LOCALAPPDATA", root.join("local"))
+        .env("ProgramFiles(x86)", root.join("Program Files (x86)"))
+        .env("ProgramFiles", root.join("Program Files"));
+    let output = command
         .args(["--exact", name, "--nocapture"])
-        .env_clear()
         .env(CHILD, name)
         .env("HOME", root.join("home"))
         .env("PATH", root.join("bin"))
@@ -214,6 +221,7 @@ fn setup_save_preserves_existing_settings_and_rejects_stale_reviews() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn explicit_flatpak_steam_selection_keeps_the_matching_library_entry() {
     isolated(
@@ -244,16 +252,20 @@ fn explicit_flatpak_steam_selection_keeps_the_matching_library_entry() {
     );
 }
 
+#[cfg(unix)]
 fn script(path: PathBuf, body: &str) -> PathBuf {
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     path
 }
 
+#[cfg(unix)]
 const STEAM: &str = "com.valvesoftware.Steam";
+#[cfg(unix)]
 const XIV: &str = "dev.goats.xivlauncher";
 
 // Only the exact installed-ref query may succeed. No real Flatpak call is possible.
+#[cfg(unix)]
 fn flatpak(root: &Path, id: &str) -> PathBuf {
     script(
         root.join("bin/flatpak"),
@@ -264,6 +276,7 @@ printf '%s\n' 'app/{id}/x86_64/stable'"#
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn steam_prefers_executable_on_path_and_selects_trial_app_id() {
     isolated(
@@ -287,6 +300,7 @@ fn steam_prefers_executable_on_path_and_selects_trial_app_id() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn steam_flatpak_requires_the_installed_app_not_just_flatpak() {
     isolated(
@@ -315,6 +329,7 @@ fn steam_flatpak_requires_the_installed_app_not_just_flatpak() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn custom_steam_is_a_single_executable_and_never_silently_replaced() {
     isolated(
@@ -343,6 +358,7 @@ fn custom_steam_is_a_single_executable_and_never_silently_replaced() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn native_mode_prefers_xlm_via_steam_for_steam_accounts() {
     isolated(
@@ -371,6 +387,7 @@ fn native_mode_prefers_xlm_via_steam_for_steam_accounts() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn website_install_and_play_validate_files_and_share_the_prefix() {
     isolated(
@@ -466,4 +483,60 @@ wine_prefix = '/my/prefix'
     assert!(!config.automatic_update_checks);
     let expected: toml::Value = toml::from_str(&new).unwrap();
     assert_eq!(toml::Value::try_from(config).unwrap(), expected);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_routes_and_preferences() {
+    isolated("windows_routes_and_preferences", |root| {
+        let boot = root.join("Program Files (x86)/SquareEnix/FINAL FANTASY XIV - A Realm Reborn/boot/ffxivboot64.exe");
+        let setup = root.join("Downloads & Games/ffxivsetup_ft.exe");
+        let steam = root.join("Custom Steam/Steam.exe");
+        let xiv = root.join("local/XIVLauncher/XIVLauncher.exe");
+        for executable in [&boot, &setup, &steam, &xiv] {
+            fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            fs::write(executable, []).unwrap();
+        }
+        let mut cfg = LauncherConfig {
+            edition: Edition::Windows,
+            steam_command: steam.clone(),
+            official_installer: Some(setup.clone()),
+            ..Default::default()
+        };
+        cfg.save_setup(None).unwrap();
+        assert_eq!(
+            config_path().unwrap(),
+            root.join("config/ffxiv-native-launcher/config.toml")
+        );
+        assert_eq!(LauncherConfig::try_load().unwrap(), cfg);
+        for (mode, expected) in [
+            (LaunchMode::Installer, &setup),
+            (LaunchMode::Official, &boot),
+        ] {
+            let plan = build_command(&cfg, mode).unwrap();
+            assert_eq!(&plan.program, expected);
+            assert_eq!(plan.current_dir.as_deref(), expected.parent());
+            assert!(plan.args.is_empty() && plan.env.is_empty());
+        }
+        cfg.official_launcher = Some(setup);
+        cfg.official_installer = Some(boot);
+        assert!(build_command(&cfg, LaunchMode::Official).is_err());
+        assert!(build_command(&cfg, LaunchMode::Installer).is_err());
+        cfg.native_backend = true;
+        cfg.integrated_login = true;
+        assert!(!cfg.uses_integrated_sign_in());
+        assert_eq!(
+            build_command(&cfg, LaunchMode::Native).unwrap().program,
+            xiv
+        );
+        cfg.edition = Edition::Steam;
+        for (trial, id) in [(false, "39210"), (true, "312060")] {
+            cfg.steam_trial = trial;
+            for mode in [LaunchMode::Steam, LaunchMode::Native] {
+                let plan = build_command(&cfg, mode).unwrap();
+                assert_eq!(plan.program, steam);
+                assert_eq!(plan.args, ["-applaunch", id]);
+            }
+        }
+    });
 }

@@ -1,8 +1,7 @@
 use std::{
     collections::HashSet,
-    env, fs,
+    fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
     sync::{Mutex, OnceLock},
     thread,
@@ -147,11 +146,7 @@ struct Cache(Option<PathBuf>);
 
 impl Default for Cache {
     fn default() -> Self {
-        let root = env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
-        Self(root.map(|path| path.join("ffxiv-native-launcher/characters/v1")))
+        Self(crate::files::cache_root().map(|path| path.join("characters/v1")))
     }
 }
 
@@ -162,11 +157,7 @@ fn image_key(url: &str) -> String {
 impl Cache {
     fn read(&self, key: &str, limit: u64, ttl: Option<Duration>) -> Option<Vec<u8>> {
         let path = self.0.as_ref()?.join(key);
-        let file = fs::File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .ok()?;
+        let file = crate::files::open_cache(path).ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() || metadata.len() > limit {
             return None;
@@ -184,10 +175,10 @@ impl Cache {
             .0
             .as_ref()
             .ok_or_else(|| io::Error::other("No cache directory"))?;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(root)?;
+        let mut directory = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
+        directory.recursive(true).create(root)?;
         let mut file = tempfile::NamedTempFile::new_in(root)?;
         file.write_all(bytes)?;
         file.persist(root.join(key))?;
@@ -772,7 +763,9 @@ mod tests {
         cache
             .write(&key, include_bytes!("../../../assets/crystal.png"))
             .unwrap();
-        fs::File::open(dir.path().join(key))
+        fs::File::options()
+            .write(true)
+            .open(dir.path().join(key))
             .unwrap()
             .set_modified(UNIX_EPOCH)
             .unwrap();

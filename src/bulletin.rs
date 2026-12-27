@@ -1,11 +1,11 @@
 //! Public NA launcher headlines. Only validated public responses enter the disk cache.
 
 use serde_json::Value;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::{
-    env, fs,
+    fs,
     io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -124,11 +124,7 @@ pub(crate) fn read_body(reader: impl Read, limit: u64) -> Result<Vec<u8>, String
 }
 
 fn cache_path(name: &str) -> Option<PathBuf> {
-    let base = env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))?;
-    Some(base.join("ffxiv-native-launcher/news").join(name))
+    Some(crate::files::cache_root()?.join("news").join(name))
 }
 
 // Keep one bounded snapshot per feed. Re-parse on every read so cached links
@@ -168,10 +164,7 @@ fn with_snapshot<T>(
     });
     live.or_else(|error| {
         if let Some(path) = path
-            && let Ok(file) = fs::File::options()
-                .read(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-                .open(path)
+            && let Ok(file) = crate::files::open_cache(path)
             && file.metadata().is_ok_and(|m| m.is_file())
             && let Ok(bytes) = read_body(file, limit)
             && let Ok(parsed) = parse(&bytes)
@@ -186,6 +179,39 @@ pub fn fetch(offline: bool) -> Result<(Vec<Story>, bool), String> {
     cached_feed("headlines.json", FEED, MAX_BYTES, offline, parse_feed)
 }
 
+#[cfg(windows)]
+pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    use reqwest::{blocking::Client, redirect::Policy};
+    use std::{sync::OnceLock, time::Duration};
+    // Avoid a console window and external curl.exe lookup on Windows.
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    let client = CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .https_only(true)
+                .redirect(Policy::none())
+                .connect_timeout(Duration::from_secs(4))
+                .timeout(Duration::from_secs(6))
+                .user_agent(concat!("Aethergate/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let response = client
+        .get(url)
+        .send()
+        .map_err(|e| e.without_url().to_string())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Could not load the public feed ({})",
+            response.status()
+        ));
+    }
+    read_body(response, limit)
+}
+
+#[cfg(unix)]
 pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     // -q must come first: never load user curlrc options (cookies, proxies with flags, etc.).
     let mut child = Command::new("curl")

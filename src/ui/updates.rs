@@ -1,5 +1,8 @@
 use super::*;
-use crate::update::{self, INSTALLED_VERSION, Installation, Package, Progress, Release, Staged};
+use crate::update::{self, INSTALLED_VERSION, Installation, Release};
+
+#[cfg(unix)]
+use crate::update::{Package, Progress, Staged};
 
 pub(crate) struct Updates {
     installation: Installation,
@@ -13,18 +16,23 @@ enum State {
     Checking,
     Current,
     Failed(String),
+    #[cfg(unix)]
     Downloading(Progress),
+    #[cfg(unix)]
     Ready(Staged),
+    #[cfg(unix)]
     Installing,
+    #[cfg(unix)]
     Installed(PathBuf),
 }
 
 impl Updates {
-    pub(crate) fn new(cx: &App) -> Self {
+    pub(crate) fn new(_cx: &App) -> Self {
         let installation = Installation::detect();
+        #[cfg(unix)]
         if let Installation::AppImage(Ok(target)) = &installation {
             let path = target.path.clone();
-            cx.background_executor()
+            _cx.background_executor()
                 .spawn(async move { update::desktop::repair(&path) })
                 .detach();
         }
@@ -40,10 +48,22 @@ impl Updates {
         &self.installation
     }
 
+    #[cfg(windows)]
+    pub(crate) fn installing(&self) -> bool {
+        false
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn in_progress(&self) -> bool {
+        false
+    }
+
+    #[cfg(unix)]
     pub(crate) fn installing(&self) -> bool {
         matches!(self.state, State::Installing)
     }
 
+    #[cfg(unix)]
     pub(crate) fn in_progress(&self) -> bool {
         matches!(
             self.state,
@@ -86,6 +106,7 @@ impl Launcher {
         .detach();
     }
 
+    #[cfg(unix)]
     fn download_update(&mut self, cx: &mut Context<Self>) {
         if self.offline || self.play_blocked() || !self.updates.can_check() {
             return;
@@ -131,6 +152,7 @@ impl Launcher {
         .detach();
     }
 
+    #[cfg(unix)]
     fn install_update(&mut self, cx: &mut Context<Self>) {
         if self.play_blocked() || !matches!(self.updates.state, State::Ready(_)) {
             return;
@@ -173,16 +195,21 @@ impl Launcher {
                 palette.online,
             ),
             State::Failed(error) => (error.clone(), palette.alert),
+            #[cfg(unix)]
             State::Downloading(progress) if progress.bytes == 0 => (
                 "Connecting to GitHub and reading SHA256SUMS…".into(),
                 palette.muted,
             ),
+            #[cfg(unix)]
             State::Downloading(_) => ("Downloading AppImage…".into(), palette.muted),
+            #[cfg(unix)]
             State::Ready(_) => (
                 "Download verified against SHA256SUMS.".into(),
                 palette.online,
             ),
+            #[cfg(unix)]
             State::Installing => ("Replacing the AppImage…".into(), palette.muted),
+            #[cfg(unix)]
             State::Installed(backup) => (
                 format!(
                     "Update installed. Reopen Aethergate when you’re ready. The previous AppImage is saved at {}.",
@@ -247,9 +274,13 @@ impl Launcher {
 
     fn update_release(&self, release: &Release, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let size = release.package.as_ref().map(|asset| asset.size);
+        #[cfg(unix)]
+        let installed = matches!(self.updates.state, State::Installed(_));
+        #[cfg(windows)]
+        let installed = false;
         let summary = format!(
             "{} {}{}",
-            if matches!(self.updates.state, State::Installed(_)) {
+            if installed {
                 "Installed version"
             } else {
                 "Available version"
@@ -311,6 +342,22 @@ impl Launcher {
             )))
     }
 
+    #[cfg(windows)]
+    fn update_actions(&self, release: &Release, palette: &Palette, _: &mut Context<Self>) -> Div {
+        let actions = div().flex().flex_col().gap_2();
+        if let Some(asset) = release.package.as_ref().filter(|_| release.downloadable()) {
+            actions.child(div().flex().child(palette.link("download-exe", "Download Windows .exe ↗", asset.browser_download_url.as_str())))
+                .child(text(format!("Verify {} against SHA256SUMS on GitHub. Close Aethergate before replacing the old executable. Your settings are stored separately.",asset.name),13.,palette.muted))
+        } else {
+            actions.child(text(
+                "The Windows executable or SHA256SUMS is unavailable for this release.",
+                13.,
+                palette.muted,
+            ))
+        }
+    }
+
+    #[cfg(unix)]
     fn update_actions(&self, release: &Release, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let actions = div().flex().flex_col().gap_2();
         let blocked_by_game = || {

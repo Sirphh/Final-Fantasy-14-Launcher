@@ -8,12 +8,13 @@ assets=(
     "Aethergate-$VERSION-x86_64.AppImage"
     "aethergate_${VERSION}-1_amd64.deb"
     "aethergate-$VERSION-1.x86_64.rpm"
+    "Aethergate-$VERSION-windows-x86_64.exe"
     SHA256SUMS
 )
 
 verify_assets() (
     cd "$RUNNER_TEMP/aethergate/packages"
-    sha256sum -- "${assets[@]:0:3}" | diff - SHA256SUMS
+    sha256sum -- "${assets[@]:0:${#assets[@]}-1}" | diff - SHA256SUMS
     sha256sum --check --strict SHA256SUMS
 )
 

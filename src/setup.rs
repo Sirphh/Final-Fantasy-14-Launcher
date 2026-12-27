@@ -1,13 +1,15 @@
+mod skip;
+pub use skip::{remember_skip, skipped};
 pub mod companion;
 
 use std::{
     collections::HashSet,
-    env, fs, io,
+    env, fs,
     path::{Path, PathBuf},
 };
 
 use ffxiv_native_launcher::{
-    core::{Edition, LaunchMode, LauncherConfig, SteamClient, build_command, config_path},
+    core::{Edition, LaunchMode, LauncherConfig, SteamClient, build_command},
     integrated,
 };
 
@@ -42,24 +44,6 @@ impl Engine {
             Self::External => "External XIVLauncher.Core",
             Self::Integrated => "Integrated sign-in",
         }
-    }
-}
-
-pub fn skipped() -> bool {
-    skip_path().is_ok_and(|path| path.is_file())
-}
-
-fn skip_path() -> io::Result<PathBuf> {
-    Ok(config_path()?.with_file_name("setup-skipped"))
-}
-
-pub fn remember_skip() -> io::Result<()> {
-    let path = skip_path()?;
-    fs::create_dir_all(path.parent().unwrap())?;
-    match fs::File::create_new(path) {
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error),
     }
 }
 

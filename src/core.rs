@@ -5,7 +5,6 @@ use std::{
     fs,
     io::{self, Write},
     num::NonZeroU32,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -13,6 +12,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::WindowsChild;
+
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+#[cfg(unix)]
 const STEAM_APP: &str = "com.valvesoftware.Steam";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,6 +200,14 @@ impl Default for LauncherConfig {
     }
 }
 
+fn private_file() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options
+}
+
 impl LauncherConfig {
     /// Compatibility loader. New callers should surface `try_load` errors instead.
     pub fn load() -> Self {
@@ -250,11 +266,9 @@ impl LauncherConfig {
             .parent()
             .ok_or_else(|| io::Error::other("No config directory"))?;
         fs::create_dir_all(parent)?;
-        let lock = fs::OpenOptions::new()
-            .write(true)
+        let lock = private_file()
             .create(true)
             .truncate(false)
-            .mode(0o600)
             .open(parent.join(".config.lock"))?;
         lock.lock()?;
         // Even a legacy load() that returned defaults must not discard invalid settings.
@@ -282,12 +296,7 @@ impl LauncherConfig {
         let (tmp, mut file) = loop {
             let seq = NEXT.fetch_add(1, Ordering::Relaxed);
             let tmp = parent.join(format!(".config.{}.{seq}.tmp", std::process::id()));
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp)
-            {
+            match private_file().create_new(true).open(&tmp) {
                 Ok(file) => break (tmp, file),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -297,6 +306,7 @@ impl LauncherConfig {
             .write_all(text.as_bytes())
             .and_then(|()| file.sync_all())
             .and_then(|()| {
+                drop(file);
                 if expected == Some(None) {
                     fs::hard_link(&tmp, &path)
                 } else {
@@ -305,7 +315,9 @@ impl LauncherConfig {
             });
         let _ = fs::remove_file(tmp);
         publish?;
-        fs::File::open(parent)?.sync_all()
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
     }
 
     fn edit_setup_settings(&self, original: &Self, text: &str) -> io::Result<String> {
@@ -335,6 +347,16 @@ impl LauncherConfig {
     }
 }
 
+#[cfg(windows)]
+pub fn config_path() -> io::Result<PathBuf> {
+    env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("ffxiv-native-launcher/config.toml"))
+        .ok_or_else(|| io::Error::other("APPDATA must be an absolute directory"))
+}
+
+#[cfg(unix)]
 pub fn config_path() -> std::io::Result<PathBuf> {
     if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(config_home)
@@ -361,29 +383,50 @@ impl CommandSpec {
     }
 
     /// Pass each argument unchanged, even when paths contain shell characters or spaces.
+    #[cfg(unix)]
     pub fn spawn(&self) -> Result<std::process::Child, String> {
         self.spawn_with_stdin(Stdio::null())
     }
 
+    #[cfg(unix)]
     pub(crate) fn spawn_with_stdin(&self, stdin: Stdio) -> Result<std::process::Child, String> {
+        self.command(stdin)
+            .spawn()
+            .map_err(|e| format!("Could not start {}: {e}", self.program.display()))
+    }
+
+    fn command(&self, stdin: Stdio) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args).envs(&self.env).stdin(stdin);
         if let Some(dir) = &self.current_dir {
             cmd.current_dir(dir);
         }
-        cmd.spawn()
-            .map_err(|e| format!("Could not start {}: {e}", self.program.display()))
+        cmd
     }
 }
 
+#[cfg(windows)]
+fn is_executable(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && path.is_file()
+}
+
+#[cfg(unix)]
 fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 fn on_path(name: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let name = if name.extension().is_none() {
+        name.with_extension("exe")
+    } else {
+        name.to_owned()
+    };
     env::split_paths(&env::var_os("PATH")?)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
+        .map(|dir| dir.join(name.as_os_str()))
         .find(|path| is_executable(path))
 }
 
@@ -403,6 +446,7 @@ pub(crate) fn resolve_program(program: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+#[cfg(unix)]
 fn flatpak_app(app: &str) -> Result<Option<CommandSpec>, String> {
     if let Some(flatpak) = on_path(Path::new("flatpak")) {
         // `info` queries local installations, unlike `remote-info`. A runtime or a
@@ -427,6 +471,7 @@ fn flatpak_app(app: &str) -> Result<Option<CommandSpec>, String> {
     Ok(None)
 }
 
+#[cfg(unix)]
 fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, String> {
     if let Some(path) = on_path(Path::new(binary)) {
         return Ok(CommandSpec::new(path));
@@ -439,6 +484,38 @@ fn installed_app(binary: &str, app: &str, hint: &str) -> Result<CommandSpec, Str
     ))
 }
 
+#[cfg(windows)]
+fn program_files() -> impl Iterator<Item = PathBuf> {
+    ["ProgramFiles(x86)", "ProgramFiles"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+#[cfg(windows)]
+impl SteamClient {
+    pub fn command(self) -> Result<CommandSpec, String> {
+        // A custom Steam install can be on any drive. Ignore stale registry entries.
+        let registered = windows_registry::CURRENT_USER
+            .open(r"Software\Valve\Steam")
+            .and_then(|key| key.get_string("SteamExe"))
+            .ok()
+            .map(PathBuf::from);
+        registered
+            .into_iter()
+            .chain(program_files().map(|root| root.join("Steam/steam.exe")))
+            .find(|path| path.is_absolute() && is_executable(path))
+            .or_else(|| on_path(Path::new("steam.exe")))
+            .map(CommandSpec::new)
+            .ok_or_else(|| {
+                "Install Steam or set steam_command to the full path of steam.exe in config.toml."
+                    .into()
+            })
+    }
+}
+
+#[cfg(unix)]
 impl SteamClient {
     /// Resolves the client without launching Steam or consulting the network.
     pub fn command(self) -> Result<CommandSpec, String> {
@@ -458,6 +535,15 @@ impl SteamClient {
 /// The explicit mode selects the backend; edition/native_backend are saved UI preferences.
 pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
     match mode {
+        #[cfg(windows)]
+        LaunchMode::Native if config.edition == Edition::Windows => env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("XIVLauncher/XIVLauncher.exe"))
+            .filter(|path| path.is_absolute() && is_executable(path))
+            .or_else(|| on_path(Path::new("XIVLauncher.exe")))
+            .map(CommandSpec::new)
+            .ok_or_else(|| "Install XIVLauncher or choose Official in Game Settings.".into()),
+        #[cfg(unix)]
         LaunchMode::Native if config.edition == Edition::Windows => {
             if let Some(path) = on_path(Path::new("xivlauncher-core")) {
                 return Ok(CommandSpec::new(path));
@@ -475,7 +561,19 @@ pub fn build_command(config: &LauncherConfig, mode: LaunchMode) -> Result<Comman
                 .extend(["-applaunch".into(), config.steam_app_id().into()]);
             Ok(plan)
         }
+        #[cfg(unix)]
         LaunchMode::Official | LaunchMode::Installer => wine_command(config, mode),
+        #[cfg(windows)]
+        LaunchMode::Official | LaunchMode::Installer => {
+            let target = if mode == LaunchMode::Installer {
+                config.installer()?
+            } else {
+                config.official_boot()?
+            };
+            let mut plan = CommandSpec::new(target);
+            plan.current_dir = plan.program.parent().map(Path::to_owned);
+            Ok(plan)
+        }
     }
 }
 
@@ -495,12 +593,9 @@ pub fn is_setup(path: &Path) -> bool {
     name.starts_with("ffxivsetup") && name.ends_with(".exe")
 }
 
-fn detect_boot(prefix: &Path) -> Option<PathBuf> {
-    for program_files in ["Program Files (x86)", "Program Files"] {
-        let root = prefix
-            .join("drive_c")
-            .join(program_files)
-            .join("SquareEnix");
+fn detect_boot(folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    for folder in folders {
+        let root = folder.join("SquareEnix");
         for install in [
             "FINAL FANTASY XIV - A Realm Reborn",
             "FINAL FANTASY XIV Online",
@@ -537,13 +632,44 @@ impl LauncherConfig {
     }
 
     pub fn uses_integrated_sign_in(&self) -> bool {
-        self.native_backend && self.integrated_login
+        cfg!(unix) && self.native_backend && self.integrated_login
     }
 
     pub fn steam_app_id(&self) -> &'static str {
         if self.steam_trial { "312060" } else { "39210" }
     }
 
+    fn installer(&self) -> Result<PathBuf, String> {
+        resolve_target(
+            self.official_installer.clone(),
+            "website installer (ffxivsetup.exe)",
+            is_setup,
+        )
+    }
+
+    pub fn official_boot(&self) -> Result<PathBuf, String> {
+        #[cfg(windows)]
+        let folders = program_files();
+        #[cfg(unix)]
+        let folders = {
+            let drive = self.resolve_wine_prefix()?.join("drive_c");
+            [
+                drive.join("Program Files (x86)"),
+                drive.join("Program Files"),
+            ]
+        };
+        resolve_target(
+            self.official_launcher
+                .clone()
+                .or_else(|| detect_boot(folders)),
+            "installed boot executable (ffxivboot.exe or ffxivboot64.exe)",
+            is_boot,
+        )
+    }
+}
+
+#[cfg(unix)]
+impl LauncherConfig {
     fn resolve_wine_prefix(&self) -> Result<PathBuf, String> {
         let prefix = self
             .wine_prefix
@@ -559,27 +685,15 @@ impl LauncherConfig {
     }
 
     pub fn wine_boot(&self) -> Result<PathBuf, String> {
-        self.resolve_boot(&self.resolve_wine_prefix()?)
+        self.official_boot()
     }
 
     pub fn wine_runner(&self) -> Result<PathBuf, String> {
         resolve_program(&self.wine_command).map_err(|e| format!("Wine: {e}"))
     }
-
-    fn resolve_boot(&self, prefix: &Path) -> Result<PathBuf, String> {
-        let target = self
-            .official_launcher
-            .clone()
-            .or_else(|| detect_boot(prefix));
-        resolve_wine_target(
-            target,
-            "installed boot executable (ffxivboot.exe or ffxivboot64.exe)",
-            is_boot,
-        )
-    }
 }
 
-fn resolve_wine_target(
+fn resolve_target(
     target: Option<PathBuf>,
     expected: &str,
     accepts_name: fn(&Path) -> bool,
@@ -594,16 +708,13 @@ fn resolve_wine_target(
     Ok(target)
 }
 
+#[cfg(unix)]
 fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec, String> {
     let prefix = config.resolve_wine_prefix()?;
     let target = if mode == LaunchMode::Installer {
-        resolve_wine_target(
-            config.official_installer.clone(),
-            "website installer (ffxivsetup.exe)",
-            is_setup,
-        )?
+        config.installer()?
     } else {
-        config.resolve_boot(&prefix)?
+        config.official_boot()?
     };
     let mut plan = CommandSpec::new(config.wine_runner()?);
     plan.env

@@ -1,0 +1,118 @@
+use serde::Deserialize;
+use zeroize::Zeroizing;
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Hello {
+        version: u32,
+        capabilities: Vec<Capability>,
+        steam_app_id: Option<u32>,
+    },
+    Status {
+        stage: Stage,
+    },
+    Account {
+        id: u32,
+    },
+    Otp {
+        id: u32,
+    },
+    Patch {
+        progress: Option<f64>,
+        bytes_per_second: Option<u64>,
+        remaining_bytes: Option<u64>,
+    },
+    Error {
+        code: Failure,
+    },
+    Cancelled,
+    GameStarted,
+    Finished,
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    Login,
+    Patch,
+    CancelPrompt,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Preparing,
+    Checking,
+    SigningIn,
+    StartingGame,
+}
+
+#[derive(Clone, Copy, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Failure {
+    Busy,
+    Setup,
+    Steam,
+    Login,
+    NoService,
+    NoTerms,
+    Maintenance,
+    BootConflict,
+    Patch,
+    PatchSpace,
+    Launch,
+    #[serde(other)]
+    Other,
+}
+
+impl Failure {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Busy => "Another integrated XIVLauncher.Core session is active.",
+            Self::Setup => {
+                "XIVLauncher.Core could not initialize. Check its setup in the external launcher."
+            }
+            Self::Steam => {
+                "XIVLauncher.Core could not initialize the selected Steam library entry."
+            }
+            Self::Login => {
+                "Sign-in failed. Check the account, password, one-time code, and connection."
+            }
+            Self::NoService => "Square Enix reported no eligible service account.",
+            Self::NoTerms => "Accept the current terms in the official launcher and retry.",
+            Self::Maintenance => "The login service is unavailable or in maintenance.",
+            Self::BootConflict => {
+                "XIVLauncher.Core reported a boot version conflict. Check the installation in the external launcher."
+            }
+            Self::Patch => {
+                "XIVLauncher.Core could not download, verify, or install the update. Check the game path, aria2, and connection."
+            }
+            Self::PatchSpace => "XIVLauncher.Core reported insufficient free space for the update.",
+            Self::Launch => {
+                "XIVLauncher.Core could not start the game or the game exited with an error. Check its Wine and game settings."
+            }
+            Self::Other => {
+                "XIVLauncher.Core reported an error. Open the external launcher to troubleshoot."
+            }
+        }
+    }
+}
+
+// Secret-bearing messages deliberately do not implement Debug.
+pub enum Response {
+    Account {
+        id: u32,
+        username: Zeroizing<String>,
+        password: Zeroizing<String>,
+        use_otp: bool,
+        free_trial: bool,
+    },
+    Otp {
+        id: u32,
+        code: Zeroizing<String>,
+    },
+    Cancel,
+}

@@ -1,10 +1,28 @@
 # Aethergate
 
-A native Linux front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts expansion artwork, Lodestone headlines and featured events beside the launch panel. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
+A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts expansion artwork, Lodestone headlines and featured events beside the launch panel. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
 
 ![Aethergate Home on Linux with Dawntrail artwork and Lodestone news](docs/home.png)
 
 ## Start
+
+### Windows x64
+
+Download `Aethergate-<version>-windows-x86_64.exe` from [the latest GitHub release](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases/latest). Save it somewhere you want to keep it and double-click the file. The standalone launcher needs no installer. This build is unsigned, so Windows SmartScreen may show a warning. To verify the download, compare the hash shown by PowerShell with the matching line in the release’s `SHA256SUMS` file.
+
+```powershell
+Get-FileHash .\Aethergate-*-windows-x86_64.exe -Algorithm SHA256
+```
+
+Choose the edition linked to your account in the **Setup wizard**.
+
+- **Steam** opens your linked Full Game or Free Trial entry in the Windows Steam client. Aethergate looks for Steam in the registry, Program Files and `PATH`. You can set `steam_command` to an absolute path to `steam.exe` in your settings.
+- **Square Enix Windows → Official** runs the installed launcher directly. Aethergate checks the SquareEnix folders under both Program Files directories. For a custom installation, choose **Game Settings → Installed boot executable** and select `ffxivboot.exe` or `ffxivboot64.exe`. To install the game, use **Official download**, browse to the downloaded `ffxivsetup*.exe` under **Website installer**, then choose **Run installer**.
+- **Square Enix Windows → XIVLauncher** opens a separately installed [XIVLauncher for Windows](https://goatcorp.github.io/) under `%LOCALAPPDATA%\XIVLauncher` or on `PATH`. Configure your account and game folder there. Integrated sign-in and the Steam bridge are Linux-only.
+
+Your selected launcher handles credentials, MFA, patching and game startup. Settings live in `%APPDATA%\ffxiv-native-launcher\config.toml` and caches under `%LOCALAPPDATA%\ffxiv-native-launcher`. Use **Settings → Aethergate updates** to check for a newer stable version. Download and verify the new executable, close Aethergate, then replace the previous file. Update any shortcuts if the filename changes.
+
+### Linux x86-64
 
 Download the x86-64 package for your Linux distribution from [GitHub Releases](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases). In your download directory, replace `<version>` with the version in the filename.
 
@@ -16,7 +34,7 @@ Download the x86-64 package for your Linux distribution from [GitHub Releases](h
 
 The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configuration, and XKB keyboard layout data. The `SHA256SUMS` release asset contains the SHA-256 hash for each package.
 
-### Aethergate updates
+### Linux updates and setup
 
 **Settings → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
 
@@ -93,13 +111,17 @@ After **Play** starts an external Steam entry, **Waiting for FFXIV…** keeps re
 
 Other external launchers show **Handed off** after the command starts. External launchers don’t report login, cancellation or patch progress to Aethergate. Integrated sign-in shows those stages from the companion. A companion disconnect before game start is a launch failure; after start, Aethergate keeps tracking a visible game or shows **Game status unknown**. Only a confirmed end or disappearance of a tracked game counts as **Game exited**. This includes crashes; the exit reason isn't always available.
 
-Aethergate checks Linux `/proc` for your `ffxiv_dx11.exe` or `ffxiv.exe` process, including Wine and Proton, even offline. It tracks PID and start time, shows elapsed play time, and reconnects after a restart without saving session data. Play, external fallback, and `--launch` check for an existing game before starting another. Sandboxes or restricted process visibility may prevent detection and duplicate protection.
+On Windows, Aethergate checks for the game in your Windows session and uses process creation time to identify it. On Linux, Aethergate checks `/proc` for your `ffxiv_dx11.exe` or `ffxiv.exe` process, including Wine and Proton, even offline. It tracks PID and start time, shows elapsed play time, and reconnects after a restart without saving session data. Play, external fallback, and `--launch` check for an existing game before starting another. Sandboxes or restricted process visibility may prevent detection and duplicate protection.
 
 **Settings → General → Close launcher when game starts** is on by default. After you press **Play**, Aethergate waits for a game process or the integrated companion’s confirmation before closing. Aethergate waits if setup is open or an AppImage update is downloading, awaiting a decision, or installing. Reopening Aethergate during a game leaves the window visible. For integrated Steam, Aethergate stays open if the bridge cannot take over tracking the companion.
 
 Turn off automatic closing to choose **Stay open** or **Minimize**. **Restore on game exit** requests window activation after an automatic minimize, including when tracking is lost. Your desktop may request attention instead of raising the window.
 
 ## Requirements
+
+- **Windows** runs on x64 Windows 10 or 11 with Direct3D 11 graphics. To build, install stable Rust for MSVC, Visual Studio C++ Build Tools and the Windows SDK. Set `GPUI_FXC_PATH` to the SDK’s x64 `fxc.exe` if needed. Run `cargo build --release --locked` and open `target/release/ffxiv-native-launcher.exe`. The same command-line options work on both platforms.
+
+### Linux requirements
 
 - Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for Lodestone news and world status. Character profiles use the launcher's built-in HTTPS client.
 - For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree.
@@ -120,8 +142,8 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 - Choose a theme under **Settings → Appearance**. Aethergate saves your choice and starts in Dark by default.
 - Under **Settings → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
 - Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
-- Settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
-- Without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
+- On Linux, settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
+- On Linux, without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.
 - **Worlds** refreshes every three minutes. Choose **Pin** on a world to show its status and check time on Home. Click the badge to jump to that row, then choose **Unpin** to remove it. A failed refresh keeps the **Last known** result and its original check time. Only the name is saved. Starting offline or missing status data shows **Status unavailable**. [Lodestone Server Status](https://na.finalfantasyxiv.com/lodestone/worldstatus/)
 - **Manage Game** checks for local game files and their build marker, the selected executable, and a per-game Steam compatibility override where available. XIVLauncher.Core manages patching and supplies download metrics when integrated sign-in is active. [Lodestone patch archive](https://na.finalfantasyxiv.com/lodestone/special/patchnote_log/)
@@ -146,12 +168,12 @@ Patch releases fix existing behavior, minor releases add compatible features, an
 
 1. Merge the changes you want to ship into the default `main` branch. Check that CI passes.
 2. Open **Actions → Publish Release → Run workflow**, select **main**, and choose a bump and channel. Optional notes accept Markdown.
-3. Leave **Dry run** checked for a rehearsal. It prepares a local candidate commit, runs the full check and packaging pipeline, and uploads run artifacts. Review the generated notes in the source artifact and test the packages in the Linux artifact.
-4. Start a fresh run with **Dry run** unchecked to publish. If the `release` environment requires approval, review the run before approving it. The workflow pushes the verified commit and matching `v<version>` tag together, then creates a draft. It publishes after verifying all three packages and `SHA256SUMS` against GitHub's uploaded asset digests.
+3. Leave **Dry run** checked for a rehearsal. It prepares a local candidate commit, runs the full check and packaging pipeline, and uploads run artifacts. Review the generated notes in the source artifact and test the packages in the Linux and Windows artifacts.
+4. Start a fresh run with **Dry run** unchecked to publish. If the `release` environment requires approval, review the run before approving it. The workflow pushes the verified commit and matching `v<version>` tag together, then creates a draft. It publishes after verifying the Windows executable, all three Linux packages and `SHA256SUMS` against GitHub's uploaded asset digests.
 
 Conventional Commit subjects and descriptive commit subjects automatically populate Added, Changed, Fixed, Security, and Removed, while empty categories are omitted. Use `!` for a breaking change. Keep build, CI, tests, and routine dependency maintenance in internal commit types or scopes. Add public notes for additional release highlights. Pre-release notes cover changes since the previous version tag. Stable notes cover changes since the previous stable tag, including changes introduced during beta and RC builds.
 
-**CI** checks pushes and pull requests. **Linux release packages** is available for manual package builds from the selected ref and runs on pull requests that change packaging. Both leave GitHub releases alone. **Publish Release** calls the same packaging action directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
+**CI** checks Linux and Windows on pushes and pull requests. **Linux release packages** and **Windows release executable** build the selected ref on demand and run on pull requests that change their packaging. They upload workflow artifacts only. **Publish Release** builds both platforms in parallel from the same candidate commit and calls the same packaging actions directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
 
 ### Repository settings
 
@@ -163,8 +185,8 @@ Conventional Commit subjects and descriptive commit subjects automatically popul
 ### Recover a failed release
 
 - If the push step failed, check whether `main` advanced or a branch or tag rule rejected the push. The Git update is atomic. Once the issue is resolved, start a fresh run from current `main` if the candidate tag is absent.
-- If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its Linux and source artifacts, and run `sha256sum --check --strict SHA256SUMS` in the package directory. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload the AppImage, DEB, RPM, and `SHA256SUMS` from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
-- If the artifact expired or the source or checksums cannot be verified, rebuild from the existing tag using **Linux release packages** or leave the failed version unpublished and release a new version. Do not move or reuse a tag. If the release is already public, inspect its assets and channel flags before taking further action.
+- If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its Linux, Windows and source artifacts, place the four packages together, append `SHA256SUMS.windows` to the Linux `SHA256SUMS`, and run `sha256sum --check --strict SHA256SUMS` in the package directory. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload the Windows executable, AppImage, DEB, RPM, and `SHA256SUMS` from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
+- If the artifact expired or the source or checksums cannot be verified, rebuild from the existing tag using **Linux release packages** and **Windows release executable** or leave the failed version unpublished and release a new version. Do not move or reuse a tag. If the release is already public, inspect its assets and channel flags before taking further action.
 
 ### Local checks
 

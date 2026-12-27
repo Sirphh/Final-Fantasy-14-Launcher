@@ -1,8 +1,7 @@
 use crate::game_process::{Identity, Observation};
-use ffxiv_native_launcher::{
-    core::LauncherConfig,
-    integrated::{Event, Stage},
-};
+use ffxiv_native_launcher::core::LauncherConfig;
+#[cfg(any(unix, test))]
+use ffxiv_native_launcher::integrated::{Event, Stage};
 use std::time::{Duration, Instant};
 
 const STEAM_WAIT: Duration = Duration::from_secs(120);
@@ -62,6 +61,7 @@ impl WindowPolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))] // Some stages only come from the Unix companion.
 pub enum Session {
     Detecting,
     Ready,
@@ -230,6 +230,7 @@ impl Session {
         !self.running()
     }
 
+    #[cfg(any(unix, test))]
     pub fn companion(&mut self, event: &Event) {
         *self = match event {
             Event::Finished if self.running() => Self::Exited(self.elapsed().unwrap()),
@@ -265,6 +266,7 @@ impl Session {
         };
     }
 
+    #[cfg(any(unix, test))]
     pub fn disconnected(self) -> Self {
         match self {
             Self::Running { process: None, .. } => Self::Unknown,

@@ -1,18 +1,25 @@
 //! Only project allowlisted facts into clipboard text. No logs, environment
 //! dump, command arguments, raw settings, arbitrary filenames or error strings.
+#[cfg(unix)]
 use crate::{
     install,
-    session::Session,
     update::{
-        self, INSTALLED_VERSION, Installation, Package,
+        self, Package,
         desktop::{self, Shortcut},
     },
 };
+use crate::{
+    session::Session,
+    update::{INSTALLED_VERSION, Installation},
+};
 use ffxiv_native_launcher::core::{Edition, LauncherConfig, SteamClient};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 pub struct LaunchReport {
+    #[cfg(unix)]
     package: Option<Package>,
+    #[cfg(unix)]
     image: Option<PathBuf>,
     client: Option<SteamClient>,
     edition: &'static str,
@@ -23,13 +30,15 @@ pub struct LaunchReport {
 impl LaunchReport {
     pub fn new(
         cfg: &LauncherConfig,
-        installation: &Installation,
+        _installation: &Installation,
         session: Session,
         last_stage: Session,
     ) -> Self {
         Self {
-            package: installation.package(),
-            image: match installation {
+            #[cfg(unix)]
+            package: _installation.package(),
+            #[cfg(unix)]
+            image: match _installation {
                 Installation::AppImage(Ok(target)) => Some(target.path.clone()),
                 _ => None,
             },
@@ -49,6 +58,24 @@ impl LaunchReport {
         }
     }
 
+    #[cfg(windows)]
+    pub fn collect(self) -> String {
+        let steam = if self.client.is_none() {
+            "Custom"
+        } else if SteamClient::Auto.command().is_ok() {
+            "Steam for Windows"
+        } else {
+            "Unavailable"
+        };
+        format!(
+            "Aethergate {INSTALLED_VERSION}\nPackage: Windows .exe\nSteam client: {steam}\nSelected edition: {}\nLast launch stage: {}{}",
+            self.edition,
+            self.stage,
+            if self.failed { " (failed)" } else { "" }
+        )
+    }
+
+    #[cfg(unix)]
     pub fn collect(mut self) -> String {
         // An AppImage can be identifiable even if it isn't updatable.
         if self.package == Some(Package::AppImage) && self.image.is_none() {
@@ -58,6 +85,7 @@ impl LaunchReport {
         self.render(home.as_deref(), desktop::shortcut_target())
     }
 
+    #[cfg(unix)]
     fn render(&self, home: Option<&Path>, shortcut: Shortcut) -> String {
         let package = match self.package {
             Some(Package::AppImage) => "AppImage",
@@ -106,6 +134,7 @@ impl LaunchReport {
     }
 }
 
+#[cfg(unix)]
 fn redacted(path: &Path, home: Option<&Path>) -> String {
     // Never echo even the basename. Files and directories can be renamed to
     // account identifiers or include control characters.
@@ -124,7 +153,7 @@ fn redacted(path: &Path, home: Option<&Path>) -> String {
     format!("{directory}/{name}")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::time::Instant;

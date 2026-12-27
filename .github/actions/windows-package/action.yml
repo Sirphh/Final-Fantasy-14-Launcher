@@ -1,0 +1,48 @@
+name: Build Windows executable
+description: Test the native Windows x64 launcher and upload its versioned executable and checksum.
+runs:
+  using: composite
+  steps:
+    - name: Install Rust and select the Windows SDK shader compiler
+      shell: pwsh
+      run: |
+        rustup toolchain install 1.100.0 --profile minimal
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" |
+          Sort-Object FullName -Descending | Select-Object -First 1
+        if (!$fxc) { throw 'Install the Windows SDK including fxc.exe.' }
+        "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+
+    - name: Test and build the Windows release
+      shell: bash
+      env:
+        RUSTUP_TOOLCHAIN: 1.100.0
+      run: |
+        set -euo pipefail
+        cargo test --locked --release
+        cargo test --locked --release --no-default-features
+        cargo build --locked --release
+
+    - name: Verify the executable and prepare the Windows asset
+      shell: pwsh
+      run: |
+        $version = python .github/scripts/release.py check
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $exe = Get-Item target/release/ffxiv-native-launcher.exe
+        if ($exe.VersionInfo.ProductVersion -ne $version) { throw 'Incorrect executable version resource' }
+        $out = New-Item -Type Directory -Force "$env:RUNNER_TEMP/aethergate/windows"
+        $name = "Aethergate-$version-windows-x86_64.exe"
+        $asset = Join-Path $out.FullName $name
+        Copy-Item $exe.FullName $asset
+        $reported = & $asset --version | Out-String
+        if ($LASTEXITCODE -or $reported.Trim() -ne "Aethergate $version") { throw 'Incorrect --version output' }
+        $helpText = & $asset --help | Out-String
+        if ($LASTEXITCODE -or $helpText -notmatch '--offline') { throw 'Missing --offline help' }
+        $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText((Join-Path $out.FullName 'SHA256SUMS.windows'), "$hash  $name`n")
+
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: aethergate-windows-x86_64-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/aethergate/windows/
+        if-no-files-found: error

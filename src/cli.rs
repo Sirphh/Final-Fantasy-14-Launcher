@@ -1,12 +1,15 @@
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::ffi::OsString;
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Start {
-    Window { offline: bool, layout_drafts: bool },
+    Window {
+        offline: bool,
+        layout_drafts: bool,
+    },
     Quick,
+    #[cfg(unix)]
     SteamBridge(PathBuf),
     Help,
     Version,
@@ -19,6 +22,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Start, String> 
     if args.next().is_some() {
         return Err("Only --offline and --layout-drafts can be combined. See --help.".into());
     }
+    #[cfg(unix)]
     if first.as_deref().is_some_and(|arg| arg == "--steam-bridge")
         && let Some(path) = second
             .as_deref()

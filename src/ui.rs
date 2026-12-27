@@ -10,6 +10,7 @@ mod header;
 mod home;
 mod launch;
 mod news;
+#[cfg_attr(windows, path = "ui/setup_windows.rs")]
 mod setup;
 mod updates;
 pub(crate) use character::CharacterView;
@@ -24,6 +25,7 @@ const GUIDE: &str = "https://na.finalfantasyxiv.com/game_manual/";
 const COMMUNITY: &str = "https://na.finalfantasyxiv.com/lodestone/community/";
 const STORE: &str = "https://store.finalfantasyxiv.com/ffxivstore/en-us/";
 const DOWNLOAD: &str = "https://na.finalfantasyxiv.com/windows/download/";
+#[cfg(unix)]
 const XL_GUIDE: &str = "https://goatcorp.github.io/faq/steamdeck.html";
 const SIDEBAR_WIDTH: f32 = 236.;
 
@@ -48,7 +50,11 @@ fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
 }
 
 fn serif(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
-    text(s, size, color).font_family("Liberation Serif")
+    text(s, size, color).font_family(if cfg!(windows) {
+        "Georgia"
+    } else {
+        "Liberation Serif"
+    })
 }
 
 fn gradient(angle: f32, start: u32, end: u32) -> Background {
@@ -1312,7 +1318,7 @@ impl Launcher {
         if cfg.edition == Edition::Steam {
             let engine = if cfg.uses_integrated_sign_in() {
                 "Integrated sign-in"
-            } else if cfg.native_backend {
+            } else if cfg.native_backend && cfg!(unix) {
                 "XLCore [XLM]"
             } else {
                 "Steam"
@@ -1325,6 +1331,12 @@ impl Launcher {
             format!("{engine} · {entry}")
         } else if cfg.uses_integrated_sign_in() {
             "Windows · Integrated sign-in".into()
+        } else if cfg!(windows) {
+            if cfg.native_backend {
+                "Windows · XIVLauncher".into()
+            } else {
+                "Windows · Official".into()
+            }
         } else if cfg.native_backend {
             "Windows · XIVLauncher.Core".into()
         } else {
@@ -1614,6 +1626,7 @@ impl Launcher {
     }
     fn game_options(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let engine = self.cfg.native_backend;
+        #[cfg(unix)]
         let integrated = self.cfg.uses_integrated_sign_in();
         let cards = div().flex().gap_3();
         let cards = if compact {
@@ -1622,6 +1635,51 @@ impl Launcher {
             cards.items_start()
         };
         let card = || palette.card().flex_1();
+        #[cfg(windows)]
+        let left = card()
+            .child(palette.heading(
+                "Play options",
+                "Steam accounts always open the selected Steam library entry.",
+            ))
+            .child(palette.cap("SQUARE ENIX WINDOWS LAUNCHER"))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(palette.pair("Official", !engine).on_click(cx.listener(
+                        |s, _, _, cx| {
+                            s.set_cfg(
+                                |c| {
+                                    c.native_backend = false;
+                                    c.integrated_login = false;
+                                },
+                                cx,
+                            )
+                        },
+                    )))
+                    .child(palette.pair("XIVLauncher", engine).on_click(cx.listener(
+                        |s, _, _, cx| {
+                            s.set_cfg(
+                                |c| {
+                                    c.native_backend = true;
+                                    c.integrated_login = false;
+                                },
+                                cx,
+                            )
+                        },
+                    ))),
+            )
+            .child(text(
+                "XIVLauncher requires a separate installation. Choose your game folder there.",
+                13.,
+                palette.muted,
+            ))
+            .child(palette.link(
+                "xl-help",
+                "XIVLauncher for Windows ↗",
+                "https://goatcorp.github.io/",
+            ));
+        #[cfg(unix)]
         let left = card()
             .child(palette.heading(
                 "Play options",
@@ -1648,7 +1706,8 @@ impl Launcher {
                 13.,
                 palette.muted,
             ))
-            .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE))
+            .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE));
+        let left = left
             .child(palette.line())
             .child(palette.cap("STEAM LIBRARY ENTRY"))
             .child(
@@ -1671,15 +1730,21 @@ impl Launcher {
             card()
                 .child(palette.heading(
                     "Square Enix Windows edition",
-                    "Use the same Wine prefix for installation and play.",
+                    if cfg!(windows) {
+                        "Use the official installer or select an existing boot executable."
+                    } else {
+                        "Use the same Wine prefix for installation and play."
+                    },
                 ))
-                .child(self.field_row(
-                    Field::Prefix,
-                    "Wine prefix",
-                    "Wine default ($WINEPREFIX or ~/.wine)",
-                    palette,
-                    cx,
-                ))
+                .when(cfg!(unix), |card| {
+                    card.child(self.field_row(
+                        Field::Prefix,
+                        "Wine prefix",
+                        "Wine default ($WINEPREFIX or ~/.wine)",
+                        palette,
+                        cx,
+                    ))
+                })
                 .child(self.field_row(
                     Field::Boot,
                     "Installed boot executable",
@@ -2062,7 +2127,11 @@ impl Render for Launcher {
             .flex()
             .flex_col()
             .bg(rgb(palette.canvas))
-            .font_family("Noto Sans")
+            .font_family(if cfg!(windows) {
+                "Segoe UI"
+            } else {
+                "Noto Sans"
+            })
             .text_size(px(14.))
             .text_color(rgb(palette.ink))
             .track_focus(&self.root_focus)

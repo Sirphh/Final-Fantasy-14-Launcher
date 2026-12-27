@@ -1,0 +1,24 @@
+name: Restore release source
+description: Check out the exact unpublished candidate commit on a build runner.
+inputs:
+  attempt:
+    description: Workflow attempt that prepared the candidate
+    required: true
+  commit:
+    description: Candidate commit SHA
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: aethergate-release-source-${{ inputs.attempt }}
+        path: ${{ runner.temp }}/release-source
+    - shell: bash
+      env:
+        CANDIDATE: ${{ inputs.commit }}
+      run: |
+        set -euo pipefail
+        git bundle unbundle "$RUNNER_TEMP/release-source/candidate.bundle"
+        test "$(git rev-list --parents -n 1 "$CANDIDATE")" = "$CANDIDATE $GITHUB_SHA"
+        git checkout --detach "$CANDIDATE"

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 pub mod desktop;
 
 use reqwest::{
@@ -7,11 +8,13 @@ use reqwest::{
 };
 use semver::Version;
 use serde::Deserialize;
+#[cfg(unix)]
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
 use std::{
     ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Write},
     os::{
         fd::AsRawFd,
         unix::{
@@ -20,8 +23,10 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Instant,
 };
+use std::{io::Read, time::Duration};
+#[cfg(unix)]
 use tempfile::TempDir;
 use url::Url;
 
@@ -30,34 +35,54 @@ const REPO: &str = "Sirphh/Final-Fantasy-14-Launcher";
 const GITHUB: &str = "https://github.com";
 const API: &str = "https://api.github.com";
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
+#[cfg(unix)]
 const SUMS_LIMIT: u64 = 64 * 1024;
 const METADATA_TIMEOUT: Duration = Duration::from_secs(20);
+#[cfg(unix)]
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Package {
+    #[cfg(windows)]
+    Windows,
+    #[cfg(unix)]
     AppImage,
+    #[cfg(unix)]
     Deb,
+    #[cfg(unix)]
     Rpm,
 }
 
 impl Package {
     fn asset_name(self, version: &Version) -> String {
         match self {
+            #[cfg(windows)]
+            Self::Windows => format!("Aethergate-{version}-windows-x86_64.exe"),
+            #[cfg(unix)]
             Self::AppImage => format!("Aethergate-{version}-x86_64.AppImage"),
+            #[cfg(unix)]
             Self::Deb => format!("aethergate_{version}-1_amd64.deb"),
+            #[cfg(unix)]
             Self::Rpm => format!("aethergate-{version}-1.x86_64.rpm"),
         }
     }
 }
 
 pub enum Installation {
+    #[cfg(unix)]
     AppImage(Result<AppImage, String>),
     Native(Package),
+    #[cfg(unix)]
     Other,
 }
 
 impl Installation {
+    #[cfg(windows)]
+    pub fn detect() -> Self {
+        Self::Native(Package::Windows)
+    }
+
+    #[cfg(unix)]
     pub fn detect() -> Self {
         let executable = std::env::current_exe().ok();
         if let Some(path) = appimage_path() {
@@ -80,13 +105,16 @@ impl Installation {
 
     pub fn package(&self) -> Option<Package> {
         match self {
+            #[cfg(unix)]
             Self::AppImage(_) => Some(Package::AppImage),
             Self::Native(package) => Some(*package),
+            #[cfg(unix)]
             Self::Other => None,
         }
     }
 }
 
+#[cfg(unix)]
 pub fn appimage_path() -> Option<Result<PathBuf, String>> {
     // AppRun can invoke the dynamic linker explicitly. In that case /proc/self/exe
     // points to the linker, and argv[0] still identifies the binary in the AppDir.
@@ -111,7 +139,7 @@ pub fn appimage_path() -> Option<Result<PathBuf, String>> {
 pub struct Asset {
     pub name: String,
     pub size: u64,
-    browser_download_url: Url,
+    pub browser_download_url: Url,
     state: String,
 }
 
@@ -287,6 +315,7 @@ fn check_since(installed: &Version, package: Option<Package>) -> Result<Option<R
     Err("The GitHub release list exceeded the update check limit.".into())
 }
 
+#[cfg(unix)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FileIdentity {
     device: u64,
@@ -296,6 +325,7 @@ struct FileIdentity {
     mode: u32,
 }
 
+#[cfg(unix)]
 impl From<Metadata> for FileIdentity {
     fn from(metadata: Metadata) -> Self {
         Self {
@@ -308,12 +338,14 @@ impl From<Metadata> for FileIdentity {
     }
 }
 
+#[cfg(unix)]
 #[derive(Clone)]
 pub struct AppImage {
     pub path: PathBuf,
     identity: FileIdentity,
 }
 
+#[cfg(unix)]
 impl AppImage {
     fn open(path: PathBuf) -> io::Result<Self> {
         let mut file = open_image(&path)?;
@@ -341,6 +373,7 @@ impl AppImage {
     }
 }
 
+#[cfg(unix)]
 fn open_image(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
@@ -348,6 +381,7 @@ fn open_image(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+#[cfg(unix)]
 fn verify_image_type(file: &mut File) -> io::Result<()> {
     let mut header = [0; 11];
     file.read_exact(&mut header)?;
@@ -357,6 +391,7 @@ fn verify_image_type(file: &mut File) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn free_space(directory: &File) -> io::Result<u64> {
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     if unsafe { libc::fstatvfs(directory.as_raw_fd(), stats.as_mut_ptr()) } != 0 {
@@ -367,6 +402,7 @@ fn free_space(directory: &File) -> io::Result<u64> {
     Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
 }
 
+#[cfg(unix)]
 fn storage_error(action: &str, error: io::Error) -> String {
     if matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT)) {
         return "There is not enough storage beside the AppImage. Free space and try again.".into();
@@ -374,6 +410,7 @@ fn storage_error(action: &str, error: io::Error) -> String {
     format!("{action}: {error}")
 }
 
+#[cfg(unix)]
 fn checksum(text: &str, name: &str) -> Result<[u8; 32], String> {
     let mut found = None;
     for line in text.lines() {
@@ -399,12 +436,14 @@ fn checksum(text: &str, name: &str) -> Result<[u8; 32], String> {
     found.ok_or_else(|| "SHA256SUMS does not list this AppImage.".into())
 }
 
+#[cfg(unix)]
 #[derive(Clone, Copy, Default)]
 pub struct Progress {
     pub bytes: u64,
     pub bytes_per_second: u64,
 }
 
+#[cfg(unix)]
 pub struct Staged {
     target: AppImage,
     directory: TempDir,
@@ -412,6 +451,7 @@ pub struct Staged {
     size: u64,
 }
 
+#[cfg(unix)]
 pub fn download(
     release: &Release,
     target: AppImage,
@@ -513,6 +553,7 @@ pub fn download(
     })
 }
 
+#[cfg(unix)]
 fn exchange(left: &Path, right: &Path) -> io::Result<()> {
     let left = CString::new(left.as_os_str().as_bytes())?;
     let right = CString::new(right.as_os_str().as_bytes())?;
@@ -531,6 +572,7 @@ fn exchange(left: &Path, right: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn lock_image(file: &File) -> io::Result<()> {
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(io::Error::last_os_error());
@@ -538,6 +580,7 @@ fn lock_image(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 impl Staged {
     pub fn target_path(&self) -> &Path {
         &self.target.path
@@ -613,11 +656,14 @@ impl Staged {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     mod desktop_integration;
 
     use super::*;
 
+    #[cfg(unix)]
     const ORIGINAL: &[u8] = b"\x7fELF\0\0\0\0AI\x02original";
+    #[cfg(unix)]
     const UPDATED: &[u8] = b"\x7fELF\0\0\0\0AI\x02updated";
 
     fn github_release(tag: &str) -> GitHubRelease {
@@ -659,6 +705,9 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     fn release_and_asset_must_match_repository_and_tag() {
         let version = Version::parse("1.10.0").unwrap();
+        #[cfg(windows)]
+        let package = Package::Windows;
+        #[cfg(unix)]
         let package = Package::AppImage;
         let name = package.asset_name(&version);
         let url = format!("{GITHUB}/{REPO}/releases/download/v1.10.0/{name}");
@@ -706,6 +755,7 @@ mod tests {
         assert!(!trusted_redirect(&Url::parse(API).unwrap(), &cdn));
     }
 
+    #[cfg(unix)]
     #[test]
     fn manifest_requires_exactly_one_valid_checksum_for_the_selected_file() {
         let hash = "a0".repeat(32);
@@ -717,6 +767,7 @@ mod tests {
         assert!(checksum(&format!("{hash}  {name}\n{binary_entry}"), name).is_err());
     }
 
+    #[cfg(unix)]
     fn fake_image(root: &Path) -> AppImage {
         let path = root.join("Installed copy.AppImage");
         fs::write(&path, ORIGINAL).unwrap();
@@ -724,6 +775,7 @@ mod tests {
         AppImage::open(path).unwrap()
     }
 
+    #[cfg(unix)]
     fn stage(target: AppImage, bytes: &[u8]) -> Staged {
         let directory = tempfile::tempdir_in(target.path.parent().unwrap()).unwrap();
         fs::write(directory.path().join("previous.AppImage"), bytes).unwrap();
@@ -735,6 +787,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn replacement_preserves_permissions_and_backup_and_rejects_a_stale_instance() {
         let root = tempfile::tempdir().unwrap();
@@ -748,6 +801,7 @@ mod tests {
         assert_eq!(fs::read(&target.path).unwrap(), UPDATED);
     }
 
+    #[cfg(unix)]
     #[test]
     fn corrupt_staging_and_failed_commit_leave_the_original_image_in_place() {
         let root = tempfile::tempdir().unwrap();
@@ -780,6 +834,7 @@ mod tests {
         assert_eq!(fs::read(&target.path).unwrap(), ORIGINAL);
     }
 
+    #[cfg(unix)]
     #[test]
     #[cfg(target_arch = "x86_64")]
     fn insufficient_space_is_reported_before_staging_or_fetching() {
@@ -811,6 +866,7 @@ mod tests {
         assert_eq!(fs::read(&target.path).unwrap(), ORIGINAL);
     }
 
+    #[cfg(unix)]
     #[test]
     #[cfg(target_arch = "x86_64")]
     #[ignore = "downloads the latest official x86-64 AppImage from GitHub"]

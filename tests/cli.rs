@@ -26,6 +26,7 @@ fn invalid_flag_does_not_open_a_window() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+#[cfg(unix)]
 #[test]
 fn quick_launch_with_integrated_gui_preference_keeps_external_handoff() {
     use std::{fs, os::unix::fs::PermissionsExt};
@@ -61,6 +62,7 @@ fn quick_launch_with_integrated_gui_preference_keeps_external_handoff() {
     assert_eq!(out.stdout, b"external handoff");
 }
 
+#[cfg(unix)]
 #[test]
 fn steam_bridge_reports_the_library_entry_and_holds_it_open_without_a_window() {
     use std::{io::Read, os::unix::net::UnixListener, time::Duration};
@@ -102,4 +104,71 @@ fn steam_bridge_reports_the_library_entry_and_holds_it_open_without_a_window() {
     assert!(child.try_wait().unwrap().is_none());
     drop(stream);
     assert!(child.wait().unwrap().success());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_quick_launch_waits_for_the_selected_launcher() {
+    use ffxiv_native_launcher::core::{Edition, LauncherConfig};
+    use std::fs;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let config = root.join("ffxiv-native-launcher");
+    let game = root.join("Games & Apps");
+    fs::create_dir(&config).unwrap();
+    fs::create_dir(&game).unwrap();
+    let boot = game.join("ffxivboot.exe");
+    let steam = game.join("steam.exe");
+    let source = root.join("runner.rs");
+    fs::write(
+        &source,
+        r#"
+        fn main() {
+            let args: Vec<_> = std::env::args().skip(1).collect();
+            if args.is_empty() {
+                std::fs::write("boot-started", b"ok").unwrap();
+            } else {
+                assert_eq!(args, ["-applaunch", "312060"]);
+                std::process::exit(7);
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("rustc")
+            .arg(source)
+            .arg("-o")
+            .arg(&boot)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::copy(&boot, &steam).unwrap();
+    let launch = |edition| {
+        let cfg = LauncherConfig {
+            edition,
+            official_launcher: Some(boot.clone()),
+            steam_command: steam.clone(),
+            steam_trial: true,
+            ..Default::default()
+        };
+        fs::write(config.join("config.toml"), toml::to_string(&cfg).unwrap()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_ffxiv-native-launcher"))
+            .env("APPDATA", root)
+            .current_dir(root)
+            .arg("--launch")
+            .output()
+            .unwrap()
+    };
+    let result = launch(Edition::Windows);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(fs::read(game.join("boot-started")).unwrap(), b"ok");
+    let failed = launch(Edition::Steam);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains('7'));
 }

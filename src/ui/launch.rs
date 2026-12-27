@@ -133,7 +133,9 @@ impl Launcher {
         };
         let updates = if self.cfg.uses_integrated_sign_in() {
             "Checks for updates on sign-in"
-        } else if self.cfg.native_backend {
+        } else if cfg!(windows) && self.cfg.native_backend && self.cfg.edition == Edition::Windows {
+            "Updates via XIVLauncher"
+        } else if cfg!(unix) && self.cfg.native_backend {
             "Updates via XIVLauncher.Core"
         } else {
             "Updates via official launcher"
@@ -199,7 +201,7 @@ impl Launcher {
                     Ok(Ok(None)) => {}
                     _ => {
                         s.integrity = Some(Integrity::Unavailable(
-                            "Could not open the folder chooser. Check your desktop portal.".into(),
+                            "Could not open the folder chooser.".into(),
                         ));
                         cx.notify();
                     }

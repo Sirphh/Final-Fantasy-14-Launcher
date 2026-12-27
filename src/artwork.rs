@@ -1,8 +1,6 @@
 use std::{
     collections::HashMap,
-    fs::File,
     io::BufReader,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -80,10 +78,7 @@ pub fn load_custom(path: &Path) -> Result<Arc<RenderImage>, String> {
     if !path.is_absolute() {
         return Err("Choose an image using an absolute file path.".into());
     }
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
+    let file = crate::files::open_read(path)
         .map_err(|err| format!("Could not open the artwork: {err}"))?;
     let info = file.metadata().map_err(|err| err.to_string())?;
     if !info.is_file() || info.len() > MAX_ARTWORK_BYTES {

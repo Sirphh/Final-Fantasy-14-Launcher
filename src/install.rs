@@ -1,6 +1,7 @@
+#[cfg(unix)]
+use std::env;
 use std::{
     collections::HashSet,
-    env,
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
@@ -42,6 +43,7 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             let runtime = match (plan.as_ref(), tool) {
                 (None, _) => "Steam executable not found".into(),
                 (Some(_), _) if config.uses_custom_steam() => "Custom Steam command".into(),
+                (Some(_), _) if cfg!(windows) => "Steam for Windows".into(),
                 (Some(_), Some(tool)) => format!("Compatibility tool · {tool}"),
                 (Some(plan), None) if is_flatpak(plan) => {
                     "Compatibility managed by Steam (Flatpak)".into()
@@ -62,6 +64,12 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             }
         }
         Edition::Windows if config.native_backend => {
+            #[cfg(windows)]
+            let runtime = match build_command(config, play_mode(config)) {
+                Ok(_) => "XIVLauncher detected",
+                Err(_) => "XIVLauncher.exe not found",
+            };
+            #[cfg(unix)]
             let runtime = if config.uses_integrated_sign_in() {
                 match ffxiv_native_launcher::integrated::companion(&config.companion_command) {
                     Ok(_) => "Integrated companion detected",
@@ -75,7 +83,11 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
                 }
             };
             Installation {
-                state: "Installation managed by XIVLauncher.Core",
+                state: if cfg!(windows) {
+                    "Installation managed by XIVLauncher"
+                } else {
+                    "Installation managed by XIVLauncher.Core"
+                },
                 runtime: runtime.into(),
                 version: None,
                 root: None,
@@ -83,12 +95,15 @@ pub fn inspect(config: &LauncherConfig) -> Installation {
             }
         }
         Edition::Windows => {
-            let boot = config.wine_boot().ok();
+            let boot = config.official_boot().ok();
             let game = boot
                 .as_deref()
                 .and_then(Path::parent)
                 .and_then(Path::parent)
                 .filter(|path| has_game(path));
+            #[cfg(windows)]
+            let runtime = "Official Windows launcher".into();
+            #[cfg(unix)]
             let runtime = match config.wine_runner() {
                 Ok(path) => {
                     let executable = path.file_name().unwrap_or(path.as_os_str());
@@ -121,6 +136,7 @@ pub fn is_flatpak(plan: &CommandSpec) -> bool {
     plan.args.first().is_some_and(|arg| arg == "run")
 }
 
+#[cfg(unix)]
 pub fn integrated_steam(config: &LauncherConfig) -> Result<(CommandSpec, CommandSpec), String> {
     let steam = build_command(config, play_mode(config))?;
     if is_flatpak(&steam) || config.uses_custom_steam() {
@@ -156,18 +172,22 @@ pub fn integrated_steam(config: &LauncherConfig) -> Result<(CommandSpec, Command
     Ok((steam, companion))
 }
 
+#[cfg(unix)]
 pub fn xlm_path(root: &Path) -> PathBuf {
     root.join("compatibilitytools.d/XLM")
 }
 
+#[cfg(unix)]
 pub fn xlm_companion(tool: &Path) -> PathBuf {
     tool.join("aethergate/xlcore/XIVLauncher.Core")
 }
 
+#[cfg(unix)]
 fn xlm_selected(tool: Option<&str>) -> bool {
     tool.is_some_and(|name| name.eq_ignore_ascii_case("xlm"))
 }
 
+#[cfg(unix)]
 fn integrated_xlm(root: &Path, app: &str) -> bool {
     let tool = xlm_path(root);
     xlm_selected(steam_tool(root, app).as_deref())
@@ -176,6 +196,7 @@ fn integrated_xlm(root: &Path, app: &str) -> bool {
         && ffxiv_native_launcher::integrated::companion(&xlm_companion(&tool)).is_ok()
 }
 
+#[cfg(unix)]
 pub fn supports_aethergate_hook(tool: &Path) -> bool {
     tool.join("xlm").is_file()
         && read(&tool.join("xlm.sh"), 64 * 1024)
@@ -194,19 +215,14 @@ fn version(path: &Path) -> Option<String> {
 /// Read-only spot check. No manifest or expected hashes are available here,
 /// so report the specific headers inspected and never claim a full repair.
 pub fn check_files(root: &Path) -> [(&'static str, bool); 4] {
-    use std::os::unix::fs::OpenOptionsExt;
     let header = |name: &str, signature: &[u8]| {
         let mut data = [0; 8];
-        File::options()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(root.join(name))
-            .is_ok_and(|mut file| {
-                file.metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() >= 1024)
-                    && file.read_exact(&mut data).is_ok()
-                    && data.starts_with(signature)
-            })
+        crate::files::open_read(root.join(name)).is_ok_and(|mut file| {
+            file.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() >= 1024)
+                && file.read_exact(&mut data).is_ok()
+                && data.starts_with(signature)
+        })
     };
     [
         (
@@ -264,6 +280,16 @@ struct SteamPaths {
     incomplete: bool,
 }
 
+#[cfg(windows)]
+fn steam_roots(_: bool) -> SteamPaths {
+    let root = SteamClient::Native
+        .command()
+        .ok()
+        .and_then(|plan| plan.program.parent().map(Path::to_owned));
+    unique_paths(root)
+}
+
+#[cfg(unix)]
 fn steam_roots(flatpak: bool) -> SteamPaths {
     let home = env::var_os("HOME").map(PathBuf::from);
     if flatpak {
@@ -289,8 +315,11 @@ fn unique_paths(paths: impl IntoIterator<Item = PathBuf>) -> SteamPaths {
     let mut result = SteamPaths::default();
     for path in paths.into_iter().filter(|path| path.is_absolute()) {
         match path.canonicalize() {
-            Ok(path) => {
-                if seen.insert(path.clone()) {
+            Ok(canonical) => {
+                if seen.insert(canonical.clone()) {
+                    // Keep normal drive paths in the Windows UI instead of verbatim UNC paths.
+                    #[cfg(unix)]
+                    let path = canonical;
                     result.paths.push(path);
                 }
             }
@@ -402,6 +431,7 @@ fn library_install(library: &Path, app: &str) -> io::Result<Option<PathBuf>> {
     Ok(Some(install))
 }
 
+#[cfg(any(unix, test))]
 fn library_game(library: &Path, app: &str) -> Option<PathBuf> {
     library_install(library, app)
         .ok()?
@@ -485,12 +515,14 @@ fn inspect_steam(trial: bool, roots: SteamPaths) -> (SteamFiles, Option<PathBuf>
     )
 }
 
+#[cfg(unix)]
 pub struct SteamSetup {
     pub available: bool,
     pub proton: bool,
     pub entries: [SteamEntry; 2],
 }
 
+#[cfg(unix)]
 pub struct SteamEntry {
     pub games: Vec<PathBuf>,
     pub tool: Option<String>,
@@ -501,12 +533,14 @@ pub struct SteamEntry {
     pub hook_supported: bool,
 }
 
+#[cfg(unix)]
 impl SteamEntry {
     pub fn xlm_selected(&self) -> bool {
         xlm_selected(self.tool.as_deref())
     }
 }
 
+#[cfg(unix)]
 pub fn steam_setup(client: SteamClient) -> SteamSetup {
     let flatpak = client == SteamClient::Flatpak;
     let roots = steam_roots(flatpak).paths;
@@ -559,6 +593,7 @@ pub fn steam_setup(client: SteamClient) -> SteamSetup {
     }
 }
 
+#[cfg(unix)]
 fn proton_in(directory: &Path) -> bool {
     fs::read_dir(directory).is_ok_and(|entries| {
         entries
@@ -570,6 +605,7 @@ fn proton_in(directory: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     #[test]
@@ -629,7 +665,7 @@ mod tests {
             client.join("steamapps/libraryfolders.vdf"),
             format!(
                 r#""libraryfolders" {{ "1" {{ "path" "{}" }} }}"#,
-                library.display()
+                library.display().to_string().replace('\\', "\\\\")
             ),
         )
         .unwrap();
@@ -675,6 +711,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn ambiguous_or_unreadable_files_do_not_suggest_switching() {
         let client = tempfile::tempdir().unwrap();
