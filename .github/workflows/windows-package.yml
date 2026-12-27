@@ -2,6 +2,11 @@ name: Windows release executable
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_published:
+        description: Test the published executable for this version instead of rebuilding
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/actions/windows-package/**'
@@ -9,6 +14,7 @@ on:
       - packaging/aethergate.rc
       - assets/crystal.ico
       - build.rs
+      - .github/scripts/test-windows.ps1
 
 permissions:
   contents: read
@@ -21,4 +27,24 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: ./.github/actions/windows-package
+      - if: inputs.verify_published != true
+        uses: ./.github/actions/windows-package
+      - name: Download and verify the published Windows executable
+        if: inputs.verify_published == true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = python .github/scripts/release.py check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $name = "Aethergate-$version-windows-x86_64.exe"
+          $out = "$env:RUNNER_TEMP/aethergate/windows"
+          gh release download "v$version" --pattern $name --pattern SHA256SUMS --dir $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -Algorithm SHA256 "$out/$name").Hash.ToLowerInvariant()
+          if ((Get-Content "$out/SHA256SUMS") -cnotcontains "$hash  $name") { throw 'Checksum mismatch' }
+      - name: Open Setup and Home offline on Windows
+        shell: pwsh
+        run: |
+          $exe = Get-Item "$env:RUNNER_TEMP/aethergate/windows/*.exe"
+          ./.github/scripts/test-windows.ps1 -Executable $exe.FullName

@@ -8,7 +8,7 @@ A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust 
 
 ### Windows x64
 
-Download `Aethergate-<version>-windows-x86_64.exe` from [the latest GitHub release](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases/latest). Save it somewhere you want to keep it and double-click the file. The standalone launcher needs no installer. This build is unsigned, so Windows SmartScreen may show a warning. To verify the download, compare the hash shown by PowerShell with the matching line in the release’s `SHA256SUMS` file.
+Download `Aethergate-<version>-windows-x86_64.exe` from [the latest GitHub release](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases/latest). Save it somewhere you want to keep it and double-click the file. The standalone launcher needs no installer. If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). This build is unsigned, so Windows SmartScreen may show a warning. To verify the download, compare the hash shown by PowerShell with the matching line in the release’s `SHA256SUMS` file.
 
 ```powershell
 Get-FileHash .\Aethergate-*-windows-x86_64.exe -Algorithm SHA256
@@ -173,7 +173,7 @@ Patch releases fix existing behavior, minor releases add compatible features, an
 
 Conventional Commit subjects and descriptive commit subjects automatically populate Added, Changed, Fixed, Security, and Removed, while empty categories are omitted. Use `!` for a breaking change. Keep build, CI, tests, and routine dependency maintenance in internal commit types or scopes. Add public notes for additional release highlights. Pre-release notes cover changes since the previous version tag. Stable notes cover changes since the previous stable tag, including changes introduced during beta and RC builds.
 
-**CI** checks Linux and Windows on pushes and pull requests. **Linux release packages** and **Windows release executable** build the selected ref on demand and run on pull requests that change their packaging. They upload workflow artifacts only. **Publish Release** builds both platforms in parallel from the same candidate commit and calls the same packaging actions directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
+**CI** checks Linux and Windows on pushes and pull requests. **Linux release packages** and **Windows release executable** build the selected ref on demand and run on pull requests that change their packaging. They upload workflow artifacts only. To check a published Windows build, run **Windows release executable** with **Test the published executable** checked on a ref with the matching Cargo version. It verifies the checksum and opens and closes Setup and Home offline on a Windows runner. **Publish Release** builds both platforms in parallel from the same candidate commit and calls the same packaging actions directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
 
 ### Repository settings
 
