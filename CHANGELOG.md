@@ -2,6 +2,18 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [0.5.0] - 2026-12-27
+
+**Windows x64** is now available alongside the Linux packages. Download the standalone `.exe`, then choose your account edition in Setup. Windows uses your installed launcher for sign-in, MFA and patching. The executable is unsigned. Verify it against `SHA256SUMS` before running it.
+
+Every release now builds and verifies the Windows executable and Linux packages from the same commit.
+
+### Added
+
+- Add a native Windows x64 launcher for Steam, Square Enix and XIVLauncher
+
+**Full changelog:** [v0.4.0...v0.5.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.4.0...v0.5.0)
+
 ## [0.4.0] - 2026-12-26
 
 Home now puts Play, sign-in and patch progress beside an expansion carousel and Lodestone headlines. Use the top bar to open News or Patch Notes, including saved entries when offline. On Wayland, you can drag the artwork to move the window and click the tabs to switch pages.
