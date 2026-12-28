@@ -302,7 +302,11 @@ impl LauncherConfig {
     }
 
     pub fn uses_custom_steam(&self) -> bool {
-        self.steam_client == SteamClient::Auto && self.steam_command != Path::new("steam")
+        self.steam_client == SteamClient::Auto && self.has_custom_steam_command()
+    }
+
+    pub fn has_custom_steam_command(&self) -> bool {
+        self.steam_command != Path::new("steam")
     }
 
     pub fn uses_integrated_sign_in(&self) -> bool {

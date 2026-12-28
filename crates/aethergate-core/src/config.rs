@@ -181,6 +181,20 @@ fn private_file() -> fs::OpenOptions {
 }
 
 impl LauncherConfig {
+    pub fn trial(&self) -> bool {
+        match self.edition {
+            Edition::Steam => self.steam_trial,
+            Edition::Windows => self.windows_trial,
+        }
+    }
+
+    pub fn set_trial(&mut self, trial: bool) {
+        match self.edition {
+            Edition::Steam => self.steam_trial = trial,
+            Edition::Windows => self.windows_trial = trial,
+        }
+    }
+
     /// Changes that invalidate a Play attempt or its installation diagnostics.
     pub fn route_changed(&self, previous: &Self) -> bool {
         self.edition != previous.edition

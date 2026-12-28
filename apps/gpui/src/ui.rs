@@ -1619,9 +1619,12 @@ impl Launcher {
         )
     }
     fn game_options(&self, compact: bool, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let engine = self.cfg.native_backend;
-        #[cfg(unix)]
-        let integrated = self.cfg.uses_integrated_sign_in();
+        let engine = Engine::selected(&self.cfg);
+        let select = |label, choice: Engine| {
+            palette.pair(label, engine == choice).on_click(
+                cx.listener(move |s, _, _, cx| s.set_cfg(move |cfg| choice.apply(cfg), cx)),
+            )
+        };
         let cards = div().flex().gap_3();
         let cards = if compact {
             cards.flex_col()
@@ -1640,28 +1643,8 @@ impl Launcher {
                 div()
                     .flex()
                     .gap_1()
-                    .child(palette.pair("Official", !engine).on_click(cx.listener(
-                        |s, _, _, cx| {
-                            s.set_cfg(
-                                |c| {
-                                    c.native_backend = false;
-                                    c.integrated_login = false;
-                                },
-                                cx,
-                            )
-                        },
-                    )))
-                    .child(palette.pair("XIVLauncher", engine).on_click(cx.listener(
-                        |s, _, _, cx| {
-                            s.set_cfg(
-                                |c| {
-                                    c.native_backend = true;
-                                    c.integrated_login = false;
-                                },
-                                cx,
-                            )
-                        },
-                    ))),
+                    .child(select("Official", Engine::Official))
+                    .child(select("XIVLauncher", Engine::External)),
             )
             .child(text(
                 "XIVLauncher requires a separate installation. Choose your game folder there.",
@@ -1685,15 +1668,9 @@ impl Launcher {
                     .flex()
                     .flex_wrap()
                     .gap_1()
-                    .child(palette.pair("Official", !engine).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = false; c.integrated_login = false; }, cx)),
-                    ))
-                    .child(palette.pair("External XIVLauncher.Core", engine && !integrated).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = false; }, cx)),
-                    ))
-                    .child(palette.pair("Integrated sign-in", integrated).on_click(
-                        cx.listener(|s, _, _, cx| s.set_cfg(|c| { c.native_backend = true; c.integrated_login = true; }, cx)),
-                    )),
+                    .child(select("Official", Engine::Official))
+                    .child(select("External XIVLauncher.Core", Engine::External))
+                    .child(select("Integrated sign-in", Engine::Integrated)),
             )
             .child(text(
                 "Integrated sign-in needs the Aethergate-compatible XIVLauncher.Core build. Native Steam also needs the Aethergate hook for XLCore [XLM].",

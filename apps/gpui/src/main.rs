@@ -13,8 +13,9 @@ use aethergate_core::integrated::{self, Event};
 #[cfg(unix)]
 use aethergate_core::steam_sign_in;
 use aethergate_core::{
-    Edition, LaunchMode, LauncherConfig, is_boot, is_setup,
+    Edition, LaunchMode, LauncherConfig,
     launch::{self, External, Intent, LaunchEvent, Start},
+    setup::{Engine, PathField as Field},
 };
 use aethergate_core::{
     bulletin, game_process, install, lodestone, report, session, setup, update, worlds,
@@ -23,7 +24,7 @@ use gpui::{prelude::*, *};
 use session::Session;
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
     sync::Arc,
     time::{Duration, Instant},
@@ -53,40 +54,6 @@ enum HomeLayout {
     PlayFirst,
     NewsDesk,
     CompactConsole,
-}
-
-#[derive(Copy, Clone, PartialEq, Eq)]
-enum Field {
-    Boot,
-    Setup,
-    Prefix,
-    Artwork,
-}
-impl Field {
-    fn prompt(self) -> &'static str {
-        match self {
-            Self::Boot => "Choose ffxivboot.exe or ffxivboot64.exe",
-            Self::Setup => "Choose the downloaded FFXIV setup .exe",
-            Self::Prefix => "Choose a Wine prefix folder",
-            Self::Artwork => "Choose a PNG or JPEG for the Home background",
-        }
-    }
-    fn path(self, cfg: &LauncherConfig) -> &Option<PathBuf> {
-        match self {
-            Self::Boot => &cfg.official_launcher,
-            Self::Setup => &cfg.official_installer,
-            Self::Prefix => &cfg.wine_prefix,
-            Self::Artwork => &cfg.custom_artwork,
-        }
-    }
-    fn set(self, cfg: &mut LauncherConfig, path: Option<PathBuf>) {
-        match self {
-            Self::Boot => cfg.official_launcher = path,
-            Self::Setup => cfg.official_installer = path,
-            Self::Prefix => cfg.wine_prefix = path,
-            Self::Artwork => cfg.custom_artwork = path,
-        }
-    }
 }
 
 struct Launcher {
@@ -536,7 +503,9 @@ impl Launcher {
             let (path, checked) = cx
                 .background_executor()
                 .spawn(async move {
-                    let checked = check_selection(field, &path);
+                    let checked = field
+                        .validate(&path)
+                        .map(|pixels| pixels.map(artwork::render_image));
                     (path, checked)
                 })
                 .await;
@@ -899,17 +868,6 @@ fn format_remaining_time(seconds: u64) -> String {
         format!("{}m {}s", seconds / 60, seconds % 60)
     } else {
         format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
-    }
-}
-
-fn check_selection(field: Field, path: &Path) -> Result<Option<Arc<RenderImage>>, String> {
-    match field {
-        Field::Artwork => artwork::load_custom(path).map(Some),
-        _ if !path.is_absolute() => Err(field.prompt().into()),
-        Field::Prefix if path.is_dir() => Ok(None),
-        Field::Boot if path.is_file() && is_boot(path) => Ok(None),
-        Field::Setup if path.is_file() && is_setup(path) => Ok(None),
-        _ => Err(field.prompt().into()),
     }
 }
 

@@ -1,6 +1,7 @@
 use super::*;
-use crate::setup::{self as setup_core, Detection, Engine, companion};
+use crate::setup::{self as setup_core, Detection, companion};
 use aethergate_core::SteamClient;
+use std::path::Path;
 
 const STEAM_DOWNLOAD: &str = "https://store.steampowered.com/about/";
 const STEAM_FLATHUB: &str = "https://flathub.org/apps/com.valvesoftware.Steam";
@@ -60,13 +61,6 @@ impl Wizard {
             approval: None,
             activity: Activity::Idle,
             notice: None,
-        }
-    }
-
-    fn trial(&self) -> bool {
-        match self.draft.edition {
-            Edition::Steam => self.draft.steam_trial,
-            Edition::Windows => self.draft.windows_trial,
         }
     }
 
@@ -213,22 +207,21 @@ impl Launcher {
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|result| result.map_err(|e| e.to_string()));
-            let checked = match selection
-                .map(|paths| paths.and_then(|paths| paths.into_iter().next()))
-            {
-                Ok(Some(path)) => {
-                    cx.background_executor()
-                        .spawn(async move {
-                            match field {
-                                Some(field) => check_selection(field, &path).map(|_| Some(path)),
-                                None => companion::validate_source(&path).map(|()| Some(path)),
-                            }
-                        })
-                        .await
-                }
-                Ok(None) => Ok(None),
-                Err(error) => Err(format!("Could not open the file chooser. {error}")),
-            };
+            let checked =
+                match selection.map(|paths| paths.and_then(|paths| paths.into_iter().next())) {
+                    Ok(Some(path)) => {
+                        cx.background_executor()
+                            .spawn(async move {
+                                match field {
+                                    Some(field) => field.validate(&path).map(|_| Some(path)),
+                                    None => companion::validate_source(&path).map(|()| Some(path)),
+                                }
+                            })
+                            .await
+                    }
+                    Ok(None) => Ok(None),
+                    Err(error) => Err(format!("Could not open the file chooser. {error}")),
+                };
             let _ = view.update(cx, |s, cx| {
                 let Some(wizard) = &mut s.wizard else { return };
                 wizard.picker.take();
@@ -237,10 +230,7 @@ impl Launcher {
                         wizard.notice = None;
                         wizard.approval = None;
                         if let Some(field) = field {
-                            field.set(&mut wizard.draft, Some(path));
-                            if field == Field::Prefix {
-                                wizard.draft.official_launcher = None;
-                            }
+                            field.set_in_draft(&mut wizard.draft, path);
                             s.scan_setup(cx);
                         } else {
                             wizard.source = Some(path);
@@ -565,14 +555,14 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         palette
-            .pair(label, wizard.account_confirmed && wizard.trial() == trial)
+            .pair(
+                label,
+                wizard.account_confirmed && wizard.draft.trial() == trial,
+            )
             .on_click(cx.listener(move |s, _, _, cx| {
                 let wizard = s.wizard.as_mut().unwrap();
-                wizard.suggest_route |= !wizard.account_confirmed || wizard.trial() != trial;
-                match wizard.draft.edition {
-                    Edition::Steam => wizard.draft.steam_trial = trial,
-                    Edition::Windows => wizard.draft.windows_trial = trial,
-                }
+                wizard.suggest_route |= !wizard.account_confirmed || wizard.draft.trial() != trial;
+                wizard.draft.set_trial(trial);
                 wizard.account_confirmed = true;
                 cx.notify();
             }))
@@ -676,7 +666,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let recommendation = detected.recommend_client(&wizard.draft);
-        let custom = wizard.draft.steam_command != Path::new("steam");
+        let custom = wizard.draft.has_custom_steam_command();
         div()
             .flex()
             .flex_col()
@@ -739,7 +729,7 @@ impl Launcher {
                 format!(
                     "Library entry {} · {}",
                     wizard.draft.steam_app_id(),
-                    if wizard.trial() {
+                    if wizard.draft.trial() {
                         "Free Trial"
                     } else {
                         "Full Game"
@@ -780,8 +770,7 @@ impl Launcher {
 
         match wizard.engine() {
             Engine::Official => {
-                let steam = detected.steam(wizard.draft.steam_client);
-                if !steam.proton || entry.xlm_selected() {
+                if !detected.proton_ready(&wizard.draft) {
                     route = route.child(text(
                         "In Steam, open this library entry’s Properties → Compatibility and select Proton. Steam downloads it when you start the entry.",
                         13., palette.caution,
@@ -789,7 +778,7 @@ impl Launcher {
                 }
             }
             Engine::External | Engine::Integrated => {
-                if entry.xlm.is_none() || !entry.xlm_selected() {
+                if !detected.xlm_ready(&wizard.draft) {
                     route = route.child(text(
                         "Install XLCore [XLM] for this Steam client. In the matching library entry’s Properties → Compatibility, select XLCore [XLM], then scan again.",
                         13., palette.caution,
@@ -797,10 +786,7 @@ impl Launcher {
                     .child(palette.link("setup-steam-xl-guide", "XIVLauncher Steam setup ↗", XL_GUIDE));
                 }
                 if wizard.engine() == Engine::Integrated && !entry.integrated {
-                    if wizard.draft.uses_custom_steam()
-                        || !detected.native.available
-                        || detected.uses_flatpak(wizard.draft.steam_client)
-                    {
+                    if !detected.supports_steam_bridge(&wizard.draft) {
                         route = route.child(text(
                             "Integrated Steam sign-in requires native Steam. Choose the external launcher or switch to native Steam.",
                             13., palette.caution,
@@ -909,8 +895,7 @@ impl Launcher {
                     .child(palette.cap("DETECTED WINE INSTALLATIONS"))
                     .children(detected.wine_installations.iter().enumerate().map(
                         |(index, found)| {
-                            let prefix = found.prefix.clone();
-                            let boot_path = found.boot.clone();
+                            let found = found.clone();
                             let selected = boot == Some(&found.boot);
                             div()
                                 .flex()
@@ -939,9 +924,7 @@ impl Launcher {
                                             )
                                             .on_click(cx.listener(move |s, _, _, cx| {
                                                 let wizard = s.wizard.as_mut().unwrap();
-                                                wizard.draft.wine_prefix = Some(prefix.clone());
-                                                wizard.draft.official_launcher =
-                                                    Some(boot_path.clone());
+                                                found.apply(&mut wizard.draft);
                                                 s.scan_setup(cx);
                                             })),
                                     )
@@ -956,8 +939,8 @@ impl Launcher {
             ))
             .child(palette.link(
                 "setup-ffxiv-download",
-                if wizard.trial() { "Square Enix Free Trial download ↗" } else { "Square Enix installer download ↗" },
-                if wizard.trial() { TRIAL_DOWNLOAD } else { DOWNLOAD },
+                if wizard.draft.trial() { "Square Enix Free Trial download ↗" } else { "Square Enix installer download ↗" },
+                if wizard.draft.trial() { TRIAL_DOWNLOAD } else { DOWNLOAD },
             ))
             .child(self.setup_path(Field::Setup, "FFXIV installer", wizard.draft.official_installer.as_deref(),
                 "Select the downloaded ffxivsetup executable", palette, cx))
@@ -1013,7 +996,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let detail = div().flex().flex_col().gap_2();
-        let Some(target) = detected.companion_target(&wizard.draft) else {
+        if detected.companion_target(&wizard.draft).is_none() {
             return detail.child(text(
                 "Install native XLCore [XLM] 0.4.0 with pre-launch hook support, then scan again to install the Aethergate bridge.",
                 13., palette.caution,
@@ -1027,21 +1010,9 @@ impl Launcher {
                 palette.caution,
             ));
         }
-        let have_steam_companion = matches!(target, companion::Target::Steam(_))
-            && detected.steam_entry(&wizard.draft).companion;
-        let source = if have_steam_companion {
-            None
-        } else {
-            wizard
-                .source
-                .as_ref()
-                .or(detected.companion_source.as_ref())
-        };
-        let request = companion::Request {
-            target,
-            source: source.cloned(),
-            steam_trial: wizard.draft.steam_trial,
-        };
+        let request = detected.companion_request(&wizard.draft, wizard.source.as_deref());
+        let have_steam_companion = request.as_ref().is_some_and(|r| r.source.is_none());
+        let source = request.as_ref().and_then(|r| r.source.as_deref());
         detail
             .child(text(
                 if have_steam_companion {
@@ -1061,7 +1032,7 @@ impl Launcher {
                             cx.listener(|s, _, _, cx| s.setup_pick(None, cx)),
                         ))
                     })
-                    .when(have_steam_companion || source.is_some(), |row| {
+                    .when_some(request, |row, request| {
                         row.child(palette.button("prepare-companion-install", "Review component install…").on_click(
                             cx.listener(move |s, _, _, cx| {
                                 s.wizard.as_mut().unwrap().approval = Some(request.clone());
@@ -1247,7 +1218,7 @@ impl Launcher {
             .is_some_and(|detected| detected.ready(&wizard.draft));
         palette.card()
             .child(text(
-                format!("{edition} · {}", if wizard.trial() { "Free trial" } else { "Full game" }),
+                format!("{edition} · {}", if wizard.draft.trial() { "Free trial" } else { "Full game" }),
                 17., palette.ink,
             ))
             .child(text(wizard.engine().label(), 15., palette.ink))

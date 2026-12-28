@@ -888,3 +888,64 @@ fn controller_rejects_stale_input_and_retries_failed_login_externally() {
         },
     );
 }
+
+#[test]
+fn shared_path_and_account_choices_keep_edition_and_prefix_semantics() {
+    use aethergate_core::setup::{Engine, PathField};
+    use futures_lite::future::block_on;
+    isolated(
+        "shared_path_and_account_choices_keep_edition_and_prefix_semantics",
+        |root| {
+            let mut cfg = LauncherConfig::default();
+            cfg.set_trial(true);
+            assert_eq!(cfg.steam_app_id(), "312060");
+            cfg.edition = Edition::Windows;
+            assert!(!cfg.trial());
+            cfg.set_trial(false);
+            assert!(cfg.steam_trial);
+            Engine::External.apply(&mut cfg);
+            assert_eq!(Engine::selected(&cfg), Engine::External);
+            #[cfg(unix)]
+            {
+                Engine::Integrated.apply(&mut cfg);
+                assert!(cfg.uses_integrated_sign_in());
+            }
+            Engine::Official.apply(&mut cfg);
+            assert!(!cfg.native_backend && !cfg.integrated_login);
+            let boot = root.join("ffxivboot64.EXE");
+            let installer = root.join("ffxivsetup_ft.exe");
+            fs::write(&boot, "").unwrap();
+            fs::write(&installer, "").unwrap();
+            assert!(PathField::Boot.validate(&boot).is_ok());
+            assert!(PathField::Setup.validate(&installer).is_ok());
+            assert!(PathField::Boot.validate(&installer).is_err());
+            assert!(PathField::Setup.validate(&boot).is_err());
+            assert!(PathField::Prefix.validate(&boot).is_err());
+            assert!(PathField::Prefix.validate(root).is_ok());
+            assert!(
+                PathField::Boot
+                    .validate(Path::new("ffxivboot64.EXE"))
+                    .is_err()
+            );
+            PathField::Boot.set(&mut cfg, Some(boot.clone()));
+            PathField::Prefix.set(&mut cfg, Some(root.to_owned()));
+            assert_eq!(PathField::Boot.path(&cfg), Some(boot.as_path()));
+            PathField::Prefix.set_in_draft(&mut cfg, root.join("home"));
+            assert!(cfg.official_launcher.is_none());
+            assert!(
+                block_on(aethergate_core::install::check_installation(
+                    cfg.clone(),
+                    None
+                ))
+                .is_none()
+            );
+            let check = block_on(aethergate_core::install::check_installation(
+                cfg,
+                Some(root.to_owned()),
+            ))
+            .unwrap();
+            assert_eq!(check.root, root);
+            assert!(check.files.iter().all(|(_, valid)| !valid));
+        },
+    );
+}

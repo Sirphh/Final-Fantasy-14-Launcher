@@ -115,7 +115,7 @@ impl Launcher {
                         && !wizard.saving
                     {
                         change(&mut wizard.draft);
-                        wizard.draft.integrated_login = false;
+                        Engine::selected(&wizard.draft).apply(&mut wizard.draft);
                         s.scan_setup(cx);
                     }
                 }))
@@ -142,10 +142,10 @@ impl Launcher {
                 .flex()
                 .gap_2()
                 .child(choice("Official", !wizard.draft.native_backend, |c| {
-                    c.native_backend = false
+                    Engine::Official.apply(c)
                 }))
                 .child(choice("XIVLauncher", wizard.draft.native_backend, |c| {
-                    c.native_backend = true
+                    Engine::External.apply(c)
                 }))
         };
         let mut card = p

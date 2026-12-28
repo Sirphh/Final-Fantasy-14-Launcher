@@ -4,7 +4,7 @@ use super::*;
 pub(crate) enum Integrity {
     Checking,
     Unavailable(String),
-    Checked(PathBuf, [(&'static str, bool); 4]),
+    Checked(install::FileCheck),
 }
 
 impl Launcher {
@@ -157,20 +157,16 @@ impl Launcher {
         self.integrity = Some(Integrity::Checking);
         let revision = self.installation_revision;
         let cfg = self.cfg.clone();
-        let job = cx.background_spawn(async move {
-            let Some(root) = folder.or_else(|| install::inspect(&cfg).root) else {
-                return Integrity::Unavailable(
-                    "No installation path was detected. Choose the folder containing the game directory.".into(),
-                );
-            };
-            let files = install::check_files(&root);
-            Integrity::Checked(root, files)
-        });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
+            let result = install::check_installation(cfg, folder).await;
             let _ = view.update(cx, |s, cx| {
                 if s.installation_revision == revision {
-                    s.integrity = Some(result);
+                    s.integrity = Some(match result {
+                        Some(check) => Integrity::Checked(check),
+                        None => Integrity::Unavailable(
+                            "No installation path was detected. Choose the folder containing the game directory.".into(),
+                        ),
+                    });
                     cx.notify();
                 }
             });
@@ -228,8 +224,8 @@ impl Launcher {
             Some(Integrity::Unavailable(reason)) => {
                 check = check.child(text(reason.clone(), 14., p.caution))
             }
-            Some(Integrity::Checked(path, results)) => {
-                let path = path.display().to_string();
+            Some(Integrity::Checked(result)) => {
+                let path = result.root.display().to_string();
                 check = check.child(
                     text(path.clone(), 13., p.link)
                         .w_full()
@@ -238,7 +234,7 @@ impl Launcher {
                         .id("checked-installation")
                         .tooltip(character::hint(self.cfg.theme, path, vec![])),
                 );
-                for (name, valid) in results {
+                for (name, valid) in &result.files {
                     let (label, color) = if *valid {
                         ("Detected", p.online)
                     } else {

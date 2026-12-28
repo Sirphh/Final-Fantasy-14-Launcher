@@ -240,14 +240,8 @@ impl Launcher {
                     }));
                 let mut list = p.card().p_1().gap_1().shadow_lg().occlude();
                 for (i, &(title, edition, trial)) in options.iter().enumerate() {
-                    let selected = edition == self.cfg.edition
-                        && trial.is_none_or(|t| {
-                            t == if steam {
-                                self.cfg.steam_trial
-                            } else {
-                                self.cfg.windows_trial
-                            }
-                        });
+                    let selected =
+                        edition == self.cfg.edition && trial.is_none_or(|t| t == self.cfg.trial());
                     list = list.child(
                         p.control(("selector-item", i))
                             .track_focus(&popup.items[i])
@@ -266,10 +260,7 @@ impl Launcher {
                                         move |c| {
                                             c.edition = edition;
                                             if let Some(trial) = trial {
-                                                match edition {
-                                                    Edition::Steam => c.steam_trial = trial,
-                                                    Edition::Windows => c.windows_trial = trial,
-                                                }
+                                                c.set_trial(trial);
                                             }
                                         },
                                         cx,

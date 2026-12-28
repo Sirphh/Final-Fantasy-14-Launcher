@@ -1,4 +1,4 @@
-use super::companion;
+use super::{Engine, companion};
 use std::{
     collections::HashSet,
     env, fs,
@@ -8,38 +8,6 @@ use std::{
 use crate::{Edition, LaunchMode, LauncherConfig, SteamClient, build_command, integrated};
 
 use crate::install::{self, SteamSetup};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Engine {
-    Official,
-    External,
-    Integrated,
-}
-
-impl Engine {
-    pub fn selected(config: &LauncherConfig) -> Self {
-        if config.uses_integrated_sign_in() {
-            Self::Integrated
-        } else if config.native_backend {
-            Self::External
-        } else {
-            Self::Official
-        }
-    }
-
-    pub fn apply(self, config: &mut LauncherConfig) {
-        config.native_backend = self != Self::Official;
-        config.integrated_login = self == Self::Integrated;
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Official => "Official launcher",
-            Self::External => "External XIVLauncher.Core",
-            Self::Integrated => "Integrated sign-in",
-        }
-    }
-}
 
 pub struct Detection {
     pub native: SteamSetup,
@@ -54,10 +22,18 @@ pub struct Detection {
     pub companion_source: Option<PathBuf>,
 }
 
+#[derive(Clone)]
 pub struct WineInstallation {
     pub prefix: PathBuf,
     pub boot: PathBuf,
     pub game: bool,
+}
+
+impl WineInstallation {
+    pub fn apply(&self, draft: &mut LauncherConfig) {
+        draft.wine_prefix = Some(self.prefix.clone());
+        draft.official_launcher = Some(self.boot.clone());
+    }
 }
 
 impl Detection {
@@ -92,22 +68,26 @@ impl Detection {
                 .find(|found| found.game)
                 .or_else(|| self.wine_installations.first())
         {
-            draft.wine_prefix = Some(found.prefix.clone());
-            draft.official_launcher = Some(found.boot.clone());
+            found.apply(draft);
         }
+    }
+
+    pub fn proton_ready(&self, draft: &LauncherConfig) -> bool {
+        self.steam(draft.steam_client).proton && !self.steam_entry(draft).xlm_selected()
+    }
+
+    pub fn xlm_ready(&self, draft: &LauncherConfig) -> bool {
+        let entry = self.steam_entry(draft);
+        entry.xlm_selected() && entry.xlm.is_some()
     }
 
     pub fn ready(&self, draft: &LauncherConfig) -> bool {
         match (draft.edition, Engine::selected(draft)) {
             (Edition::Steam, Engine::Official) => {
-                self.steam_available(draft)
-                    && self.steam(draft.steam_client).proton
-                    && !self.steam_entry(draft).xlm_selected()
+                self.steam_available(draft) && self.proton_ready(draft)
             }
             (Edition::Steam, Engine::External) => {
-                self.steam_available(draft)
-                    && self.steam_entry(draft).xlm_selected()
-                    && self.steam_entry(draft).xlm.is_some()
+                self.steam_available(draft) && self.xlm_ready(draft)
             }
             (Edition::Steam, Engine::Integrated) => {
                 self.steam_available(draft)
@@ -120,14 +100,37 @@ impl Detection {
         }
     }
 
+    pub fn supports_steam_bridge(&self, draft: &LauncherConfig) -> bool {
+        self.native.available
+            && !draft.uses_custom_steam()
+            && !self.uses_flatpak(draft.steam_client)
+    }
+
+    /// Select the component source and destination for review. An existing
+    /// XLM companion needs only the bridge and hook.
+    pub fn companion_request(
+        &self,
+        draft: &LauncherConfig,
+        source: Option<&Path>,
+    ) -> Option<companion::Request> {
+        let target = self.companion_target(draft)?;
+        let source =
+            if matches!(target, companion::Target::Steam(_)) && self.steam_entry(draft).companion {
+                None
+            } else {
+                Some(source.or(self.companion_source.as_deref())?.to_owned())
+            };
+        Some(companion::Request {
+            source,
+            target,
+            steam_trial: draft.steam_trial,
+        })
+    }
+
     pub fn companion_target(&self, draft: &LauncherConfig) -> Option<companion::Target> {
         match draft.edition {
             Edition::Windows => Some(companion::Target::Standalone),
-            Edition::Steam
-                if self.native.available
-                    && !draft.uses_custom_steam()
-                    && draft.steam_client != SteamClient::Flatpak =>
-            {
+            Edition::Steam if self.supports_steam_bridge(draft) => {
                 let entry = self.steam_entry(draft);
                 let xlm = entry.xlm.as_ref().filter(|_| entry.hook_supported)?;
                 Some(companion::Target::Steam(xlm.clone()))
@@ -151,7 +154,7 @@ impl Detection {
                     "Native XIVLauncher.Core"
                 }
             });
-        let custom_steam = config.steam_command != Path::new("steam")
+        let custom_steam = config.has_custom_steam_command()
             && build_command(
                 &LauncherConfig {
                     steam_client: SteamClient::Auto,
@@ -208,7 +211,7 @@ impl Detection {
             let entry = &steam.entries[usize::from(config.steam_trial)];
             if steam.available && !config.uses_custom_steam() && entry.integrated {
                 Engine::Integrated
-            } else if steam.available && entry.xlm_selected() && entry.xlm.is_some() {
+            } else if steam.available && self.xlm_ready(config) {
                 Engine::External
             } else {
                 Engine::Official
@@ -365,7 +368,7 @@ mod tests {
             steam_trial: true,
             ..LauncherConfig::default()
         };
-        let detection = Detection::scan(&config);
+        let mut detection = Detection::scan(&config);
         assert!(detection.native.available && detection.flatpak.available);
         assert!(detection.flatpak.proton && !detection.native.proton);
         assert_eq!(detection.flatpak.entries[1].games, [game]);
@@ -378,6 +381,25 @@ mod tests {
         assert!(detection.ready(&draft));
         assert!(detection.companion_target(&draft).is_none());
         assert_eq!(config.steam_client, SteamClient::Auto);
+        assert!(detection.supports_steam_bridge(&config));
+        assert!(!detection.supports_steam_bridge(&draft));
+        let xlm = root.join("xlm");
+        let source = root.join("publish");
+        detection.native.entries[1].xlm = Some(xlm.clone());
+        assert!(
+            detection
+                .companion_request(&config, Some(&source))
+                .is_none()
+        );
+        detection.native.entries[1].hook_supported = true;
+        assert!(detection.companion_request(&config, None).is_none());
+        let request = detection.companion_request(&config, Some(&source)).unwrap();
+        assert!(request.target == companion::Target::Steam(xlm));
+        assert!(request.steam_trial);
+        assert_eq!(request.source, Some(source.clone()));
+        detection.native.entries[1].companion = true;
+        let bridge = detection.companion_request(&config, Some(&source)).unwrap();
+        assert!(bridge.source.is_none());
         assert!(detection.wine && detection.companion);
         assert_eq!(detection.xivlauncher, Some("Native XIVLauncher.Core"));
         assert_eq!(detection.wine_installations.len(), 2);

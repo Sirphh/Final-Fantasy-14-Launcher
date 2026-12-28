@@ -210,6 +210,27 @@ fn version(path: &Path) -> Option<String> {
         .then(|| value.into())
 }
 
+pub struct FileCheck {
+    pub root: PathBuf,
+    pub files: [(&'static str, bool); 4],
+}
+
+/// Check a chosen folder, or discover the installation for the saved route.
+/// None means no root could be detected, distinct from a failed file check.
+pub async fn check_installation(
+    config: LauncherConfig,
+    folder: Option<PathBuf>,
+) -> Option<FileCheck> {
+    blocking::unblock(move || {
+        let root = folder.or_else(|| inspect(&config).root)?;
+        Some(FileCheck {
+            files: check_files(&root),
+            root,
+        })
+    })
+    .await
+}
+
 /// Read-only spot check. No manifest or expected hashes are available here,
 /// so report the specific headers inspected and never claim a full repair.
 pub fn check_files(root: &Path) -> [(&'static str, bool); 4] {
