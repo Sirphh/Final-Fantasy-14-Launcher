@@ -152,9 +152,11 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Development
 
+The workspace contains the shared Rust backend in `crates/aethergate-core` and the shipping GPUI frontend in `apps/gpui`. The `apps/qml` directory is reserved for future work. See the [shared API and frontend migration guide](docs/shared-core.md) for module ownership, event handling, configuration and packaging boundaries.
+
 ### Version numbers
 
-`Cargo.toml` is the source of truth. The release workflow updates the application entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Settings → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
+The root `[workspace.package].version` in `Cargo.toml` is the source of truth. The release workflow updates every workspace member’s entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Settings → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
 
 | Bump | From stable `0.2.1` | From pre-release `0.3.0-beta.2` |
 | --- | --- | --- |
@@ -191,6 +193,8 @@ Conventional Commit subjects and descriptive commit subjects automatically popul
 ### Local checks
 
 ```sh
+cargo build --locked -p aethergate-core
+cargo build --locked -p ffxiv-native-launcher
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked                                  # no game, desktop, or accounts needed
