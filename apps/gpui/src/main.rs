@@ -12,12 +12,14 @@ use aethergate_core::integrated::{self, Event};
 #[cfg(unix)]
 use aethergate_core::steam_sign_in;
 use aethergate_core::{
-    CommandSpec, Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,
+    Edition, LaunchMode, LauncherConfig, is_boot, is_setup,
+    launch::{self, External, LaunchEvent, Play},
 };
+#[cfg(windows)]
+use aethergate_core::{build_command, play_mode};
 use aethergate_core::{
-    bulletin, game_process, install, lodestone, play_mode, report, session, setup, update, worlds,
+    bulletin, game_process, install, lodestone, report, session, setup, update, worlds,
 };
-use game_process::Observation;
 use gpui::{prelude::*, *};
 use session::Session;
 use std::{
@@ -684,9 +686,9 @@ impl Launcher {
             && let Some(cfg) = self.steam_attempt.clone()
         {
             // Retrying an external fallback must not reopen integrated sign-in.
-            self.request_play(cfg, false, cx);
+            self.request_play(cfg, cx);
         } else {
-            self.request_play(self.cfg.clone(), self.cfg.uses_integrated_sign_in(), cx);
+            self.request_play(self.cfg.clone(), cx);
         }
     }
 
@@ -697,17 +699,8 @@ impl Launcher {
             &self.cfg
         }
         .clone();
-        // A Steam client may stay open indefinitely. Reap it separately,
-        // without changing the Play attempt or occupying a GPUI worker.
-        let job = cx.background_executor().spawn(async move {
-            let mut child = cfg.open_steam_library()?.spawn()?;
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            Ok::<_, String>(())
-        });
         cx.spawn(async move |view, cx| {
-            if let Err(error) = job.await {
+            if let Err(error) = launch::open_steam(cfg).await {
                 let _ = view.update(cx, |s, cx| s.status(error, true, cx));
             }
         })
@@ -718,7 +711,7 @@ impl Launcher {
         self.busy || self.session.blocks_play() || self.updates.installing()
     }
 
-    fn request_play(&mut self, cfg: LauncherConfig, integrated: bool, cx: &mut Context<Self>) {
+    fn request_play(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
         if self.play_blocked() {
             return;
         }
@@ -728,13 +721,8 @@ impl Launcher {
         self.session = Session::StartingLauncher;
         self.last_launch_stage = self.session;
         self.status("", false, cx);
-        let check = cx.background_executor().spawn(async move {
-            // Resolve potentially slow Flatpak plans before the last game check.
-            let plan = (!integrated).then(|| build_command(&cfg, play_mode(&cfg)));
-            (cfg, plan, game_process::observe(None))
-        });
         cx.spawn(async move |view, cx| {
-            let (mut cfg, plan, observation) = check.await;
+            let (observation, route) = launch::prepare(cfg).await;
             let _ = view.update(cx, |view, cx| {
                 view.busy = false;
                 if !view.session.preflight(observation, retry) {
@@ -743,17 +731,18 @@ impl Launcher {
                     } else {
                         view.status("Couldn’t check for a running game. Try again.", true, cx);
                     }
-                } else if let Some(plan) = plan {
-                    let label = launcher_label(&cfg, play_mode(&cfg));
-                    let edition = cfg.edition;
-                    cfg.integrated_login = false;
-                    view.steam_attempt = (edition == Edition::Steam).then_some(cfg);
-                    view.launch_planned(label, Some(edition), move || plan, cx);
                 } else {
-                    #[cfg(unix)]
-                    view.start_sign_in(cfg, cx);
-                    #[cfg(windows)]
-                    unreachable!("Windows always uses an external launcher");
+                    match route {
+                        Play::External {
+                            launcher,
+                            steam_attempt,
+                        } => {
+                            view.steam_attempt = steam_attempt;
+                            view.launch_planned(launcher, cx);
+                        }
+                        #[cfg(unix)]
+                        Play::Integrated(cfg) => view.start_sign_in(cfg, cx),
+                    }
                 }
             });
         })
@@ -766,8 +755,7 @@ impl Launcher {
             self.navigate(Page::Home, cx);
         }
         let fallback = cfg.clone();
-        let (responses, input) = mpsc::channel();
-        let (output, events) = async_channel::bounded(16);
+        let integrated::SignIn { responses, events } = integrated::start(cfg);
         self.busy = true;
         let attempt = Instant::now();
         self.sign_in = Some(SignIn {
@@ -781,42 +769,23 @@ impl Launcher {
             details: String::new(),
         });
         cx.notify();
-        let job = cx.background_executor().spawn(async move {
-            let (plan, lease) = if cfg.edition == Edition::Steam {
-                let (steam, companion) = install::integrated_steam(&cfg)?;
-                let Some(lease) = steam_sign_in::start_entry(steam, cfg.steam_app_id(), &input)?
-                else {
-                    let _ = output.send_blocking((Event::Cancelled, None));
-                    return Ok(());
-                };
-                (companion, Some(lease))
-            } else {
-                (integrated::companion(&cfg.companion_command)?, None)
-            };
-            integrated::run_with_child(&cfg, plan, lease, input, |event, child, lease| {
-                let error = if event == Event::GameStarted && cfg.close_on_game_start {
-                    lease.and_then(|stream| steam_sign_in::handoff(stream, child).err())
-                } else {
-                    None
-                };
-                output.send_blocking((event, error)).is_ok()
-            })
-        });
-
         cx.spawn(async move |view, cx| {
-            let mut terminal = false;
-            while let Ok((event, handoff_error)) = events.recv().await {
-                terminal = matches!(
-                    event,
-                    Event::Finished | Event::Error { .. } | Event::Cancelled
-                );
+            let mut failure = None;
+            while let Ok(update) = events.recv().await {
+                let update = match update {
+                    Ok(update) => update,
+                    Err(message) => {
+                        failure = Some(message);
+                        break;
+                    }
+                };
                 if view
                     .update(cx, |s, cx| {
                         if s.sign_in
                             .as_ref()
                             .is_some_and(|session| session.attempt == attempt)
                         {
-                            s.sign_in_event(event, handoff_error, cx);
+                            s.sign_in_event(update, cx);
                         }
                     })
                     .is_err()
@@ -824,7 +793,6 @@ impl Launcher {
                     return;
                 }
             }
-            let result = job.await;
             let _ = view.update(cx, |s, cx| {
                 if s.sign_in
                     .as_ref()
@@ -834,15 +802,9 @@ impl Launcher {
                 }
                 s.busy = false;
                 s.sign_in = None;
-                if !terminal {
+                if let Some(message) = failure {
                     s.session = s.session.disconnected();
-                    s.status(
-                        result.err().unwrap_or_else(|| {
-                            "Companion disconnected. Game exit was not confirmed.".into()
-                        }),
-                        true,
-                        cx,
-                    );
+                    s.status(message, true, cx);
                 }
                 if s.session == Session::Failed {
                     s.integrated_fallback = Some(fallback);
@@ -854,15 +816,11 @@ impl Launcher {
     }
 
     #[cfg(unix)]
-    fn sign_in_event(
-        &mut self,
-        event: Event,
-        handoff_error: Option<std::io::Error>,
-        cx: &mut Context<Self>,
-    ) {
+    fn sign_in_event(&mut self, update: integrated::SignInEvent, cx: &mut Context<Self>) {
         let Some(session) = &mut self.sign_in else {
             return;
         };
+        let event = update.event;
         self.session.companion(&event);
         if self.session != Session::Failed {
             self.last_launch_stage = self.session;
@@ -902,8 +860,9 @@ impl Launcher {
                 bytes_per_second,
                 remaining_bytes,
             } => {
-                session.progress = progress.filter(|p| (0.0..=1.0).contains(p));
-                let speed = bytes_per_second.filter(|&speed| speed > 0);
+                let patch =
+                    integrated::PatchProgress::new(progress, bytes_per_second, remaining_bytes);
+                session.progress = patch.fraction;
                 let mut metrics = Vec::new();
                 if let Some(progress) = session.progress {
                     metrics.push(format!("{:.0}%", progress * 100.0));
@@ -911,10 +870,9 @@ impl Launcher {
                 if let Some(remaining) = remaining_bytes {
                     metrics.push(format!("{} remaining", download_size(remaining)));
                 }
-                if let Some(speed) = speed {
+                if let Some(speed) = patch.bytes_per_second {
                     metrics.push(format!("{}/s", download_size(speed)));
-                    if let Some(remaining) = remaining_bytes.filter(|&n| n > 0) {
-                        let seconds = remaining.div_ceil(speed);
+                    if let Some(seconds) = patch.eta_seconds {
                         let eta = format_remaining_time(seconds);
                         metrics.push(format!("ETA {eta}"));
                     }
@@ -927,7 +885,7 @@ impl Launcher {
                 return;
             }
             Event::GameStarted => {
-                if handoff_error.is_some() {
+                if update.steam_handoff_failed {
                     "Aethergate will stay open because the Steam bridge could not take over the session."
                 } else {
                     if !session.cancel_requested {
@@ -953,9 +911,7 @@ impl Launcher {
                 use_otp,
                 windows_trial,
             }) => {
-                if username.read(cx).value().trim().is_empty()
-                    || password.read(cx).value().is_empty()
-                {
+                if !Response::valid_account(username.read(cx).value(), password.read(cx).value()) {
                     self.status("Enter your Square Enix ID and password.", true, cx);
                     return;
                 }
@@ -968,7 +924,7 @@ impl Launcher {
                 }
             }
             Some(Prompt::Otp { id, code }) => {
-                if code.read(cx).value().len() != 6 {
+                if !Response::valid_otp(code.read(cx).value()) {
                     self.status("Enter all six digits of your one-time password.", true, cx);
                     return;
                 }
@@ -999,8 +955,9 @@ impl Launcher {
         if self.play_blocked() {
             return;
         }
-        if let Some(cfg) = self.integrated_fallback.take() {
-            self.request_play(cfg, false, cx);
+        if let Some(mut cfg) = self.integrated_fallback.take() {
+            cfg.integrated_login = false;
+            self.request_play(cfg, cx);
         }
     }
 
@@ -1009,73 +966,49 @@ impl Launcher {
     }
 
     fn launch_config(&mut self, cfg: LauncherConfig, mode: LaunchMode, cx: &mut Context<Self>) {
-        self.launch_planned(
-            launcher_label(&cfg, mode),
-            None,
-            move || build_command(&cfg, mode),
-            cx,
-        );
+        self.launch_planned(External::setup(cfg, mode), cx);
     }
 
-    fn launch_planned(
-        &mut self,
-        label: &'static str,
-        play: Option<Edition>,
-        plan: impl FnOnce() -> Result<CommandSpec, String> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
+    fn launch_planned(&mut self, launcher: External, cx: &mut Context<Self>) {
         if self.play_blocked() {
             return;
         }
         self.busy = true;
-        if play.is_none() {
+        let label = launcher.label();
+        let play = launcher.is_play();
+        if !play {
             self.status(format!("Starting {label}…"), false, cx);
         }
-        let job = cx
-            .background_executor()
-            .spawn(async move { plan()?.spawn() });
+        let events = launcher.start();
         cx.spawn(async move |view, cx| {
-            match job.await {
-                Err(error) => {
-                    let _ = view.update(cx, |s, cx| {
+            while let Ok(event) = events.recv().await {
+                if view.update(cx, |s, cx| match event {
+                    LaunchEvent::Failed(error) => {
                         s.busy = false;
-                        if play.is_some() && !s.session.running() {
+                        if play && !s.session.running() {
                             s.session = Session::Failed;
                         }
                         s.status(error, true, cx);
-                    });
-                }
-                Ok(mut child) => {
-                    let handoff = if play == Some(Edition::Steam) {
-                        Session::WaitingForFfxiv(Instant::now())
-                    } else {
-                        Session::HandedOff(label, Instant::now())
-                    };
-                    let _ = view.update(cx, |s, cx| {
-                        if play.is_some() {
+                    }
+                    LaunchEvent::Started { handoff } => {
+                        if let Some(session) = handoff {
                             s.busy = false;
                             if s.session == Session::StartingLauncher {
-                                s.session = handoff;
-                                s.last_launch_stage = handoff;
+                                s.session = session;
+                                s.last_launch_stage = session;
                             }
                             cx.notify();
                         } else {
                             s.status(format!("Handed off to {label}."), false, cx);
                         }
-                    });
-                    let (sender, receiver) = async_channel::bounded(1);
-                    std::thread::spawn(move || {
-                        let _ = sender.send_blocking(child.wait());
-                    });
-                    let Ok(result) = receiver.recv().await else {
-                        return;
-                    };
-                    let _ = view.update(cx, |s, cx| {
-                        let failed = !result.as_ref().is_ok_and(|code| code.success());
-                        if play.is_some() && !s.session.launcher_exited(handoff, failed) {
-                            return;
-                        }
-                        if play.is_none() {
+                    }
+                    LaunchEvent::Exited { handoff, result } => {
+                        if let Some(session) = handoff {
+                            let failed = !result.as_ref().is_ok_and(|code| code.success());
+                            if !s.session.launcher_exited(session, failed) {
+                                return;
+                            }
+                        } else {
                             s.busy = false;
                         }
                         s.refresh_installation(cx);
@@ -1088,22 +1021,13 @@ impl Launcher {
                             Err(error) => s.status(format!("Couldn't monitor {label}: {error}"), true, cx),
                             _ => cx.notify(),
                         }
-                    });
+                    }
+                }).is_err() {
+                    break;
                 }
             }
         })
         .detach();
-    }
-}
-
-fn launcher_label(cfg: &LauncherConfig, mode: LaunchMode) -> &'static str {
-    match mode {
-        LaunchMode::Steam => "Steam",
-        LaunchMode::Official => "Square Enix launcher",
-        LaunchMode::Installer => "Square Enix installer",
-        LaunchMode::Native if cfg.edition == Edition::Steam => "Steam",
-        LaunchMode::Native if cfg!(windows) => "XIVLauncher",
-        LaunchMode::Native => "XIVLauncher.Core",
     }
 }
 
@@ -1163,29 +1087,9 @@ fn main() -> ExitCode {
             }
         }
         cli::Start::Quick => {
-            if let Observation::Found(..) = game_process::observe(None) {
-                eprintln!("FINAL FANTASY XIV is already running. No new launcher started.");
+            if let Err(error) = launch::quick_launch() {
+                eprintln!("{error}");
                 return ExitCode::FAILURE;
-            }
-            let launch = LauncherConfig::try_load()
-                .and_then(|cfg| build_command(&cfg, play_mode(&cfg)))
-                .and_then(|plan| plan.spawn());
-            match launch {
-                Ok(mut child) => match child.wait() {
-                    Ok(code) if code.success() => {}
-                    Ok(code) => {
-                        eprintln!("Launcher exited with {code}");
-                        return ExitCode::FAILURE;
-                    }
-                    Err(e) => {
-                        eprintln!("{e}");
-                        return ExitCode::FAILURE;
-                    }
-                },
-                Err(e) => {
-                    eprintln!("{e}");
-                    return ExitCode::FAILURE;
-                }
             }
         }
         cli::Start::Window {

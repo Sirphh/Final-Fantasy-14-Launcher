@@ -25,7 +25,9 @@ name = "aethergate-core"
 version = "0.5.0"
 dependencies = [
  "async-channel 2.5.0",
+ "blocking",
  "chrono",
+ "futures-lite 2.7.0",
  "html5ever",
  "image",
  "keyvalues-parser",

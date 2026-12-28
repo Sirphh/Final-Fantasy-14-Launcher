@@ -538,3 +538,195 @@ fn windows_routes_and_preferences() {
         }
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn async_play_and_setup_distinguish_handoff_exit_and_planning_failure() {
+    use aethergate_core::{
+        launch::{self, External, LaunchEvent, Play},
+        session::Session,
+    };
+    use futures_lite::future::block_on;
+
+    isolated(
+        "async_play_and_setup_distinguish_handoff_exit_and_planning_failure",
+        |root| {
+            let cfg = LauncherConfig {
+                steam_trial: true,
+                ..Default::default()
+            };
+            let failed = External::setup(cfg.clone(), LaunchMode::Steam).start();
+            assert!(matches!(
+                failed.recv_blocking().unwrap(),
+                LaunchEvent::Failed(_)
+            ));
+            assert!(failed.recv_blocking().is_err());
+
+            script(
+                root.join("bin/steam"),
+                r#"
+            [ "$1" = "-applaunch" ] && [ "$2" = "312060" ] || exit 2
+            exit 23
+        "#,
+            );
+            block_on(async {
+                let (
+                    _,
+                    Play::External {
+                        launcher,
+                        steam_attempt,
+                    },
+                ) = launch::prepare(cfg.clone()).await
+                else {
+                    panic!("expected Steam handoff")
+                };
+                assert_eq!(steam_attempt, Some(cfg.clone()));
+                assert!(launcher.is_play());
+                let events = launcher.start();
+                let LaunchEvent::Started {
+                    handoff: Some(mut session),
+                } = events.recv().await.unwrap()
+                else {
+                    panic!("missing handoff")
+                };
+                assert!(matches!(session, Session::WaitingForFfxiv(_)));
+                let LaunchEvent::Exited {
+                    handoff: Some(attempt),
+                    result: Ok(status),
+                } = events.recv().await.unwrap()
+                else {
+                    panic!("missing exit")
+                };
+                assert_eq!(status.code(), Some(23));
+                assert!(session.launcher_exited(attempt, !status.success()));
+                assert_eq!(session, Session::Failed);
+                assert!(events.recv().await.is_err());
+
+                let events = External::setup(cfg, LaunchMode::Steam).start();
+                assert!(matches!(
+                    events.recv().await.unwrap(),
+                    LaunchEvent::Started { handoff: None }
+                ));
+                assert!(matches!(
+                    events.recv().await.unwrap(),
+                    LaunchEvent::Exited { handoff: None, .. }
+                ));
+            });
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn integrated_play_streams_prompts_patching_and_exit_without_a_ui() {
+    use aethergate_core::{
+        integrated::{self, Event, Response},
+        launch::{self, Play},
+        session::Session,
+    };
+    use futures_lite::future::block_on;
+
+    isolated(
+        "integrated_play_streams_prompts_patching_and_exit_without_a_ui",
+        |root| {
+            let command = script(
+                root.join("bin/companion"),
+                r#"
+            set -eu
+            [ "$1" = "--aethergate-stdin" ]
+            printf '%s\n' '{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"]}' >&0
+            IFS= read -r start
+            printf '%s\n' '{"type":"otp","id":14}' >&0
+            IFS= read -r otp
+            [ "$otp" = '{"type":"otp","id":14,"code":"123456"}' ]
+            printf '%s\n' '{"type":"patch","progress":0.5}' '{"type":"patch","remaining_bytes":0}' \
+                '{"type":"game_started"}' '{"type":"finished"}' >&0
+        "#,
+            );
+            let cfg = LauncherConfig {
+                edition: Edition::Windows,
+                native_backend: true,
+                integrated_login: true,
+                companion_command: command,
+                ..Default::default()
+            };
+            block_on(async {
+                let (_, Play::Integrated(config)) = launch::prepare(cfg).await else {
+                    panic!("expected integrated login")
+                };
+                let sign_in = integrated::start(config);
+                let mut session = Session::StartingLauncher;
+                let mut stages = vec![];
+                while let Ok(message) = sign_in.events.recv().await {
+                    let update = message.unwrap();
+                    assert!(!update.steam_handoff_failed);
+                    session.companion(&update.event);
+                    stages.push(session);
+                    if let Event::Otp { id } = update.event {
+                        sign_in
+                            .responses
+                            .send(Response::Otp {
+                                id,
+                                code: String::from("123456").into(),
+                            })
+                            .unwrap();
+                    }
+                }
+                assert!(matches!(
+                    stages.as_slice(),
+                    [
+                        Session::Authenticating,
+                        Session::Downloading,
+                        Session::Applying,
+                        Session::Running { .. },
+                        Session::Exited(_)
+                    ]
+                ));
+            });
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn integrated_disconnect_is_reported_once_and_excludes_untrusted_input() {
+    use aethergate_core::integrated;
+    isolated(
+        "integrated_disconnect_is_reported_once_and_excludes_untrusted_input",
+        |root| {
+            let config = LauncherConfig {
+                edition: Edition::Windows,
+                native_backend: true,
+                integrated_login: true,
+                companion_command: script(
+                    root.join("bin/companion"),
+                    "printf 'bad-frame-secret\\n' >&0",
+                ),
+                ..Default::default()
+            };
+            let sign_in = integrated::start(config);
+            let error = sign_in.events.recv_blocking().unwrap().unwrap_err();
+            assert!(error.contains("incompatible protocol"));
+            assert!(!error.contains("bad-frame-secret"));
+            assert!(sign_in.events.recv_blocking().is_err());
+        },
+    );
+}
+
+#[test]
+fn shared_prompt_validation_and_patch_metrics() {
+    use aethergate_core::integrated::{PatchProgress, Response};
+    assert!(Response::valid_account("example", "secret"));
+    assert!(!Response::valid_account("   ", "secret"));
+    assert!(!Response::valid_account("example", ""));
+    assert!(Response::valid_otp("001234"));
+    assert!(!Response::valid_otp("abcdef"));
+    assert!(!Response::valid_otp("12345"));
+    let progress = PatchProgress::new(Some(0.5), Some(1024), Some(1025));
+    assert_eq!(progress.eta_seconds, Some(2));
+    let invalid = PatchProgress::new(Some(1.1), Some(0), Some(1));
+    assert_eq!(invalid.fraction, None);
+    assert_eq!(invalid.bytes_per_second, None);
+    assert_eq!(invalid.eta_seconds, None);
+    assert_eq!(PatchProgress::new(None, Some(1), Some(0)).eta_seconds, None);
+}

@@ -949,12 +949,7 @@ impl Launcher {
                 .on_click(cx.listener(move |s, _, _, cx| {
                     let draft = s.wizard.as_ref().unwrap().draft.clone();
                     if patched {
-                        s.launch_planned(
-                            "XIVLauncher.Core",
-                            None,
-                            move || integrated::companion(&draft.companion_command),
-                            cx,
-                        );
+                        s.launch_planned(External::configure_companion(draft), cx);
                     } else {
                         s.launch_config(draft, LaunchMode::Native, cx);
                     }

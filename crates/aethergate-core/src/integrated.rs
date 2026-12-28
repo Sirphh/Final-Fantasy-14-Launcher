@@ -1,5 +1,7 @@
 mod protocol;
+mod sign_in;
 pub use protocol::*;
+pub use sign_in::{SignIn, SignInEvent, start};
 
 use std::{
     io::{self, Read, Write},
@@ -304,10 +306,7 @@ fn exchange(
                 Event::GameStarted => started = true,
                 _ => {}
             }
-            let terminal = matches!(
-                event,
-                Event::Error { .. } | Event::Cancelled | Event::Finished
-            );
+            let terminal = event.is_terminal();
             if !publish(event) || terminal {
                 return Ok(());
             }
