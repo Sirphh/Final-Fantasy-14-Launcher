@@ -9,7 +9,35 @@ import unittest
 from release import changelog_entry, next_version, normalize_github_url, version_key
 
 
+def write_workspace(root, version):
+    (root / "Cargo.toml").write_text(
+        '[workspace]\nmembers = ["crates/core", "apps/gpui"]\n'
+        f'[workspace.package]\nversion = "{version}"\n'
+    )
+    lock = "version = 4\n"
+    for member, name in (("crates/core", "aethergate-core"), ("apps/gpui", "aethergate")):
+        directory = root / member
+        directory.mkdir(parents=True)
+        (directory / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion.workspace = true\n'
+        )
+        lock += f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+    lock += f'\n[[package]]\nname = "other"\nversion = "{version}"\n'
+    (root / "Cargo.lock").write_text(lock)
+
+
 class ReleaseVersionTests(unittest.TestCase):
+    def test_check_rejects_stale_core_version(self):
+        script = Path(__file__).resolve().with_name("release.py")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            write_workspace(root, "1.0.0")
+            lock = root / "Cargo.lock"
+            lock.write_text(lock.read_text().replace("1.0.0", "0.9.0", 1))
+            result = subprocess.run(("python3", str(script), "check"), cwd=root, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Cargo.lock does not match", result.stderr)
+
     def test_version_transitions(self):
         cases = [
             ("0.2.1", "patch", "stable", "0.2.2"),
@@ -62,11 +90,7 @@ class ReleaseVersionTests(unittest.TestCase):
             def run(*args, check=True):
                 return subprocess.run(args, cwd=root, check=check, text=True, capture_output=True)
 
-            (root / "Cargo.toml").write_text('[package]\nname = "aethergate"\nversion = "1.1.0-beta.1"\n')
-            (root / "Cargo.lock").write_text(
-                'version = 4\n\n[[package]]\nname = "aethergate"\nversion = "1.1.0-beta.1"\n'
-                '\n[[package]]\nname = "other"\nversion = "1.1.0-beta.1"\n'
-            )
+            write_workspace(root, "1.1.0-beta.1")
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [1.0.0]\n")
             run("git", "init")
             run("git", "add", ".")
@@ -196,8 +220,7 @@ class ReleaseVersionTests(unittest.TestCase):
             def run(*args):
                 return subprocess.run(args, cwd=root, check=True, text=True, capture_output=True)
 
-            (root / "Cargo.toml").write_text('[package]\nname = "aethergate"\nversion = "0.3.0"\n')
-            (root / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "aethergate"\nversion = "0.3.0"\n')
+            write_workspace(root, "0.3.0")
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [0.3.0]\n")
             run("git", "init")
             run("git", "remote", "add", "origin", "git@github.com:example/aethergate.git")

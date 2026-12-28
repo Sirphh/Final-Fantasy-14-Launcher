@@ -1,0 +1,381 @@
+use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::env;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{
+    fs,
+    io::{self, Write},
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edition {
+    Steam,
+    Windows,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SteamClient {
+    #[default]
+    Auto,
+    Native,
+    Flatpak,
+}
+
+impl SteamClient {
+    fn is_auto(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    Light,
+    #[default]
+    Dark,
+    OledBlack,
+    DeepBlue,
+    EmeraldGreen,
+    VibrantOrange,
+    Amethyst,
+    Crimson,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ExpansionArtwork {
+    Endwalker,
+    Shadowbringers,
+    Dawntrail,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Characters {
+    pub saved: Vec<NonZeroU32>,
+    pub selected: Option<NonZeroU32>,
+    pub show_on_home: bool,
+}
+
+impl Characters {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+
+    pub fn primary(&self) -> Option<NonZeroU32> {
+        self.saved.first().copied()
+    }
+
+    pub fn current(&self) -> Option<NonZeroU32> {
+        self.selected
+            .filter(|id| self.saved.contains(id))
+            .or_else(|| self.primary())
+    }
+
+    pub fn add(&mut self, id: NonZeroU32) {
+        if !self.saved.contains(&id) {
+            self.saved.push(id);
+        }
+        self.selected = Some(id);
+    }
+
+    pub fn make_primary(&mut self, id: NonZeroU32) {
+        if let Some(index) = self.saved.iter().position(|saved| *saved == id) {
+            self.selected = self.current();
+            self.saved[..=index].rotate_right(1);
+        }
+    }
+
+    pub fn remove(&mut self, id: NonZeroU32) {
+        self.saved.retain(|saved| *saved != id);
+        self.selected = self.current();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherConfig {
+    pub theme: Theme,
+    pub automatic_update_checks: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub close_on_game_start: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub minimize_on_game_start: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub restore_on_game_exit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<ExpansionArtwork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_artwork: Option<PathBuf>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rotate_artwork: bool,
+    pub edition: Edition,
+    pub steam_trial: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub windows_trial: bool,
+    #[serde(skip_serializing_if = "SteamClient::is_auto")]
+    pub steam_client: SteamClient,
+    pub native_backend: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub integrated_login: bool,
+    #[serde(skip_serializing_if = "default_companion_command")]
+    pub companion_command: PathBuf,
+    pub steam_command: PathBuf,
+    pub wine_command: PathBuf,
+    pub official_launcher: Option<PathBuf>,
+    pub official_installer: Option<PathBuf>,
+    pub wine_prefix: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Characters::is_default")]
+    pub characters: Characters,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_world: Option<String>,
+}
+
+const COMPANION_COMMAND: &str = "xivlauncher-core-aethergate";
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_companion_command(path: &Path) -> bool {
+    path == Path::new(COMPANION_COMMAND)
+}
+
+impl Default for LauncherConfig {
+    fn default() -> Self {
+        Self {
+            theme: Theme::default(),
+            automatic_update_checks: true,
+            close_on_game_start: true,
+            minimize_on_game_start: false,
+            restore_on_game_exit: true,
+            artwork: None,
+            custom_artwork: None,
+            rotate_artwork: false,
+            edition: Edition::Steam,
+            steam_trial: false,
+            windows_trial: false,
+            steam_client: SteamClient::Auto,
+            native_backend: false,
+            integrated_login: false,
+            companion_command: PathBuf::from(COMPANION_COMMAND),
+            steam_command: PathBuf::from("steam"),
+            wine_command: PathBuf::from("wine"),
+            official_launcher: None,
+            official_installer: None,
+            wine_prefix: None,
+            characters: Characters::default(),
+            pinned_world: None,
+        }
+    }
+}
+
+fn private_file() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options
+}
+
+impl LauncherConfig {
+    /// Compatibility loader. New callers should surface `try_load` errors instead.
+    pub fn load() -> Self {
+        Self::try_load().unwrap_or_default()
+    }
+
+    /// A missing file means first run. Read or parse failures are not first run.
+    pub fn try_load() -> Result<Self, String> {
+        Self::try_load_existing().map(Option::unwrap_or_default)
+    }
+
+    pub fn try_load_existing() -> Result<Option<Self>, String> {
+        let path = config_path().map_err(|e| e.to_string())?;
+        Self::read_at(&path).map_err(|e| format!("Could not load {}: {e}", path.display()))
+    }
+
+    fn read_at(path: &Path) -> io::Result<Option<Self>> {
+        Self::read_settings_text(path)?
+            .as_deref()
+            .map(Self::parse)
+            .transpose()
+    }
+
+    fn parse(text: &str) -> io::Result<Self> {
+        let mut config: Self = toml::from_str(text).map_err(|e: toml::de::Error| {
+            io::Error::new(io::ErrorKind::InvalidData, e.message().to_owned())
+        })?;
+        let mut seen = std::collections::HashSet::new();
+        config.characters.saved.retain(|id| seen.insert(*id));
+        Ok(config)
+    }
+
+    fn read_settings_text(path: &Path) -> io::Result<Option<String>> {
+        match fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(path) {
+                Err(entry_error) if entry_error.kind() == io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            },
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        self.save_checked(None)
+    }
+
+    /// Confirm the configuration reviewed in setup is still the one on disk.
+    pub fn save_setup(&self, original: Option<&Self>) -> io::Result<()> {
+        self.save_checked(Some(original))
+    }
+
+    fn save_checked(&self, expected: Option<Option<&Self>>) -> io::Result<()> {
+        let path = config_path()?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("No config directory"))?;
+        fs::create_dir_all(parent)?;
+        let lock = private_file()
+            .create(true)
+            .truncate(false)
+            .open(parent.join(".config.lock"))?;
+        lock.lock()?;
+        // Even a legacy load() that returned defaults must not discard invalid settings.
+        let (existing_text, current) = Self::read_settings_text(&path)
+            .and_then(|text| {
+                let parsed = text.as_deref().map(Self::parse).transpose()?;
+                Ok((text, parsed))
+            })
+            .map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("Refusing to replace {}: {e}", path.display()),
+                )
+            })?;
+        if expected.is_some_and(|expected| expected != current.as_ref()) {
+            return Err(io::Error::other(
+                "Settings changed on disk. Reopen the setup wizard to review the latest settings.",
+            ));
+        }
+        let text = match (expected.flatten(), existing_text) {
+            (Some(original), Some(text)) => self.edit_setup_settings(original, &text)?,
+            _ => toml::to_string_pretty(self).map_err(io::Error::other)?,
+        };
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let (tmp, mut file) = loop {
+            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+            let tmp = parent.join(format!(".config.{}.{seq}.tmp", std::process::id()));
+            match private_file().create_new(true).open(&tmp) {
+                Ok(file) => break (tmp, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        let publish = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                if expected == Some(None) {
+                    fs::hard_link(&tmp, &path)
+                } else {
+                    fs::rename(&tmp, &path)
+                }
+            });
+        let _ = fs::remove_file(tmp);
+        publish?;
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+
+    fn edit_setup_settings(&self, original: &Self, text: &str) -> io::Result<String> {
+        let before = toml::Table::try_from(original).map_err(io::Error::other)?;
+        let after = toml::Table::try_from(self).map_err(io::Error::other)?;
+        let updated = toml_edit::ser::to_document(self).map_err(io::Error::other)?;
+        let mut document = text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(io::Error::other)?;
+        // Edit only the reviewed fields so comments and unfamiliar preferences survive.
+        for (key, value) in &after {
+            if before.get(key) != Some(value) {
+                let mut item = updated[key].clone();
+                if let (Some(previous), Some(replacement)) = (
+                    document.get(key).and_then(toml_edit::Item::as_value),
+                    item.as_value_mut(),
+                ) {
+                    *replacement.decor_mut() = previous.decor().clone();
+                }
+                document[key] = item;
+            }
+        }
+        for key in before.keys().filter(|key| !after.contains_key(*key)) {
+            document.remove(key);
+        }
+        Ok(document.to_string())
+    }
+}
+
+#[cfg(windows)]
+pub fn config_path() -> io::Result<PathBuf> {
+    env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("ffxiv-native-launcher/config.toml"))
+        .ok_or_else(|| io::Error::other("APPDATA must be an absolute directory"))
+}
+
+#[cfg(unix)]
+pub fn config_path() -> std::io::Result<PathBuf> {
+    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Ok(PathBuf::from(config_home)
+            .join("ffxiv-native-launcher")
+            .join("config.toml"));
+    }
+
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| std::io::Error::other("HOME and XDG_CONFIG_HOME are unset"))?;
+    Ok(PathBuf::from(home)
+        .join(".config")
+        .join("ffxiv-native-launcher")
+        .join("config.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExpansionArtwork, LauncherConfig, Theme};
+    use std::path::PathBuf;
+
+    #[test]
+    fn launcher_settings_round_trip_as_toml() {
+        let config = LauncherConfig {
+            theme: Theme::EmeraldGreen,
+            artwork: Some(ExpansionArtwork::Shadowbringers),
+            custom_artwork: Some(PathBuf::from("/home/player/Wallpapers/FFXIV.png")),
+            rotate_artwork: true,
+            official_launcher: Some(PathBuf::from("/games/ffxiv/boot/ffxivboot.exe")),
+            wine_prefix: Some(PathBuf::from("/games/prefix")),
+            ..LauncherConfig::default()
+        };
+        let encoded = toml::to_string(&config).unwrap();
+        let decoded: LauncherConfig = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, config);
+    }
+
+    #[test]
+    fn keeps_legacy_appearance_choices() {
+        let light: LauncherConfig =
+            toml::from_str("theme = \"Light\"\nartwork = \"Dawntrail\"\nrotate_artwork = true")
+                .unwrap();
+        assert_eq!(light.theme, Theme::Light);
+        assert_eq!(light.artwork, Some(ExpansionArtwork::Dawntrail));
+        assert!(light.rotate_artwork);
+        assert_eq!(light.custom_artwork, None);
+
+        let dark: LauncherConfig = toml::from_str("theme = \"Dark\"").unwrap();
+        assert_eq!(dark, LauncherConfig::default());
+    }
+}

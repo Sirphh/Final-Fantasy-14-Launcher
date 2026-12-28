@@ -13,7 +13,7 @@ on:
       - .github/workflows/windows-package.yml
       - packaging/aethergate.rc
       - assets/crystal.ico
-      - build.rs
+      - apps/gpui/build.rs
       - .github/scripts/test-windows.ps1
 
 permissions:

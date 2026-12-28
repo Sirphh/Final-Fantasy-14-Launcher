@@ -21,6 +21,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "aethergate-core"
+version = "0.5.0"
+dependencies = [
+ "async-channel 2.5.0",
+ "chrono",
+ "html5ever",
+ "image",
+ "keyvalues-parser",
+ "libc",
+ "markup5ever_rcdom",
+ "reqwest",
+ "rustix 1.1.6",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml 0.8.23",
+ "toml_edit 0.22.27",
+ "url",
+ "windows-registry 0.5.3",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1640,27 +1666,14 @@ dependencies = [
 name = "ffxiv-native-launcher"
 version = "0.5.0"
 dependencies = [
+ "aethergate-core",
  "async-channel 2.5.0",
  "chrono",
  "embed-resource",
  "gpui",
- "html5ever",
  "image",
- "keyvalues-parser",
- "libc",
- "markup5ever_rcdom",
- "reqwest",
- "rustix 1.1.6",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "toml 0.8.23",
- "toml_edit 0.22.27",
- "url",
- "windows-registry 0.5.3",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 

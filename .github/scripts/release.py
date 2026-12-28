@@ -112,40 +112,47 @@ def next_version(current, bump, channel):
 
 
 def cargo_version():
-    manifest = Path("Cargo.toml")
-    lock = Path("Cargo.lock")
-    package = tomllib.loads(manifest.read_text())["package"]
-    version = package["version"]
+    manifest = tomllib.loads(Path("Cargo.toml").read_text())
+    workspace = manifest["workspace"]
+    version = workspace["package"]["version"]
     version_key(version)
+    names = set()
+    for member in workspace["members"]:
+        package = tomllib.loads((Path(member) / "Cargo.toml").read_text())["package"]
+        if package["version"] != {"workspace": True} or package["name"] in names:
+            raise ValueError(f"{member} must have a unique name and inherit the workspace version.")
+        names.add(package["name"])
     entries = [
-        entry for entry in tomllib.loads(lock.read_text())["package"]
-        if entry["name"] == package["name"] and "source" not in entry
+        entry for entry in tomllib.loads(Path("Cargo.lock").read_text())["package"]
+        if entry["name"] in names and "source" not in entry
     ]
-    if len(entries) != 1 or entries[0]["version"] != version:
-        raise ValueError("Cargo.lock does not match the application version in Cargo.toml.")
-    return package["name"], version
+    if (not names or len(entries) != len(names) or {e["name"] for e in entries} != names
+            or any(e["version"] != version for e in entries)):
+        raise ValueError("Cargo.lock does not match the workspace version in Cargo.toml.")
+    return names, version
 
 
-def update_cargo(name, current, candidate):
-    # Preserve dependency resolutions and formatting by replacing one field per file.
+def update_cargo(names, current, candidate):
+    # Edit only the inherited version and the corresponding local lock entries.
     version_field = rf'(?m)^version[ \t]*=[ \t]*"{re.escape(current)}"(?=[ \t]*(?:#.*)?$)'
     updates = {}
-    for filename, table in (("Cargo.toml", "[package]"), ("Cargo.lock", "[[package]]")):
+    for filename, table in (("Cargo.toml", "[workspace.package]"), ("Cargo.lock", "[[package]]")):
         path = Path(filename)
         contents = path.read_text()
         headers = re.finditer(rf"(?ms)^{re.escape(table)}\n(.*?)(?=^\[|\Z)", contents)
         local = []
         for header in headers:
             fields = tomllib.loads(header[1])
-            if fields.get("name") == name and "source" not in fields:
+            if filename == "Cargo.toml" or (fields.get("name") in names and "source" not in fields):
                 local.append(header)
-        if len(local) != 1:
-            raise ValueError(f"Expected a single local package table in {filename}.")
-        header = local[0]
-        updated, replacements = re.subn(version_field, f'version = "{candidate}"', header[1])
-        if replacements != 1:
-            raise ValueError(f"Expected a single application version field in {filename}.")
-        updates[path] = contents[:header.start(1)] + updated + contents[header.end(1):]
+        if len(local) != (1 if filename == "Cargo.toml" else len(names)):
+            raise ValueError(f"Missing or duplicate workspace entries in {filename}.")
+        for header in reversed(local):
+            updated, replacements = re.subn(version_field, f'version = "{candidate}"', header[1])
+            if replacements != 1:
+                raise ValueError(f"Expected a single version field per package in {filename}.")
+            contents = contents[:header.start(1)] + updated + contents[header.end(1):]
+        updates[path] = contents
     for path, contents in updates.items():
         path.write_text(contents)
 
@@ -235,7 +242,7 @@ def changelog_entry(version, history, notes, today: date, previous=None, repo_ur
 
 
 def prepare(bump, channel, notes, notes_file):
-    name, current = cargo_version()
+    names, current = cargo_version()
     candidate = next_version(current, bump, channel)
     tags = release_tags()
     if version_key(candidate) in tags.values():
@@ -261,7 +268,7 @@ def prepare(bump, channel, notes, notes_file):
     intro, heading, history = contents.partition("\n## ")
     if re.search(rf"^## \[{re.escape(candidate)}\]", contents, re.M):
         raise ValueError(f"The changelog already contains {candidate}.")
-    update_cargo(name, current, candidate)
+    update_cargo(names, current, candidate)
     cargo_version()
     previous_entries = heading + history if heading else ""
     changelog.write_text(intro.rstrip() + "\n\n" + entry + previous_entries)

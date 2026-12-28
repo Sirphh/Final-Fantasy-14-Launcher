@@ -1,0 +1,39 @@
+[package]
+name = "aethergate-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared Aethergate launcher, session, setup and update services"
+
+[dependencies]
+async-channel.workspace = true
+chrono.workspace = true
+html5ever = "0.27"
+image.workspace = true
+keyvalues-parser = "0.2"
+markup5ever_rcdom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+toml.workspace = true
+toml_edit = { version = "0.22", features = ["serde"] }
+serde_json = "1"
+tempfile.workspace = true
+url = { version = "2", features = ["serde"] }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["event", "net", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.5"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+] }

@@ -1,0 +1,30 @@
+[package]
+name = "ffxiv-native-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A small native GPUI launcher frontend for FINAL FANTASY XIV on Linux and Windows"
+
+[features]
+default = ["gui"]
+gui = ["dep:async-channel", "dep:chrono", "dep:gpui", "dep:image", "dep:zeroize"]
+
+[dependencies]
+aethergate-core.workspace = true
+async-channel = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
+gpui = { version = "0.2.2", optional = true }
+image = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+tempfile.workspace = true
+toml.workspace = true
+
+[[bin]]
+name = "ffxiv-native-launcher"
+path = "src/main.rs"
+required-features = ["gui"]
