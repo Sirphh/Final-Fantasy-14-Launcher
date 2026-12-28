@@ -181,6 +181,21 @@ fn private_file() -> fs::OpenOptions {
 }
 
 impl LauncherConfig {
+    /// Changes that invalidate a Play attempt or its installation diagnostics.
+    pub fn route_changed(&self, previous: &Self) -> bool {
+        self.edition != previous.edition
+            || self.native_backend != previous.native_backend
+            || self.integrated_login != previous.integrated_login
+            || self.windows_trial != previous.windows_trial
+            || self.steam_trial != previous.steam_trial
+            || self.steam_client != previous.steam_client
+            || self.steam_command != previous.steam_command
+            || self.wine_command != previous.wine_command
+            || self.wine_prefix != previous.wine_prefix
+            || self.official_launcher != previous.official_launcher
+            || self.companion_command != previous.companion_command
+    }
+
     /// Compatibility loader. New callers should surface `try_load` errors instead.
     pub fn load() -> Self {
         Self::try_load().unwrap_or_default()

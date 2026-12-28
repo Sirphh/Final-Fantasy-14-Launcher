@@ -15,7 +15,6 @@ pub mod launch;
 pub mod lodestone;
 pub mod report;
 pub mod session;
-#[cfg_attr(windows, path = "setup/skip.rs")]
 pub mod setup;
 #[cfg(unix)]
 pub mod steam_sign_in;

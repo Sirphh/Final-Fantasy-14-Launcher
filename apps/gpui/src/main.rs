@@ -15,8 +15,6 @@ use aethergate_core::{
     Edition, LaunchMode, LauncherConfig, is_boot, is_setup,
     launch::{self, External, LaunchEvent, Play},
 };
-#[cfg(windows)]
-use aethergate_core::{build_command, play_mode};
 use aethergate_core::{
     bulletin, game_process, install, lodestone, report, session, setup, update, worlds,
 };
@@ -182,14 +180,8 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (cfg, first_run, message, alert) = match LauncherConfig::try_load_existing() {
-            Ok(Some(cfg)) => (cfg, false, String::new(), false),
-            Ok(None) => (
-                LauncherConfig::default(),
-                !setup::skipped(),
-                String::new(),
-                false,
-            ),
+        let (cfg, first_run, message, alert) = match setup::startup() {
+            Ok(setup::Startup { config, first_run }) => (config, first_run, String::new(), false),
             Err(e) => (
                 LauncherConfig::default(),
                 false,
@@ -542,17 +534,7 @@ impl Launcher {
         imported_artwork: Option<Arc<RenderImage>>,
         cx: &mut Context<Self>,
     ) {
-        let route_changed = next.edition != self.cfg.edition
-            || next.native_backend != self.cfg.native_backend
-            || next.integrated_login != self.cfg.integrated_login
-            || next.windows_trial != self.cfg.windows_trial
-            || next.steam_trial != self.cfg.steam_trial
-            || next.steam_client != self.cfg.steam_client
-            || next.steam_command != self.cfg.steam_command
-            || next.wine_command != self.cfg.wine_command
-            || next.wine_prefix != self.cfg.wine_prefix
-            || next.official_launcher != self.cfg.official_launcher
-            || next.companion_command != self.cfg.companion_command;
+        let route_changed = next.route_changed(&self.cfg);
         if self.layout_draft.is_none()
             && (next.theme != self.cfg.theme
                 || next.artwork != self.cfg.artwork

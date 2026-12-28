@@ -61,11 +61,8 @@ impl Launcher {
         };
         wizard.detected = None;
         let draft = wizard.draft.clone();
-        let scan = cx.background_spawn(async move {
-            build_command(&draft, play_mode(&draft)).map(|plan| plan.program)
-        });
         wizard.scan = Some(cx.spawn(async move |view, cx| {
-            let result = scan.await;
+            let result = crate::setup::detect_launcher(draft).await;
             let _ = view.update(cx, |s, cx| {
                 if let Some(wizard) = &mut s.wizard {
                     wizard.detected = Some(result);
@@ -86,10 +83,8 @@ impl Launcher {
         wizard.saving = true;
         let original = wizard.original.clone();
         let draft = wizard.draft.clone();
-        let job =
-            cx.background_spawn(async move { draft.save_setup(original.as_ref()).map(|()| draft) });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
+            let result = crate::setup::save(original, draft).await;
             let _ = view.update(cx, |s, cx| match result {
                 Ok(next) => {
                     let wizard = s.wizard.take().unwrap();

@@ -730,3 +730,35 @@ fn shared_prompt_validation_and_patch_metrics() {
     assert_eq!(invalid.eta_seconds, None);
     assert_eq!(PatchProgress::new(None, Some(1), Some(0)).eta_seconds, None);
 }
+
+#[test]
+fn first_run_skip_review_and_errors_share_the_same_config() {
+    use aethergate_core::setup;
+    use futures_lite::future::block_on;
+
+    isolated(
+        "first_run_skip_review_and_errors_share_the_same_config",
+        |_| {
+            let initial = setup::startup().unwrap();
+            assert!(initial.first_run);
+            setup::remember_skip().unwrap();
+            assert!(!setup::startup().unwrap().first_run);
+            assert!(!config_path().unwrap().exists());
+            let mut draft = initial.config.clone();
+            draft.theme = Theme::Light;
+            assert!(!draft.route_changed(&initial.config));
+            draft.steam_trial = true;
+            assert!(draft.route_changed(&initial.config));
+            let saved = block_on(setup::save(None, draft)).unwrap();
+            assert_eq!(setup::startup().unwrap().config, saved);
+            assert!(block_on(setup::save(None, initial.config)).is_err());
+            fs::write(config_path().unwrap(), "[broken").unwrap();
+            assert!(setup::startup().is_err());
+            assert!(block_on(setup::save(Some(saved), LauncherConfig::default())).is_err());
+            assert_eq!(
+                fs::read_to_string(config_path().unwrap()).unwrap(),
+                "[broken"
+            );
+        },
+    );
+}

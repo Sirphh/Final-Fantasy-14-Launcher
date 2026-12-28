@@ -74,81 +74,10 @@ impl Wizard {
         Engine::selected(&self.draft)
     }
 
-    fn steam_entry<'a>(&self, detected: &'a Detection) -> &'a install::SteamEntry {
-        &detected.steam(self.draft.steam_client).entries[usize::from(self.draft.steam_trial)]
-    }
-
-    fn steam_available(&self, detected: &Detection) -> bool {
-        if self.draft.uses_custom_steam() {
-            detected.custom_steam
-        } else {
-            detected.steam(self.draft.steam_client).available
-        }
-    }
-
     fn recommend(&mut self) {
-        let Some(detected) = &self.detection else {
-            return;
-        };
-        if self.draft.edition == Edition::Steam
-            && (!self.draft.uses_custom_steam() || !detected.custom_steam)
-        {
-            self.draft.steam_client = detected.recommend_client(&self.draft);
-        }
-        detected
-            .recommend_engine(&self.draft)
-            .apply(&mut self.draft);
-        if self.draft.edition == Edition::Windows
-            && self.engine() == Engine::Official
-            && detected.wine_boot.is_none()
-            && let Some(found) = detected
-                .wine_installations
-                .iter()
-                .find(|found| found.game)
-                .or_else(|| detected.wine_installations.first())
-        {
-            self.draft.wine_prefix = Some(found.prefix.clone());
-            self.draft.official_launcher = Some(found.boot.clone());
-        }
-        self.suggest_route = false;
-    }
-
-    fn ready(&self, detected: &Detection) -> bool {
-        match (self.draft.edition, self.engine()) {
-            (Edition::Steam, Engine::Official) => {
-                self.steam_available(detected)
-                    && detected.steam(self.draft.steam_client).proton
-                    && !self.steam_entry(detected).xlm_selected()
-            }
-            (Edition::Steam, Engine::External) => {
-                self.steam_available(detected)
-                    && self.steam_entry(detected).xlm_selected()
-                    && self.steam_entry(detected).xlm.is_some()
-            }
-            (Edition::Steam, Engine::Integrated) => {
-                self.steam_available(detected)
-                    && !self.draft.uses_custom_steam()
-                    && self.steam_entry(detected).integrated
-            }
-            (Edition::Windows, Engine::Official) => detected.wine && detected.wine_boot.is_some(),
-            (Edition::Windows, Engine::External) => detected.xivlauncher.is_some(),
-            (Edition::Windows, Engine::Integrated) => detected.companion,
-        }
-    }
-
-    fn companion_target(&self, detected: &Detection) -> Option<companion::Target> {
-        match self.draft.edition {
-            Edition::Windows => Some(companion::Target::Standalone),
-            Edition::Steam
-                if detected.native.available
-                    && !self.draft.uses_custom_steam()
-                    && self.draft.steam_client != SteamClient::Flatpak =>
-            {
-                let entry = self.steam_entry(detected);
-                let xlm = entry.xlm.as_ref().filter(|_| entry.hook_supported)?;
-                Some(companion::Target::Steam(xlm.clone()))
-            }
-            Edition::Steam => None,
+        if let Some(detected) = &self.detection {
+            detected.apply_recommendation(&mut self.draft);
+            self.suggest_route = false;
         }
     }
 }
@@ -201,11 +130,8 @@ impl Launcher {
         let draft = wizard.draft.clone();
         wizard.detection = None;
         wizard.approval = None;
-        let job = cx
-            .background_executor()
-            .spawn(async move { Detection::scan(&draft) });
         wizard.scan = Some(cx.spawn(async move |view, cx| {
-            let detection = job.await;
+            let detection = Detection::scan_async(draft).await;
             let _ = view.update(cx, |s, cx| {
                 if let Some(wizard) = &mut s.wizard {
                     wizard.detection = Some(detection);
@@ -255,11 +181,8 @@ impl Launcher {
         let next = wizard.draft.clone();
         wizard.activity = Activity::Saving;
         wizard.notice = None;
-        let job = cx
-            .background_executor()
-            .spawn(async move { next.save_setup(original.as_ref()).map(|()| next) });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
+            let result = setup_core::save(original, next).await;
             let _ = view.update(cx, |s, cx| match result {
                 Ok(next) => {
                     let wizard = s.wizard.take().unwrap();
@@ -818,7 +741,7 @@ impl Launcher {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let entry = wizard.steam_entry(detected);
+        let entry = detected.steam_entry(&wizard.draft);
         let mut route = palette
             .card()
             .child(serif("Steam setup", 22., palette.ink))
@@ -835,7 +758,7 @@ impl Launcher {
                 14.,
                 palette.ink,
             ));
-        if !wizard.steam_available(detected) {
+        if !detected.steam_available(&wizard.draft) {
             return route
                 .child(text(
                     "Install your selected Steam client from your software center or use one of these downloads. Open Steam and sign in before scanning again.",
@@ -1100,7 +1023,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let detail = div().flex().flex_col().gap_2();
-        let Some(target) = wizard.companion_target(detected) else {
+        let Some(target) = detected.companion_target(&wizard.draft) else {
             return detail.child(text(
                 "Install native XLCore [XLM] 0.4.0 with pre-launch hook support, then scan again to install the Aethergate bridge.",
                 13., palette.caution,
@@ -1114,8 +1037,8 @@ impl Launcher {
                 palette.caution,
             ));
         }
-        let have_steam_companion =
-            matches!(target, companion::Target::Steam(_)) && wizard.steam_entry(detected).companion;
+        let have_steam_companion = matches!(target, companion::Target::Steam(_))
+            && detected.steam_entry(&wizard.draft).companion;
         let source = if have_steam_companion {
             None
         } else {
@@ -1236,7 +1159,7 @@ impl Launcher {
                     )
                 })
         });
-        let ready = wizard.ready(detected);
+        let ready = detected.ready(&wizard.draft);
         let recommended = detected.recommend_engine(&wizard.draft);
         palette
             .card()
@@ -1278,7 +1201,7 @@ impl Launcher {
             .when(
                 wizard.draft.edition == Edition::Steam && wizard.engine() == Engine::Integrated,
                 |card| {
-                    let bridge = wizard.steam_entry(detected).bridge;
+                    let bridge = detected.steam_entry(&wizard.draft).bridge;
                     card.child(text(
                         if bridge {
                             "Aethergate Steam bridge and hook found"
@@ -1331,7 +1254,7 @@ impl Launcher {
         let ready = wizard
             .detection
             .as_ref()
-            .is_some_and(|detected| wizard.ready(detected));
+            .is_some_and(|detected| detected.ready(&wizard.draft));
         palette.card()
             .child(text(
                 format!("{edition} · {}", if wizard.trial() { "Free trial" } else { "Full game" }),
