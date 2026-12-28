@@ -91,7 +91,8 @@ impl Field {
 struct Launcher {
     cfg: LauncherConfig,
     characters: ui::CharacterView,
-    updates: ui::Updates,
+    updates: update::Updater,
+    full_notes: bool,
     wizard: Option<ui::Wizard>,
     page: Page,
     layout_draft: Option<HomeLayout>,
@@ -205,7 +206,8 @@ impl Launcher {
         let mut view = Self {
             cfg,
             characters: ui::CharacterView::default(),
-            updates: ui::Updates::new(cx),
+            updates: update::Updater::for_gpui(offline),
+            full_notes: false,
             wizard: None,
             page: Page::Home,
             layout_draft: layout_drafts.then_some(HomeLayout::Current),

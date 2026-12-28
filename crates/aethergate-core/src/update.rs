@@ -1,3 +1,6 @@
+mod updater;
+pub use updater::{State, UpdateEvent, Updater};
+
 #[cfg(unix)]
 pub mod desktop;
 
@@ -276,7 +279,7 @@ fn release_details(
     })
 }
 
-pub fn check(package: Option<Package>) -> Result<Option<Release>, String> {
+fn check(package: Option<Package>) -> Result<Option<Release>, String> {
     let installed = Version::parse(INSTALLED_VERSION).map_err(|error| error.to_string())?;
     check_since(&installed, package)
 }
@@ -452,7 +455,7 @@ pub struct Staged {
 }
 
 #[cfg(unix)]
-pub fn download(
+fn download(
     release: &Release,
     target: AppImage,
     mut report: impl FnMut(Progress),
@@ -586,7 +589,7 @@ impl Staged {
         &self.target.path
     }
 
-    pub fn install(self) -> Result<PathBuf, String> {
+    fn install(self) -> Result<PathBuf, String> {
         self.install_with(|directory| directory.sync_all())
     }
 

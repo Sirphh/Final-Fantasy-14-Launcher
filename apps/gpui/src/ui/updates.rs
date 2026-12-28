@@ -1,187 +1,55 @@
 use super::*;
-use crate::update::{self, INSTALLED_VERSION, Installation, Release};
-
+use crate::update::{INSTALLED_VERSION, Release, State, UpdateEvent};
 #[cfg(unix)]
-use crate::update::{Package, Progress, Staged};
-
-pub(crate) struct Updates {
-    installation: Installation,
-    release: Option<Release>,
-    state: State,
-    full_notes: bool,
-}
-
-enum State {
-    Idle,
-    Checking,
-    Current,
-    Failed(String),
-    #[cfg(unix)]
-    Downloading(Progress),
-    #[cfg(unix)]
-    Ready(Staged),
-    #[cfg(unix)]
-    Installing,
-    #[cfg(unix)]
-    Installed(PathBuf),
-}
-
-impl Updates {
-    pub(crate) fn new(_cx: &App) -> Self {
-        let installation = Installation::detect();
-        #[cfg(unix)]
-        if let Installation::AppImage(Ok(target)) = &installation {
-            let path = target.path.clone();
-            _cx.background_executor()
-                .spawn(async move { update::desktop::repair(&path) })
-                .detach();
-        }
-        Self {
-            installation,
-            release: None,
-            state: State::Idle,
-            full_notes: false,
-        }
-    }
-
-    pub(crate) fn installation(&self) -> &Installation {
-        &self.installation
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn installing(&self) -> bool {
-        false
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn in_progress(&self) -> bool {
-        false
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn installing(&self) -> bool {
-        matches!(self.state, State::Installing)
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn in_progress(&self) -> bool {
-        matches!(
-            self.state,
-            State::Downloading(_) | State::Ready(_) | State::Installing
-        )
-    }
-
-    fn can_check(&self) -> bool {
-        matches!(self.state, State::Idle | State::Current | State::Failed(_))
-    }
-}
+use crate::update::{Installation, Package};
 
 impl Launcher {
     pub(crate) fn check_updates(&mut self, cx: &mut Context<Self>) {
-        if self.offline || !self.updates.can_check() {
-            return;
+        if let Some(events) = self.updates.start_check() {
+            self.full_notes = false;
+            self.watch_updates(events, cx);
         }
-        let package = self.updates.installation.package();
-        self.updates.release = None;
-        self.updates.full_notes = false;
-        self.updates.state = State::Checking;
-        cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { update::check(package) });
-        cx.spawn(async move |view, cx| {
-            let result = job.await;
-            let _ = view.update(cx, |s, cx| {
-                s.updates.state = match result {
-                    Ok(Some(release)) => {
-                        s.updates.release = Some(release);
-                        State::Idle
-                    }
-                    Ok(None) => State::Current,
-                    Err(error) => State::Failed(error),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     #[cfg(unix)]
     fn download_update(&mut self, cx: &mut Context<Self>) {
-        if self.offline || self.play_blocked() || !self.updates.can_check() {
-            return;
+        if !self.play_blocked()
+            && let Some(events) = self.updates.start_download()
+        {
+            self.watch_updates(events, cx);
         }
-        let (Installation::AppImage(Ok(target)), Some(release)) =
-            (&self.updates.installation, &self.updates.release)
-        else {
-            return;
-        };
-        if !release.downloadable() {
-            return;
-        }
-        let (target, release) = (target.clone(), release.clone());
-        self.updates.state = State::Downloading(Progress::default());
-        cx.notify();
-        let (progress, events) = async_channel::bounded(1);
-        let job = cx.background_executor().spawn(async move {
-            update::download(&release, target, |reading| {
-                let _ = progress.try_send(reading);
-            })
-        });
-        cx.spawn(async move |view, cx| {
-            while let Ok(reading) = events.recv().await {
-                if view
-                    .update(cx, |s, cx| {
-                        s.updates.state = State::Downloading(reading);
-                        cx.notify();
-                    })
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            let result = job.await;
-            let _ = view.update(cx, |s, cx| {
-                s.updates.state = match result {
-                    Ok(staged) => State::Ready(staged),
-                    Err(error) => State::Failed(error),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     #[cfg(unix)]
     fn install_update(&mut self, cx: &mut Context<Self>) {
-        if self.play_blocked() || !matches!(self.updates.state, State::Ready(_)) {
-            return;
+        if !self.play_blocked()
+            && let Some(events) = self.updates.start_install()
+        {
+            self.watch_updates(events, cx);
         }
-        let State::Ready(staged) = std::mem::replace(&mut self.updates.state, State::Installing)
-        else {
-            unreachable!();
-        };
+    }
+
+    fn watch_updates(&self, events: async_channel::Receiver<UpdateEvent>, cx: &mut Context<Self>) {
         cx.notify();
-        let job = cx.background_executor().spawn(async move {
-            let path = staged.target_path().to_owned();
-            staged.install().inspect(|_| update::desktop::repair(&path))
-        });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
-            let _ = view.update(cx, |s, cx| {
-                s.updates.state = match result {
-                    Ok(backup) => State::Installed(backup),
-                    Err(error) => State::Failed(error),
-                };
-                cx.notify();
-            });
+            while let Ok(event) = events.recv().await {
+                if view
+                    .update(cx, |s, cx| {
+                        s.updates.apply(event);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
         })
         .detach();
     }
 
     pub(super) fn update_settings(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let updates = &self.updates;
-        let (status, color) = match &updates.state {
+        let (status, color) = match updates.state() {
             State::Idle if self.offline => {
                 ("Updates are paused in offline mode.".into(), palette.muted)
             }
@@ -218,7 +86,7 @@ impl Launcher {
                 palette.online,
             ),
         };
-        let check = !self.offline && updates.can_check();
+        let check = updates.can_check();
         palette
             .card()
             .child(serif("Aethergate updates", 22., palette.ink))
@@ -267,7 +135,7 @@ impl Launcher {
             .when(!status.is_empty(), |card| {
                 card.child(text(status, 13., color))
             })
-            .when_some(updates.release.as_ref(), |card, release| {
+            .when_some(updates.release(), |card, release| {
                 card.child(self.update_release(release, palette, cx))
             })
     }
@@ -275,7 +143,7 @@ impl Launcher {
     fn update_release(&self, release: &Release, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let size = release.package.as_ref().map(|asset| asset.size);
         #[cfg(unix)]
-        let installed = matches!(self.updates.state, State::Installed(_));
+        let installed = matches!(self.updates.state(), State::Installed(_));
         #[cfg(windows)]
         let installed = false;
         let summary = format!(
@@ -304,7 +172,7 @@ impl Launcher {
                 details
                     .child(palette.cap("RELEASE NOTES"))
                     .child(text(
-                        if self.updates.full_notes {
+                        if self.full_notes {
                             release.notes.clone()
                         } else if truncated {
                             format!("{preview}…")
@@ -320,14 +188,14 @@ impl Launcher {
                                 palette
                                     .button(
                                         "toggle-release-notes",
-                                        if self.updates.full_notes {
+                                        if self.full_notes {
                                             "Show fewer notes"
                                         } else {
                                             "Show full release notes"
                                         },
                                     )
                                     .on_click(cx.listener(|s, _, _, cx| {
-                                        s.updates.full_notes = !s.updates.full_notes;
+                                        s.full_notes = !s.full_notes;
                                         cx.notify();
                                     })),
                             ),
@@ -367,7 +235,7 @@ impl Launcher {
                 palette.muted,
             )
         };
-        match &self.updates.state {
+        match self.updates.state() {
             State::Downloading(progress) => {
                 let size = release.package.as_ref().unwrap().size;
                 let percent = progress.bytes as f64 / size as f64;
@@ -420,15 +288,15 @@ impl Launcher {
                         .child(
                             palette.button("discard-appimage", "Discard download").on_click(
                                 cx.listener(|s, _, _, cx| {
-                                    if matches!(s.updates.state, State::Ready(_)) {
-                                        s.updates.state = State::Idle;
+                                    if matches!(s.updates.state(), State::Ready(_)) {
+                                        s.updates.discard();
                                         cx.notify();
                                     }
                                 }),
                             ),
                         ),
                 ),
-            State::Idle | State::Failed(_) => match &self.updates.installation {
+            State::Idle | State::Failed(_) => match self.updates.installation() {
                 Installation::Other => actions.child(text(
                     "Update using your package source or choose a Linux package on GitHub.",
                     13.,

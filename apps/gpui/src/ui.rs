@@ -18,7 +18,6 @@ use header::Menu;
 pub(crate) use header::OpenMenu;
 pub(crate) use launch::Integrity;
 pub(crate) use setup::Wizard;
-pub(crate) use updates::Updates;
 
 const NEWS: &str = "https://na.finalfantasyxiv.com/lodestone/news/";
 const GUIDE: &str = "https://na.finalfantasyxiv.com/game_manual/";
