@@ -29,11 +29,11 @@ pub enum Request {
     Add(Box<Profile>),
 }
 
-pub enum Update {
+pub enum Update<T = Artwork> {
     Results(Vec<Identity>),
     Preview(Box<Profile>),
     Profile(Box<Profile>, bool),
-    Image(String, Option<Artwork>),
+    Image(String, Option<T>),
     Notice(&'static str),
     Stage(&'static str),
 }
@@ -281,12 +281,23 @@ impl Service {
         }
     }
 
+    /// Run on a worker thread. Dropping the receiver stops further requests.
     pub fn run(&self, request: Request, tx: Sender<Update>) -> Result<(), Failure> {
+        self.run_with_images(request, tx, std::convert::identity)
+    }
+
+    /// Convert decoded RGBA images on the same worker before emitting them.
+    pub fn run_with_images<T>(
+        &self,
+        request: Request,
+        tx: Sender<Update<T>>,
+        convert: fn(Artwork) -> T,
+    ) -> Result<(), Failure> {
         let _guard = self.active.lock().unwrap();
         if tx.is_closed() {
             return Ok(());
         }
-        let mut load = Load::new(self, tx);
+        let mut load = Load::new(self, tx, convert);
         let mut profile = match request {
             Request::Find(Query::Search { name, world }) => {
                 let bytes = (self.fetch)(search_url(&name, &world).as_str(), PAGE_LIMIT)?;
@@ -344,20 +355,22 @@ impl Service {
     }
 }
 
-struct Load<'a> {
+struct Load<'a, Image> {
     service: &'a Service,
-    tx: Sender<Update>,
+    tx: Sender<Update<Image>>,
+    convert: fn(Artwork) -> Image,
     images: HashSet<String>,
     interrupted: Option<Failure>,
     image_error: Option<Failure>,
     cache_failed: bool,
 }
 
-impl<'a> Load<'a> {
-    fn new(service: &'a Service, tx: Sender<Update>) -> Self {
+impl<'a, Image> Load<'a, Image> {
+    fn new(service: &'a Service, tx: Sender<Update<Image>>, convert: fn(Artwork) -> Image) -> Self {
         Self {
             service,
             tx,
+            convert,
             images: HashSet::new(),
             interrupted: None,
             image_error: None,
@@ -365,8 +378,8 @@ impl<'a> Load<'a> {
         }
     }
 
-    fn send(&self, update: Update) {
-        let _ = self.tx.try_send(update);
+    fn send(&self, update: Update<Image>) {
+        let _ = self.tx.send_blocking(update);
     }
 
     fn notices(&self) {
@@ -446,7 +459,7 @@ impl<'a> Load<'a> {
                 }
             });
         if let Some(image) = image {
-            self.send(Update::Image(url.to_owned(), Some(image)));
+            self.send(Update::Image(url.to_owned(), Some((self.convert)(image))));
         }
     }
 
@@ -781,7 +794,7 @@ mod tests {
         };
         for available in [true, false] {
             let (tx, rx) = async_channel::unbounded();
-            let mut load = Load::new(&service, tx);
+            let mut load = Load::new(&service, tx, std::convert::identity);
             load.picture(url, true);
             load.picture(url, true);
             let Update::Image(_, image) = rx.try_recv().unwrap() else {
@@ -817,12 +830,22 @@ mod tests {
         assert!(service.cache.profile(Id::MIN).is_none());
         service.cache.save(&profile).unwrap();
         let (tx, rx) = async_channel::unbounded();
-        let mut load = Load::new(&service, tx);
+        let mut load = Load::new(&service, tx, |image| image.dimensions());
         let url = profile.character.avatar.as_ref().unwrap();
         load.picture("file:///etc/passwd", true);
         load.picture(url, true);
         load.picture(url, true);
         assert_eq!(rx.len(), 1);
+        // This /f/ portrait uses the larger limit, so the fixture keeps its size.
+        let dimensions = image::image_dimensions(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/crystal.png"
+        ))
+        .unwrap();
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            Update::Image(_, Some(size)) if size == dimensions
+        ));
         assert_eq!(count.load(Ordering::Relaxed), 1);
         assert!(service.summary(ID).unwrap().1.is_some());
         service.forget(ID);

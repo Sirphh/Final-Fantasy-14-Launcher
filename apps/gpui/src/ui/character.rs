@@ -55,7 +55,7 @@ impl CharacterView {
         self.images.get(url.as_ref()?).cloned()
     }
 
-    fn receive(&mut self, update: Update, cx: &mut Context<Launcher>) {
+    fn receive(&mut self, update: Update<Artwork>, cx: &mut Context<Launcher>) {
         match update {
             Update::Profile(profile, cached) => {
                 let person = &profile.character;
@@ -75,7 +75,6 @@ impl CharacterView {
                 }
             }
             Update::Image(url, image) => {
-                let image = image.map(artwork::render_image);
                 for (person, avatar) in self.directory.values_mut() {
                     if person.avatar.as_ref() == Some(&url) {
                         *avatar = image.clone();
@@ -144,8 +143,10 @@ impl Launcher {
         });
         state.message = None;
         let service = state.service.clone();
-        let (tx, rx) = async_channel::unbounded();
-        let work = cx.background_spawn(async move { service.run(request, tx) });
+        let (tx, rx) = async_channel::bounded(16);
+        let work = cx.background_spawn(async move {
+            service.run_with_images(request, tx, artwork::render_image)
+        });
         state.task = Some(cx.spawn(async move |view, cx| {
             while let Ok(update) = rx.recv().await {
                 if view
