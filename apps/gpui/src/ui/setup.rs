@@ -88,16 +88,6 @@ impl Launcher {
         self.scan_setup(cx);
     }
 
-    pub(super) fn reopen_setup(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.updates.installing() || self.wizard.is_some() {
-            return;
-        }
-        match LauncherConfig::try_load_existing() {
-            Ok(original) => self.start_setup(original, cx),
-            Err(error) => self.status(error, true, cx),
-        }
-    }
-
     pub(super) fn dismiss_setup(&mut self, cx: &mut Context<Self>) {
         let Some(wizard) = self.wizard.as_mut() else {
             return;
@@ -111,15 +101,8 @@ impl Launcher {
         }
         let wizard = self.wizard.take().unwrap();
         self.navigate(wizard.return_to, cx);
-        if wizard.return_to == Page::Home
-            && wizard.original.is_none()
-            && let Err(error) = setup_core::remember_skip()
-        {
-            self.status(
-                format!("Could not remember that setup was skipped. {error}"),
-                true,
-                cx,
-            );
+        if wizard.return_to == Page::Home && wizard.original.is_none() {
+            self.remember_skip(cx);
         }
     }
 
@@ -173,7 +156,7 @@ impl Launcher {
         if wizard.step != Step::Review || wizard.activity != Activity::Idle || self.busy {
             return;
         }
-        if wizard.original.as_ref() == Some(&wizard.draft) {
+        if wizard.original.as_ref() == Some(&wizard.draft) && wizard.draft == self.cfg {
             self.dismiss_setup(cx);
             return;
         }
@@ -181,19 +164,23 @@ impl Launcher {
         let next = wizard.draft.clone();
         wizard.activity = Activity::Saving;
         wizard.notice = None;
+        self.begin_write(cx);
         cx.spawn(async move |view, cx| {
             let result = setup_core::save(original, next).await;
-            let _ = view.update(cx, |s, cx| match result {
-                Ok(next) => {
-                    let wizard = s.wizard.take().unwrap();
-                    s.apply_saved_cfg(next, None, cx);
-                    s.navigate(wizard.return_to, cx);
-                }
-                Err(error) => {
-                    let wizard = s.wizard.as_mut().unwrap();
-                    wizard.activity = Activity::Idle;
-                    wizard.notice = Some((format!("Settings were not saved. {error}"), true));
-                    cx.notify();
+            let _ = view.update(cx, |s, cx| {
+                s.finish_write(result.is_ok(), cx);
+                match result {
+                    Ok(next) => {
+                        let wizard = s.wizard.take().unwrap();
+                        s.apply_saved_cfg(next, None, cx);
+                        s.navigate(wizard.return_to, cx);
+                    }
+                    Err(error) => {
+                        let wizard = s.wizard.as_mut().unwrap();
+                        wizard.activity = Activity::Idle;
+                        wizard.notice = Some((format!("Settings were not saved. {error}"), true));
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -379,7 +366,7 @@ impl Launcher {
                                     .child(text("Setup wizard", 14., palette.muted)),
                             )
                             .when(client, |row| {
-                                row.child(self.window_controls(palette.ink, palette))
+                                row.child(self.window_controls(palette.ink, palette, cx))
                             }),
                     ),
             )

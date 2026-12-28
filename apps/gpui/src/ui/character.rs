@@ -188,21 +188,44 @@ impl Launcher {
             if self.characters.loading.is_some() && self.characters.form.is_none() {
                 return;
             }
-            self.select_character(id, cx);
+            self.load_character(id, cx);
         } else {
             self.character_discovery(cx);
         }
     }
 
     fn select_character(&mut self, id: Id, cx: &mut Context<Self>) {
-        if self.cfg.characters.current() != Some(id) {
-            self.set_cfg(|cfg| cfg.characters.selected = Some(id), cx);
-            if self.cfg.characters.current() != Some(id) {
-                return;
-            }
-        } else if self.characters.form.is_none() && self.characters.loading.is_some() {
-            return;
+        let page = self.page;
+        if self.cfg.characters.current() != Some(id) || self.settings.writing() {
+            self.set_cfg_then(
+                move |cfg| {
+                    if cfg.characters.saved.contains(&id) {
+                        cfg.characters.selected = Some(id);
+                    }
+                },
+                None,
+                move |view, cx| {
+                    if view.cfg.characters.current() == Some(id) {
+                        if view.page == page && page == Page::Home {
+                            view.characters.reset(cx);
+                            view.navigate(Page::Character, cx);
+                        } else if view.page == Page::Character {
+                            view.load_character(id, cx);
+                        } else {
+                            view.characters.reset(cx);
+                        }
+                    }
+                },
+                cx,
+            );
+        } else if page == Page::Home {
+            self.navigate(Page::Character, cx);
+        } else if self.characters.form.is_some() || self.characters.loading.is_none() {
+            self.load_character(id, cx);
         }
+    }
+
+    fn load_character(&mut self, id: Id, cx: &mut Context<Self>) {
         self.characters.reset(cx);
         self.character_request(
             Request::Open {
@@ -215,16 +238,21 @@ impl Launcher {
     }
 
     fn remove_character(&mut self, id: Id, cx: &mut Context<Self>) {
-        self.set_cfg(|cfg| cfg.characters.remove(id), cx);
-        if self.cfg.characters.saved.contains(&id) {
-            return;
-        }
-        self.characters.reset(cx);
-        self.characters.directory.remove(&id);
-        let service = self.characters.service.clone();
-        cx.background_spawn(async move { service.forget(id) })
-            .detach();
-        self.open_character(cx);
+        self.set_cfg_then(
+            move |cfg| cfg.characters.remove(id),
+            None,
+            move |view, cx| {
+                view.characters.reset(cx);
+                view.characters.directory.remove(&id);
+                let service = view.characters.service.clone();
+                cx.background_spawn(async move { service.forget(id) })
+                    .detach();
+                if view.page == Page::Character {
+                    view.open_character(cx);
+                }
+            },
+            cx,
+        );
     }
 
     pub(super) fn character_key(
@@ -298,7 +326,6 @@ impl Launcher {
                 ))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.select_character(id, cx);
-                    view.navigate(Page::Character, cx);
                 })),
         )
     }
@@ -392,7 +419,7 @@ impl Launcher {
                                 vec![],
                             ))
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.set_cfg(|cfg| cfg.characters.make_primary(id), cx)
+                                view.set_cfg(move |cfg| cfg.characters.make_primary(id), cx)
                             })),
                     ),
             );

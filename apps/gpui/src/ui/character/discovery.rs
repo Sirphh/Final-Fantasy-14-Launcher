@@ -56,15 +56,23 @@ impl Launcher {
             self.select_character(id, cx);
             return;
         }
-        self.set_cfg(|cfg| cfg.characters.add(id), cx);
-        if self.cfg.characters.current() != Some(id) {
-            return;
-        }
-        if let Some(profile) = self.characters.form.take().and_then(|form| form.preview) {
-            self.characters
-                .receive(Update::Profile(profile.clone(), false), cx);
-            self.character_request(Request::Add(profile), cx);
-        }
+        self.set_cfg_then(
+            move |cfg| cfg.characters.add(id),
+            None,
+            move |view, cx| {
+                // The user may have started a different search during the save.
+                if let Some(form) = &mut view.characters.form
+                    && form.preview.as_ref().is_some_and(|p| p.character.id == id)
+                    && let Some(profile) = form.preview.take()
+                {
+                    view.characters.form = None;
+                    view.characters
+                        .receive(Update::Profile(profile.clone(), false), cx);
+                    view.character_request(Request::Add(profile), cx);
+                }
+            },
+            cx,
+        );
     }
 
     pub(super) fn discovery_page(

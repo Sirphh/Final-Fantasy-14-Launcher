@@ -105,7 +105,7 @@ pub(super) fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
 }
 
 impl Launcher {
-    pub(super) fn window_controls(&self, color: u32, p: &Palette) -> Div {
+    pub(super) fn window_controls(&self, color: u32, p: &Palette, cx: &mut Context<Self>) -> Div {
         div().flex().items_center().children(
             [
                 ("Minimize", "M4 12h16"),
@@ -129,11 +129,12 @@ impl Launcher {
                     })
                     .child(icon(path, 18., color))
                     .tooltip(character::hint(self.cfg.theme, name, vec![]))
-                    .on_click(move |_, w, _| match i {
+                    .on_click(cx.listener(move |s, _, w, _| match i {
                         0 => w.minimize_window(),
                         1 => w.zoom_window(),
-                        _ => w.remove_window(),
-                    })
+                        _ if s.settings.request_close() => w.remove_window(),
+                        _ => {}
+                    }))
             }),
         )
     }
@@ -262,7 +263,7 @@ impl Launcher {
                                 s.dismiss_menu(window, cx);
                                 if !selected {
                                     s.set_cfg(
-                                        |c| {
+                                        move |c| {
                                             c.edition = edition;
                                             if let Some(trial) = trial {
                                                 match edition {
@@ -388,7 +389,7 @@ impl Launcher {
             .child(self.selector(Menu::Account, control_scale, p, cx))
             .when(client, |bar| {
                 bar.child(div().h(px(20.)).w(px(1.)).bg(rgba(0xffffff29)))
-                    .child(self.window_controls(0xe5e9f3, p))
+                    .child(self.window_controls(0xe5e9f3, p, cx))
             });
         let bottom = !small && nav_height >= 44.;
         div()

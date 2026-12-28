@@ -436,7 +436,7 @@ impl Launcher {
                                 self.cfg.artwork == expansion,
                             )
                             .on_click(cx.listener(move |s, _, _, cx| {
-                                s.set_cfg(|c| c.artwork = expansion, cx)
+                                s.set_cfg(move |c| c.artwork = expansion, cx)
                             }))
                     })),
             )

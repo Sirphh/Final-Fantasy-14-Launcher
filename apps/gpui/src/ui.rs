@@ -710,7 +710,8 @@ impl Launcher {
             ))
             .on_click(cx.listener(move |s, _, _, cx| {
                 s.reveal_pin = false;
-                s.set_cfg(|cfg| cfg.pinned_world = next.clone(), cx);
+                let next = next.clone();
+                s.set_cfg(move |cfg| cfg.pinned_world = next, cx);
             }))
     }
 
@@ -1209,6 +1210,10 @@ impl Launcher {
                         "Play requested"
                     } else if self.sign_in.is_some() {
                         "Play in progress"
+                    } else if self.settings.writing() {
+                        "Saving…"
+                    } else if self.settings.busy() {
+                        "Opening setup…"
                     } else {
                         "Launcher active"
                     },
@@ -1394,7 +1399,7 @@ impl Launcher {
                                     if s.cfg.steam_trial == trial
                                         && s.steam_files() == Some(SteamFiles::OtherEdition)
                                     {
-                                        s.set_cfg(|cfg| cfg.steam_trial = !trial, cx);
+                                        s.set_cfg(move |cfg| cfg.steam_trial = !trial, cx);
                                     }
                                 })),
                         )
@@ -1873,9 +1878,9 @@ impl Launcher {
                             .pair(preset.name, self.cfg.theme == theme)
                             .gap_2()
                             .child(palette.dot(preset.primary_bottom))
-                            .on_click(
-                                cx.listener(move |s, _, _, cx| s.set_cfg(|c| c.theme = theme, cx)),
-                            )
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.set_cfg(move |c| c.theme = theme, cx)
+                            }))
                     })),
             );
         div()

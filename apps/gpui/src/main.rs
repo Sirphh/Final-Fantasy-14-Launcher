@@ -2,6 +2,7 @@
 
 mod artwork;
 mod cli;
+mod settings;
 mod sign_in;
 mod theme;
 mod ui;
@@ -90,6 +91,7 @@ impl Field {
 
 struct Launcher {
     cfg: LauncherConfig,
+    settings: settings::Settings,
     characters: ui::CharacterView,
     updates: update::Updater,
     full_notes: bool,
@@ -178,13 +180,20 @@ impl Launcher {
     fn new(
         offline: bool,
         layout_drafts: bool,
+        startup: Result<setup::Startup, String>,
+        updates: update::Updater,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (cfg, first_run, message, alert) = match setup::startup() {
-            Ok(setup::Startup { config, first_run }) => (config, first_run, String::new(), false),
+        let (cfg, first_run, has_config, message, alert) = match startup {
+            Ok(setup::Startup {
+                config,
+                first_run,
+                has_config,
+            }) => (config, first_run, has_config, String::new(), false),
             Err(e) => (
                 LauncherConfig::default(),
+                false,
                 false,
                 format!("Settings could not be read: {e}"),
                 true,
@@ -206,7 +215,8 @@ impl Launcher {
         let mut view = Self {
             cfg,
             characters: ui::CharacterView::default(),
-            updates: update::Updater::for_gpui(offline),
+            updates,
+            settings: settings::Settings::new(has_config, window, cx),
             full_notes: false,
             wizard: None,
             page: Page::Home,
@@ -270,6 +280,7 @@ impl Launcher {
         cx.observe_in(&cx.entity(), window, |view, _, window, cx| {
             // External sign-in may overlap a separate setup or update operation.
             let can_close = view.wizard.is_none()
+                && !view.settings.busy()
                 && !view.updates.in_progress()
                 && (!view.busy || view.sign_in.is_some());
             match view
@@ -509,62 +520,6 @@ impl Launcher {
         self.alert = err;
         cx.notify();
     }
-    fn set_cfg(&mut self, change: impl FnOnce(&mut LauncherConfig), cx: &mut Context<Self>) {
-        let mut next = self.cfg.clone();
-        change(&mut next);
-        self.save_cfg(next, None, cx);
-    }
-
-    fn save_cfg(
-        &mut self,
-        next: LauncherConfig,
-        imported_artwork: Option<Arc<RenderImage>>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.sign_in.is_some() {
-            return;
-        }
-        match next.save() {
-            Ok(()) => self.apply_saved_cfg(next, imported_artwork, cx),
-            Err(e) => self.status(format!("Settings not saved: {e}"), true, cx),
-        }
-    }
-
-    fn apply_saved_cfg(
-        &mut self,
-        next: LauncherConfig,
-        imported_artwork: Option<Arc<RenderImage>>,
-        cx: &mut Context<Self>,
-    ) {
-        let route_changed = next.route_changed(&self.cfg);
-        if self.layout_draft.is_none()
-            && (next.theme != self.cfg.theme
-                || next.artwork != self.cfg.artwork
-                || next.rotate_artwork != self.cfg.rotate_artwork
-                || next.custom_artwork != self.cfg.custom_artwork
-                || imported_artwork.is_some())
-        {
-            self.backdrop.update(cx, |scene, cx| {
-                scene.configure(&next, imported_artwork, cx);
-            });
-        }
-        let pinned_world_changed = self.cfg.pinned_world != next.pinned_world;
-        self.cfg = next;
-        if pinned_world_changed && !route_changed {
-            // The selected row is the confirmation. Leave launch errors and
-            // their external fallback action available while browsing Worlds.
-            cx.notify();
-            return;
-        }
-        self.integrated_fallback = None;
-        if route_changed {
-            if self.session == Session::SteamUnconfirmed {
-                self.session = Session::Ready;
-            }
-            self.refresh_installation(cx);
-        }
-        self.status("Settings saved.", false, cx);
-    }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         if page == Page::Character && self.sign_in.is_some() {
             return;
@@ -614,9 +569,7 @@ impl Launcher {
                 .await;
             let _ = view.update(cx, |s, cx| match checked {
                 Ok(image) => {
-                    let mut next = s.cfg.clone();
-                    field.set(&mut next, Some(path));
-                    s.save_cfg(next, image, cx);
+                    s.set_cfg_then(move |cfg| field.set(cfg, Some(path)), image, |_, _| {}, cx);
                 }
                 Err(err) => s.status(err, true, cx),
             });
@@ -632,7 +585,7 @@ impl Launcher {
         if field == Field::Artwork {
             self.artwork_pick.take();
         }
-        self.set_cfg(|cfg| field.set(cfg, None), cx);
+        self.set_cfg(move |cfg| field.set(cfg, None), cx);
     }
 
     fn copy_launch_report(&mut self, id: &'static str, cx: &mut Context<Self>) {
@@ -692,7 +645,7 @@ impl Launcher {
     }
 
     fn play_blocked(&self) -> bool {
-        self.busy || self.session.blocks_play() || self.updates.installing()
+        self.busy || self.settings.busy() || self.session.blocks_play() || self.updates.installing()
     }
 
     fn request_play(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
@@ -1094,33 +1047,47 @@ fn main() -> ExitCode {
                     }
                 })
                 .detach();
-                let minimum = size(px(760.), px(470.));
-                let mut initial = size(px(1280.), px(800.));
-                if let Some(display) = cx.primary_display() {
-                    let area = display.bounds().size;
-                    initial.width = (area.width * 0.96).clamp(minimum.width, initial.width);
-                    initial.height = (area.height * 0.92).clamp(minimum.height, initial.height);
-                }
-                let bounds = Bounds::centered(None, initial, cx);
-                let opts = WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_decorations: (cfg!(unix) && !layout_drafts)
-                        .then_some(WindowDecorations::Client),
-                    window_min_size: Some(minimum),
-                    app_id: Some("aethergate".into()),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some(NAME.into()),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                };
-                if let Err(e) = cx.open_window(opts, |win, cx| {
-                    cx.new(|cx| Launcher::new(offline, layout_drafts, win, cx))
-                }) {
-                    eprintln!("Could not open Aethergate: {e}");
-                    std::process::exit(1);
-                }
-                cx.activate(true);
+                // Load the saved theme before the first frame, without doing disk
+                // I/O or package detection on GPUI's event loop.
+                let startup = cx
+                    .background_executor()
+                    .spawn(async move { (setup::startup(), update::Updater::for_gpui(offline)) });
+                cx.spawn(async move |cx| {
+                    let (startup, updates) = startup.await;
+                    let _ = cx.update(|cx| {
+                        let minimum = size(px(760.), px(470.));
+                        let mut initial = size(px(1280.), px(800.));
+                        if let Some(display) = cx.primary_display() {
+                            let area = display.bounds().size;
+                            initial.width = (area.width * 0.96).clamp(minimum.width, initial.width);
+                            initial.height =
+                                (area.height * 0.92).clamp(minimum.height, initial.height);
+                        }
+                        let bounds = Bounds::centered(None, initial, cx);
+                        let opts = WindowOptions {
+                            window_bounds: Some(WindowBounds::Windowed(bounds)),
+                            window_decorations: (cfg!(unix) && !layout_drafts)
+                                .then_some(WindowDecorations::Client),
+                            window_min_size: Some(minimum),
+                            app_id: Some("aethergate".into()),
+                            titlebar: Some(TitlebarOptions {
+                                title: Some(NAME.into()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        };
+                        if let Err(e) = cx.open_window(opts, |win, cx| {
+                            cx.new(|cx| {
+                                Launcher::new(offline, layout_drafts, startup, updates, win, cx)
+                            })
+                        }) {
+                            eprintln!("Could not open Aethergate: {e}");
+                            std::process::exit(1);
+                        }
+                        cx.activate(true);
+                    });
+                })
+                .detach();
             });
         }
     }

@@ -26,16 +26,6 @@ impl Launcher {
         self.scan_setup(cx);
     }
 
-    pub(super) fn reopen_setup(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.wizard.is_some() {
-            return;
-        }
-        match LauncherConfig::try_load_existing() {
-            Ok(original) => self.start_setup(original, cx),
-            Err(error) => self.status(error, true, cx),
-        }
-    }
-
     pub(super) fn dismiss_setup(&mut self, cx: &mut Context<Self>) {
         if self.wizard.as_ref().is_some_and(|w| w.saving) {
             return;
@@ -44,14 +34,8 @@ impl Launcher {
             return;
         };
         self.navigate(wizard.return_to, cx);
-        if wizard.original.is_none()
-            && let Err(error) = crate::setup::remember_skip()
-        {
-            self.status(
-                format!("Could not remember that setup was skipped. {error}"),
-                true,
-                cx,
-            );
+        if wizard.original.is_none() {
+            self.remember_skip(cx);
         }
     }
 
@@ -83,28 +67,32 @@ impl Launcher {
         wizard.saving = true;
         let original = wizard.original.clone();
         let draft = wizard.draft.clone();
+        self.begin_write(cx);
         cx.spawn(async move |view, cx| {
             let result = crate::setup::save(original, draft).await;
-            let _ = view.update(cx, |s, cx| match result {
-                Ok(next) => {
-                    let wizard = s.wizard.take().unwrap();
-                    let setup_needed =
-                        matches!(wizard.detected, Some(Err(_))) && next.edition == Edition::Windows;
-                    s.apply_saved_cfg(next, None, cx);
-                    s.navigate(
-                        if setup_needed {
-                            Page::GameSettings
-                        } else {
-                            wizard.return_to
-                        },
-                        cx,
-                    );
-                }
-                Err(error) => {
-                    let wizard = s.wizard.as_mut().unwrap();
-                    wizard.saving = false;
-                    wizard.error = Some(error.to_string());
-                    cx.notify();
+            let _ = view.update(cx, |s, cx| {
+                s.finish_write(result.is_ok(), cx);
+                match result {
+                    Ok(next) => {
+                        let wizard = s.wizard.take().unwrap();
+                        let setup_needed = matches!(wizard.detected, Some(Err(_)))
+                            && next.edition == Edition::Windows;
+                        s.apply_saved_cfg(next, None, cx);
+                        s.navigate(
+                            if setup_needed {
+                                Page::GameSettings
+                            } else {
+                                wizard.return_to
+                            },
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        let wizard = s.wizard.as_mut().unwrap();
+                        wizard.saving = false;
+                        wizard.error = Some(error.to_string());
+                        cx.notify();
+                    }
                 }
             });
         })
