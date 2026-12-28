@@ -1,8 +1,8 @@
 # Aethergate multi-frontend migration handoff
 
-**Resume on `refactor/shared-core`.** The shared backend and GPUI migration are committed locally. The implementation spans `1e11bcb` (the original `main`) through `33014c0`, still at version `0.5.0`. This handoff follows those seven commits. No push, tag, or release was made.
+**GPUI integration is on `refactor/gpui`, based on `refactor/shared-core` at `8f32a1d`.** The original extraction at `33014c0` and its recorded results below are historical. The [shared API guide](shared-core.md) describes the current frontend contract, including the launch controller, checked preference edits and remaining QML requirements. The workspace version remains `0.5.0`.
 
-**GPUI is the only buildable frontend.** [apps/qml](../apps/qml/) reserves a directory for Qt Quick. There is no Qt dependency, bridge, binary, or QML release asset yet. Start with [remaining work](#remaining-work) before adding the second workspace member. In particular, `Updater::for_gpui` can repair a GPUI shortcut even offline.
+**GPUI is the only buildable frontend.** [apps/qml](../apps/qml/) reserves a directory for Qt Quick. There is no Qt dependency, bridge, binary, or QML release asset yet. Start with [remaining work](#remaining-work) before adding another frontend to the workspace. In particular, `Updater::for_gpui` can repair a GPUI shortcut even offline.
 
 ## What changed
 
@@ -26,29 +26,11 @@ Use `aethergate-core.workspace = true` in a frontend's dependencies. Imports for
 
 Keep one owner for mutable session and updater state. Operations use the `blocking` worker pool, Rust futures, and typed `async-channel` receivers. Drain each receiver in order. Clones compete for messages. On Qt, await off the UI thread and queue changes to the owning QObject. Carry an attempt ID or configuration revision so an old result cannot replace a newer view. Never wait on a child, poll processes, decode images, or perform blocking HTTP calls on a UI thread.
 
-### Configuration and setup
+### GPUI integration
 
-- `setup::startup()` returns `Result<Startup, String>` with `config` and `first_run`. Only an absent file without a skip marker starts setup. Surface read and parse errors. Use `setup::remember_skip()` on explicit skip and `LauncherConfig::try_load_existing()` when reopening.
-- On Linux await `setup::Detection::scan_async(draft)`. Use `Engine`, `apply_recommendation`, `ready`, and `companion_target` to guide the draft. Rescan after changes. Run `setup::companion::Request::install` on a worker after approval. Verification stops before login. Windows uses `setup::detect_launcher(draft).await`.
-- Call `setup::save(original, draft).await` with the reviewed snapshot. It verifies the snapshot under lock, preserves unrelated fields and comments when editing, and returns the saved config. Use `route_changed` to invalidate installation results. `install::inspect` discovers the game and runtime. `install::check_files` performs four spot checks only.
-- Existing settings stay in `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`) or `%APPDATA%\ffxiv-native-launcher\config.toml`. Legacy TOML, GPUI appearance keys, public character IDs, and cache paths remain compatible. No migration runs at startup.
-
-### Launch, authentication, and session events
-
-1. Use `Session::blocks_play` with local busy and updater guards. Remember whether this is a Steam retry. Set `Session::StartingLauncher`, await `launch::prepare(config)`, then call `session.preflight(observation, retry)`. Stop if it returns false. Keep the returned route snapshot for this attempt.
-2. For `launch::Play::External`, save `steam_attempt` for retries. `launcher.start()` emits `LaunchEvent::Failed` or `Started` followed by `Exited`. Pass the matching handoff and failure flag to `Session::launcher_exited`. Ignore stale exits. The worker reaps the child even if the receiver drops. `External::setup` opens tools or the installer without arming automatic closure.
-3. For Linux `Play::Integrated`, call `integrated::start(config)`. Retain `SignIn.responses` and drain `SignIn.events`. Feed each protocol event into `Session::companion`. Validate account and six-digit OTP input with `Response::valid_account` and `valid_otp`. Echo the prompt ID using zeroizing buffers. Allow cancellation before work or while awaiting input. `PatchProgress::new` sanitizes fraction, remaining bytes, rate, and ETA. Use `Failure::message` for companion failures and `Session::disconnected` on transport errors. Clear `integrated_login` only on a copy for an explicit external retry.
-4. Poll `game_process::observe(session.process())` at `session.interval()`. Ignore obsolete scans. Use `Session::observe` and `WindowPolicy::update` to drive close, minimize, and restore. Arm `game_started()` only on a confirmed Play start. Passive attachment, launcher exit, cancellation, and a failed Steam lease transfer must never trigger automatic closure.
-
-`play_mode` and `build_command` produce the external route and `CommandSpec`. Keep programs, arguments, environment, and working directory separate. Steam uses the linked entry (`39210` full game or `312060` trial). `launch::open_steam` opens the library without sending another Play request. The blocking CLI `launch::quick_launch()` always hands off externally, including a saved integrated route. Preserve `--steam-bridge` and `steam_sign_in::hold_entry` in any executable installed as the Linux bridge.
-
-The external launcher or [XIVLauncher.Core companion](integrated-sign-in.md) owns real credentials, keyring access, authentication, game patching, and game startup. The core coordinates the existing private protocol. The Steam bridge receives the library ID and, when supported, a process handle. Keep secrets, raw upstream responses, and command arguments out of logs. `report::LaunchReport::new(...).collect()` produces allowlisted diagnostics for the clipboard. There is no persistent account store or general-purpose file logger in the core.
-
-### Updates, content, and images
-
-- `update::Updater::for_gpui(offline)` detects the launcher package. Respect `automatic_update_checks`. Drain each accepted `start_check`, `start_download`, or `start_install` receiver into `Updater::apply` and render `state()` and `release()`. Confirm installation only in `State::Ready` with Play idle. `discard` drops the staged file. Only AppImage supports in-place replacement with SHA-256 verification, atomic exchange, backup, rollback, and shortcut repair. DEB, RPM, and Windows updates require manual action.
-- Use `bulletin::fetch`, `lodestone::promotions`, `lodestone::thumbnails`, `lodestone::worlds`, and `worlds::WorldFeed` for validated public content and last-known status. Offline mode pauses public requests and launcher checks. Explicit Play may still contact game services.
-- Run `lodestone::character::Service::run` or `run_with_images` on a worker and consume `Update<T>` concurrently. Waiting for the worker before draining a bounded queue can stall it. `artwork::load_custom` and Lodestone decoding return RGBA8 pixels. Use `Promotions::map_art` or the profile conversion callback for frontend resources. GPUI performs the BGRA swap.
+- [Startup and settings](shared-core.md#startup-and-settings) covers the distinction between first run and a skipped setup, draft editing, validated paths, ordered saves and conflict handling. GPUI loads preferences and detects the package off the event loop before the first frame.
+- [Play and sessions](shared-core.md#play-and-sessions) describes the `launch::Controller` and its worker events. Use the same controller in a future bridge so retry, cancellation and process observation follow the same transitions. The existing companion continues to own credentials and game patching.
+- [Launcher updates and content](shared-core.md#launcher-updates-and-content) covers update actions, download measurements, cached headlines and stale image results. [QML prerequisites](shared-core.md#before-shipping-a-qml-client) include package identities and coordinating simultaneous clients.
 
 ## Build and verification
 
@@ -101,10 +83,23 @@ The final 104 comprise 73 core unit tests, 19 backend integration tests, 8 GPUI 
 - Debug and release GPUI opened Setup and Home offline under virtual KWin on Wayland and X11 via XWayland. Checks covered window identity and startup. Windows MSVC cross-target Clippy passed with Clang and Wine headers. LLVM compiled the resource separately. Native Windows execution remains unverified.
 - The two opt-in tests `live_fetch` and `live_appimage_download` were skipped. Stub processes and socket fixtures cover launch, OTP, patch events, and failure paths. They do not establish live login, patch installation, or game compatibility.
 
+### GPUI integration verification
+
+On `refactor/gpui`, the debug and release suites each passed 113 tests. The backend-only run passed 101 of those tests. Both optional live checks also passed separately. The AppImage test downloaded a release, verified it and installed it over a disposable test file. Formatting, Linux and Windows MSVC target Clippy, core documentation, both package builds, release validation and eight Python tests passed. The GPUI dependency tree and Linux executable had no Qt or QML dependency.
+
+Debug and release opened Setup, Home and layout drafts offline under virtual KWin on Wayland and X11. Startup preserved a legacy settings file byte for byte. The following release checks used temporary configuration, cache and data directories.
+
+- Skip setup, complete the wizard for Steam Free Trial, reopen and cancel. Verify the reviewed entry persists.
+- Hold the settings lock while changing themes, artwork and preferences. Navigate to Home, request window closure, release the lock and check the final TOML. Simulate another writer and confirm a failed character removal keeps the selection and cached profile. Retry after resolving the conflict.
+- Browse to a PNG through the GTK desktop portal and check the saved path.
+- With stub launchers, cancel a one-time password prompt using Escape. Check patch progress and ETA, game start and exit, and the external Steam trial handoff.
+
+The Windows check used cross-target compilation. Native Windows operation and authenticated gameplay still need verification on real installations.
+
 ## Remaining work
 
-- [ ] **Finish GPUI integration review.** Startup reads and ordinary preference saves remain synchronous. If moved to workers, preserve save order, failure feedback, and character navigation that depends on successful persistence. Keep focus, prompts, timers, and stale-result checks in the frontend.
-- [ ] **Protect multiple writers.** Ordinary `LauncherConfig::save` locks and atomically replaces valid settings, but a stale snapshot can overwrite another writer's edits. Introduce checked saves or a merge policy and test competing instances. Keep new UI preferences and geometry separate. The companion's exclusive session lock covers integrated sessions only. Test simultaneous external Play, setup, and update attempts.
+- [x] GPUI now uses asynchronous startup, ordered edits with checked saves, shared Play and companion state, setup decisions, public feed policy and update actions. Focus, timers, prompt widgets, artwork conversion and window actions stay in GPUI.
+- [ ] Exercise two different frontends writing the same settings. Use `setup::save` for both. Keep new UI preferences and geometry separate. Test simultaneous external Play, setup and update attempts.
 - [ ] **Add the Qt frontend separately.** Evaluate CXX-Qt compatibility with Qt 6 and the existing Rust toolchain. First exercise startup, offline content, and stubbed Play through a minimal bridge. Add `apps/qml` as an explicit member once buildable. Keep Qt dependencies local and GPUI independently buildable. Verify feature parity, responsive layouts, high DPI, fractional scaling, Wayland, X11, and accessibility before promoting QML beyond experimental status.
 - [ ] **Separate package and update identities before distribution.** Add distinct executable names, package markers, desktop IDs, shortcuts, and release assets. Parameterize package detection, update selection, shortcut repair, and Steam bridge installation. Test rejection of cross-frontend updates and coexistence with existing GPUI installs.
 - [ ] **Extend CI and validate real systems.** Keep one version and release, with independent jobs and required artifacts for each shipping frontend. Exercise native Windows startup, portal Browse, Steam/XLM, Wine, the real keyring and OTP, actual patching, game exit and window policy, and packaged update and rollback on disposable installs. Push, tagging, and publication require separate authorization.
