@@ -21,6 +21,75 @@ pub struct Story {
     pub category: String,
 }
 
+impl Story {
+    pub fn category_label(&self) -> &'static str {
+        let title = self.title.to_ascii_lowercase();
+        match self.category.as_str() {
+            "Maintenance" => "Maintenance",
+            "Update" | "Updates" => "Update",
+            "Event" | "Events" => "Event",
+            "Important" | "Notice" => "Notice",
+            _ if title.contains("maintenance") => "Maintenance",
+            _ if title.contains("updated") || title.starts_with("patch ") => "Update",
+            _ if [
+                " event",
+                "celebration",
+                "treasure trove",
+                "festival",
+                "collaboration",
+                "faire",
+            ]
+            .iter()
+            .any(|s| title.contains(s)) =>
+            {
+                "Event"
+            }
+            "Topics" => "Topic",
+            _ => "Notice",
+        }
+    }
+}
+
+/// Last known headlines and the generation of their thumbnail request.
+#[derive(Default)]
+pub struct Feed {
+    pub stories: Vec<Story>,
+    pub loading: bool,
+    pub failed: bool,
+    revision: usize,
+}
+
+impl Feed {
+    pub fn begin(&mut self) -> bool {
+        if self.loading {
+            return false;
+        }
+        self.loading = true;
+        true
+    }
+
+    /// Only fresh online headlines should start a thumbnail fetch. A failed
+    /// refresh leaves previously displayed stories available.
+    pub fn finish(
+        &mut self,
+        result: Result<(Vec<Story>, bool), String>,
+        offline: bool,
+    ) -> Option<(usize, Vec<Story>)> {
+        self.loading = false;
+        self.failed = !offline && !matches!(result, Ok((_, false)));
+        let (stories, cached) = result.ok()?;
+        if !cached || self.stories != stories {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        self.stories = stories;
+        (!offline && !cached).then(|| (self.revision, self.stories.clone()))
+    }
+
+    pub fn is_current(&self, revision: usize) -> bool {
+        self.revision == revision
+    }
+}
+
 fn detail_url(section: &str, id: &str) -> Option<String> {
     if id.len() != 40 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -253,6 +322,41 @@ mod tests {
     use super::*;
 
     const ID: &str = "6b2b9e6e614b2c4d77f23bdfdab74974955204ef";
+
+    #[test]
+    fn cached_or_failed_headlines_never_request_images_or_erase_the_last_success() {
+        let mut feed = Feed::default();
+        let story = Story {
+            title: "Patch 7.1".into(),
+            category: "News".into(),
+            date: String::new(),
+            url: String::new(),
+        };
+        assert_eq!(story.category_label(), "Update");
+        assert!(feed.begin());
+        assert!(!feed.begin());
+        let (revision, _) = feed
+            .finish(Ok((vec![story.clone()], false)), false)
+            .unwrap();
+        assert!(feed.is_current(revision));
+        assert!(feed.begin());
+        assert!(feed.finish(Err("network".into()), false).is_none());
+        assert!(feed.failed);
+        assert_eq!(feed.stories, std::slice::from_ref(&story));
+        let newer = Story {
+            title: "Summer Festival".into(),
+            ..story
+        };
+        assert_eq!(newer.category_label(), "Event");
+        assert!(
+            feed.finish(Ok((vec![newer.clone()], true)), false)
+                .is_none()
+        );
+        assert!(feed.failed);
+        assert!(!feed.is_current(revision));
+        assert!(feed.finish(Ok((vec![newer], true)), true).is_none());
+        assert!(!feed.failed);
+    }
 
     #[test]
     fn retains_valid_news_and_rechecks_cached_links_and_size() {

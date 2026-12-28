@@ -2,35 +2,8 @@ use super::*;
 use bulletin::Story;
 use chrono::NaiveDate;
 
-fn category(story: &Story) -> &'static str {
-    let title = story.title.to_ascii_lowercase();
-    match story.category.as_str() {
-        "Maintenance" => "Maintenance",
-        "Update" | "Updates" => "Update",
-        "Event" | "Events" => "Event",
-        "Important" | "Notice" => "Notice",
-        _ if title.contains("maintenance") => "Maintenance",
-        _ if title.contains("updated") || title.starts_with("patch ") => "Update",
-        _ if [
-            " event",
-            "celebration",
-            "treasure trove",
-            "festival",
-            "collaboration",
-            "faire",
-        ]
-        .iter()
-        .any(|s| title.contains(s)) =>
-        {
-            "Event"
-        }
-        "Topics" => "Topic",
-        _ => "Notice",
-    }
-}
-
 fn category_label(story: &Story, scale: f32) -> Div {
-    let label = category(story);
+    let label = story.category_label();
     let bg = match label {
         "Maintenance" => 0x70384a,
         "Update" => 0x305636,
@@ -57,20 +30,20 @@ struct Tile<'a> {
 
 impl Launcher {
     fn feed_notice(&self) -> Option<&'static str> {
-        let empty = self.stories.is_empty();
+        let empty = self.feed.stories.is_empty();
         if self.offline {
             Some(if empty {
                 "Offline mode · Lodestone news is paused."
             } else {
                 "Offline · Saved headlines"
             })
-        } else if self.loading {
+        } else if self.feed.loading {
             Some(if empty {
                 "Loading Lodestone news…"
             } else {
                 "Refreshing…"
             })
-        } else if self.feed_error.is_some() {
+        } else if self.feed.failed {
             Some(if empty {
                 "Lodestone news is unavailable."
             } else {
@@ -120,9 +93,11 @@ impl Launcher {
                     .items_center()
                     .gap_2()
                     .min_h(px(28.))
-                    .when(self.stories.is_empty(), |row| row.flex_1().justify_center())
+                    .when(self.feed.stories.is_empty(), |row| {
+                        row.flex_1().justify_center()
+                    })
                     .child(text(message, 13., p.muted))
-                    .when(self.feed_error.is_some() && !self.loading, |row| {
+                    .when(self.feed.failed && !self.feed.loading, |row| {
                         row.child(
                             p.control("retry-news")
                                 .px_2()
@@ -133,11 +108,11 @@ impl Launcher {
                     }),
             );
         }
-        if self.stories.is_empty() {
+        if self.feed.stories.is_empty() {
             return card.child(p.line()).child(self.resource_links(p));
         }
         let rows = count - usize::from(self.feed_notice().is_some());
-        for (index, story) in self.stories.iter().take(rows).enumerate() {
+        for (index, story) in self.feed.stories.iter().take(rows).enumerate() {
             let date = NaiveDate::parse_from_str(&story.date, "%Y-%m-%d")
                 .map(|d| d.format("%b %-d").to_string())
                 .unwrap_or_default();
@@ -203,7 +178,7 @@ impl Launcher {
                             .flex()
                             .gap_2()
                             .items_center()
-                            .when(!self.offline && !self.loading, |row| {
+                            .when(!self.offline && !self.feed.loading, |row| {
                                 row.child(p.button("refresh-news", "Refresh").on_click(
                                     cx.listener(|s, _, _, cx| {
                                         s.refresh(cx);
@@ -217,7 +192,7 @@ impl Launcher {
             .when_some(self.feed_notice(), |list, message| {
                 list.child(text(message, 13., p.muted))
             });
-        for (i, story) in self.stories.iter().enumerate() {
+        for (i, story) in self.feed.stories.iter().enumerate() {
             body = body.child(p.line()).child(
                 self.news_entry(story, i, true, p)
                     .flex_none()

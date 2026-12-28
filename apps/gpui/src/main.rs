@@ -33,7 +33,6 @@ use std::{
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
 const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
-const WORLD_INTERVAL: Duration = Duration::from_secs(180);
 const GAME_LOGO: &[u8] = include_bytes!("../../../assets/artwork/ffxiv-online.png");
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -67,10 +66,8 @@ struct Launcher {
     layout_draft: Option<HomeLayout>,
     menu: Option<ui::OpenMenu>,
     offline: bool,
-    loading: bool,
-    stories: Vec<bulletin::Story>,
+    feed: bulletin::Feed,
     thumbnails: HashMap<String, Arc<RenderImage>>,
-    feed_error: Option<String>,
     promotions: lodestone::Promotions<Arc<RenderImage>>,
     promotions_loading: bool,
     feature: usize,
@@ -182,10 +179,8 @@ impl Launcher {
             layout_draft: layout_drafts.then_some(HomeLayout::Current),
             menu: None,
             offline,
-            loading: false,
-            stories: vec![],
+            feed: bulletin::Feed::default(),
             thumbnails: HashMap::new(),
-            feed_error: None,
             promotions: lodestone::Promotions::default(),
             promotions_loading: false,
             feature: 0,
@@ -336,10 +331,7 @@ impl Launcher {
                             cx.notify();
                         }
                     }
-                    if s.worlds
-                        .attempt
-                        .is_some_and(|at| at.elapsed() >= WORLD_INTERVAL)
-                    {
+                    if s.worlds.refresh_due() {
                         s.refresh_worlds(cx);
                     }
                 });
@@ -407,33 +399,21 @@ impl Launcher {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.loading {
+        if !self.feed.begin() {
             return;
         }
-        self.loading = true;
         let offline = self.offline;
         let job = cx
             .background_executor()
             .spawn(async move { bulletin::fetch(offline) });
         cx.spawn(async move |view, cx| {
             let result = job.await;
-            let stories = result
-                .as_ref()
-                .ok()
-                .filter(|(_, cached)| !*cached)
-                .map(|(rows, _)| rows.clone());
-            let _ = view.update(cx, |s, cx| {
-                s.loading = false;
-                match result {
-                    Ok((rows, cached)) => {
-                        s.stories = rows;
-                        s.feed_error = (cached && !offline).then(|| "Refresh failed".into());
-                    }
-                    Err(e) => s.feed_error = (!offline).then_some(e),
-                }
+            let fresh = view.update(cx, |s, cx| {
+                let fresh = s.feed.finish(result, offline);
                 cx.notify();
+                fresh
             });
-            if let Some(stories) = stories {
+            if let Ok(Some((revision, stories))) = fresh {
                 let art = cx
                     .background_executor()
                     .spawn(async move {
@@ -444,6 +424,9 @@ impl Launcher {
                     })
                     .await;
                 let _ = view.update(cx, |s, cx| {
+                    if !s.feed.is_current(revision) {
+                        return;
+                    }
                     for image in s.thumbnails.values() {
                         cx.drop_image(image.clone(), None);
                     }

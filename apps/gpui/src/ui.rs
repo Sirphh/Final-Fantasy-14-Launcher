@@ -514,17 +514,17 @@ impl Launcher {
                         .child(palette.link("all-news", "The Lodestone ↗", NEWS)),
                 ),
         );
-        if self.stories.is_empty() {
+        if self.feed.stories.is_empty() {
             let message = if self.offline {
                 "Offline mode · Lodestone news is paused."
-            } else if self.loading {
+            } else if self.feed.loading {
                 "Loading Lodestone news…"
             } else {
                 "Lodestone news is currently unavailable."
             };
             body = body.child(text(message, 13., palette.muted).py_2());
         }
-        let mut stories: Vec<_> = self.stories.iter().take(8).collect();
+        let mut stories: Vec<_> = self.feed.stories.iter().take(8).collect();
         // Keep the lead headline, followed by the newest illustrated article.
         if thumbnails
             && let Some(index) = stories
@@ -557,7 +557,7 @@ impl Launcher {
                 .when(!thumbnails, |list| list.child(palette.line()))
                 .child(entries);
         }
-        body.when(self.feed_error.is_some() && !self.loading, |body| {
+        body.when(self.feed.failed && !self.feed.loading, |body| {
             body.child(
                 palette
                     .button("retry-news", "Retry news")

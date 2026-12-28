@@ -1,5 +1,5 @@
 use crate::lodestone::{Availability, Region, World};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct WorldFeed {
@@ -19,6 +19,24 @@ pub struct Status {
 }
 
 impl WorldFeed {
+    pub fn refresh_due(&self) -> bool {
+        !self.loading
+            && self
+                .attempt
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(180))
+    }
+
+    /// Use the official spelling for character searches when status data is available.
+    pub fn canonical_name<'a>(&'a self, input: &'a str) -> &'a str {
+        let name = input.trim();
+        self.regions
+            .iter()
+            .flat_map(|region| &region.centers)
+            .flat_map(|center| &center.worlds)
+            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .map_or(name, |entry| &entry.name)
+    }
+
     pub fn begin(&mut self, offline: bool) -> bool {
         if offline || self.loading {
             return false;
@@ -74,7 +92,6 @@ impl WorldFeed {
 mod tests {
     use super::*;
     use crate::lodestone::DataCenter;
-    use std::time::Duration;
 
     fn regions(availability: Availability) -> Vec<Region> {
         vec![
@@ -106,6 +123,8 @@ mod tests {
         assert!(!feed.begin(false));
         feed.finish(Ok(regions(Availability::Online)), now);
         assert_eq!(feed.find("Siren").unwrap().0, 1);
+        assert_eq!(feed.canonical_name(" sirEN "), "Siren");
+        assert_eq!(feed.canonical_name(" Other "), "Other");
         assert_eq!(
             feed.status("Siren", false, now),
             Some(Status {

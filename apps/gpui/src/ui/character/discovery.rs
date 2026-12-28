@@ -24,15 +24,7 @@ impl Launcher {
         };
         form.results = None;
         form.preview = None;
-        let world = form.world.read(cx).value().trim();
-        let world = self
-            .worlds
-            .regions
-            .iter()
-            .flat_map(|region| &region.centers)
-            .flat_map(|center| &center.worlds)
-            .find(|entry| entry.name.eq_ignore_ascii_case(world))
-            .map_or(world, |entry| &entry.name);
+        let world = self.worlds.canonical_name(form.world.read(cx).value());
         match Query::parse(form.input.read(cx).value(), world) {
             Ok(query) => self.character_request(Request::Find(query), cx),
             Err(error) => {
