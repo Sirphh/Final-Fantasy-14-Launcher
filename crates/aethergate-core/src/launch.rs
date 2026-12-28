@@ -1,4 +1,5 @@
 //! Play preflight, external launcher lifetime and display-free quick launch.
+mod controller;
 use crate::{
     CommandSpec, Edition, LaunchMode, LauncherConfig, build_command,
     game_process::{self, Observation},
@@ -7,6 +8,7 @@ use crate::{
 };
 use async_channel::Receiver;
 use blocking::unblock;
+pub use controller::{Controller, Intent, Prepared, Start};
 use std::{io, process::ExitStatus, time::Instant};
 
 /// The selected route is a snapshot. Retrying Steam must use the same external

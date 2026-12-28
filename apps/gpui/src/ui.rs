@@ -1192,7 +1192,7 @@ impl Launcher {
     }
 
     fn play_button(&self, scale: f32, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        if matches!(self.session, Session::WaitingForFfxiv(_)) {
+        if matches!(self.launch.session(), Session::WaitingForFfxiv(_)) {
             palette
                 .button("open-steam", "Open Steam")
                 .h(px(44. * scale))
@@ -1204,9 +1204,9 @@ impl Launcher {
                     "active-launch",
                     if self.updates.installing() {
                         "Updating Aethergate"
-                    } else if self.session.running() {
+                    } else if self.launch.session().running() {
                         "Game running"
-                    } else if matches!(self.session, Session::HandedOff(..)) {
+                    } else if matches!(self.launch.session(), Session::HandedOff(..)) {
                         "Play requested"
                     } else if self.sign_in.is_some() {
                         "Play in progress"
@@ -1226,7 +1226,7 @@ impl Launcher {
             palette
                 .primary(
                     "play",
-                    if self.session == Session::SteamUnconfirmed {
+                    if self.launch.session() == Session::SteamUnconfirmed {
                         "Retry"
                     } else {
                         "Play"
@@ -1292,33 +1292,23 @@ impl Launcher {
                     text(self.message.clone(), 13., palette.alert)
                         .when(!stacked, |message| message.flex_1().line_clamp(3)),
                 )
-                .when(
-                    self.integrated_fallback.is_some() && !self.play_blocked(),
-                    |row| {
-                        row.child(
-                            palette
-                                .button("external-fallback", "Open external launcher")
-                                .flex_none()
-                                .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
-                                .on_click(
-                                    cx.listener(|s, _, _, cx| s.launch_external_fallback(cx)),
-                                ),
-                        )
-                    },
-                )
+                .when(self.launch.can_fallback() && !self.play_blocked(), |row| {
+                    row.child(
+                        palette
+                            .button("external-fallback", "Open external launcher")
+                            .flex_none()
+                            .when(stacked, |button| button.min_h(px(42.)).text_size(px(15.)))
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.request_play(Intent::ExternalFallback, cx)
+                            })),
+                    )
+                })
                 .child(self.report_button("report-error", palette, cx)),
         )
     }
 
     fn current_route(&self) -> String {
-        let cfg = if matches!(
-            self.session,
-            Session::WaitingForFfxiv(_) | Session::SteamUnconfirmed
-        ) {
-            self.steam_attempt.as_ref().unwrap_or(&self.cfg)
-        } else {
-            &self.cfg
-        };
+        let cfg = self.launch.route(&self.cfg);
         if cfg.edition == Edition::Steam {
             let engine = if cfg.uses_integrated_sign_in() {
                 "Integrated sign-in"
@@ -1351,7 +1341,7 @@ impl Launcher {
     fn steam_files(&self) -> Option<SteamFiles> {
         if self.cfg.edition != Edition::Steam
             || self.play_blocked()
-            || self.session == Session::SteamUnconfirmed
+            || self.launch.session() == Session::SteamUnconfirmed
         {
             return None;
         }
@@ -1447,10 +1437,10 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(text(self.session.label(), 14., palette.ink))
+            .child(text(self.launch.session().label(), 14., palette.ink))
             .child(text(self.current_route(), 12., palette.muted))
             .when(
-                self.session == Session::SteamUnconfirmed && !self.alert,
+                self.launch.session() == Session::SteamUnconfirmed && !self.alert,
                 |status| status.child(self.report_button("report-timeout", palette, cx)),
             )
             .when_some(
@@ -1479,7 +1469,7 @@ impl Launcher {
     fn cancel_button(&self, palette: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.sign_in
             .as_ref()
-            .filter(|session| session.can_cancel)
+            .filter(|_| self.launch.can_cancel())
             .map(|_| {
                 palette
                     .button("cancel-sign-in", "Cancel")
@@ -1895,13 +1885,16 @@ impl Launcher {
                     .flex_wrap()
                     .gap_2()
                     .child(serif("Settings", 30., palette.ink))
-                    .when(!self.busy && !self.updates.installing(), |header| {
-                        header.child(
-                            palette
-                                .button("open-setup-wizard", "Setup wizard")
-                                .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
-                        )
-                    })
+                    .when(
+                        !self.launch.busy() && !self.updates.installing(),
+                        |header| {
+                            header.child(
+                                palette
+                                    .button("open-setup-wizard", "Setup wizard")
+                                    .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
+                            )
+                        },
+                    )
                     .child(
                         palette
                             .button("back", "←  Back to Home")
@@ -2166,9 +2159,7 @@ impl Render for Launcher {
                         }
                         cx.stop_propagation()
                     }
-                    "escape" if s.sign_in.as_ref().is_some_and(|session| session.can_cancel) => {
-                        s.cancel_sign_in(cx)
-                    }
+                    "escape" if s.launch.can_cancel() => s.cancel_sign_in(cx),
                     "enter"
                         if s.sign_in
                             .as_ref()

@@ -95,7 +95,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if self.sign_in.is_some()
-            || self.session == Session::StartingLauncher
+            || self.launch.session() == Session::StartingLauncher
             || self.wizard.is_some()
             || self.settings.reopening
         {
@@ -130,7 +130,11 @@ impl Launcher {
     }
 
     pub(super) fn reopen_setup(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.updates.installing() || self.wizard.is_some() || self.settings.busy() {
+        if self.launch.busy()
+            || self.updates.installing()
+            || self.wizard.is_some()
+            || self.settings.busy()
+        {
             return;
         }
         self.settings.reopening = true;
@@ -195,11 +199,8 @@ impl Launcher {
             cx.notify();
             return;
         }
-        self.integrated_fallback = None;
+        self.launch.settings_saved(route_changed);
         if route_changed {
-            if self.session == Session::SteamUnconfirmed {
-                self.session = Session::Ready;
-            }
             self.refresh_installation(cx);
         }
         self.status("Settings saved.", false, cx);

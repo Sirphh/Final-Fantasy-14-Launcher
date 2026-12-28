@@ -808,3 +808,83 @@ fn preference_changes_check_the_snapshot_and_keep_unfamiliar_fields() {
         },
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn controller_rejects_stale_input_and_retries_failed_login_externally() {
+    use aethergate_core::{
+        integrated::{Event, Failure, Response},
+        launch::{Controller, Intent, LaunchEvent, Start},
+        session::Session,
+    };
+    use futures_lite::future::block_on;
+    isolated(
+        "controller_rejects_stale_input_and_retries_failed_login_externally",
+        |root| {
+            let cfg = LauncherConfig {
+                native_backend: true,
+                integrated_login: true,
+                edition: Edition::Windows,
+                companion_command: script(
+                    root.join("bin/companion"),
+                    r#"
+                set -eu
+                printf '%s\n' '{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"]}' >&0
+                IFS= read -r start
+                printf '%s\n' '{"type":"otp","id":7}' >&0
+                IFS= read -r otp
+                [ "$otp" = '{"type":"otp","id":7,"code":"000123"}' ]
+                printf '%s\n' '{"type":"error","code":"login"}' >&0
+            "#,
+                ),
+                ..Default::default()
+            };
+            script(root.join("bin/xivlauncher-core"), "exit 17");
+            let mut launch = Controller::default();
+            let prepared = block_on(launch.begin(&cfg, Intent::Play).unwrap());
+            let Start::Integrated(events) = launch.accept(prepared) else {
+                panic!("missing sign-in")
+            };
+            let prompt = events.recv_blocking().unwrap().unwrap();
+            assert!(launch.companion(&prompt));
+            assert!(launch.can_cancel());
+            let otp = |id| Response::Otp {
+                id,
+                code: String::from("000123").into(),
+            };
+            assert!(!launch.respond(otp(6)));
+            assert!(launch.respond(otp(7)));
+            assert!(!launch.respond(otp(7)));
+            assert!(!launch.respond(Response::Cancel));
+            let failure = events.recv_blocking().unwrap().unwrap();
+            assert_eq!(
+                failure.event,
+                Event::Error {
+                    code: Failure::Login
+                }
+            );
+            assert!(launch.companion(&failure));
+            assert!(events.recv_blocking().is_err());
+            launch.finish_sign_in(false);
+            assert_eq!(launch.session(), Session::Failed);
+            assert_eq!(launch.last_stage(), Session::Authenticating);
+            assert!(launch.can_fallback());
+            let prepared = block_on(launch.begin(&cfg, Intent::ExternalFallback).unwrap());
+            let Start::External(launcher) = launch.accept(prepared) else {
+                panic!("missing external fallback")
+            };
+            assert!(cfg.integrated_login);
+            assert!(!launch.can_fallback());
+            let events = launcher.start();
+            assert!(launch.apply_external(&events.recv_blocking().unwrap()));
+            assert!(matches!(launch.session(), Session::HandedOff(..)));
+            let exit = events.recv_blocking().unwrap();
+            assert!(launch.apply_external(&exit));
+            assert!(
+                matches!(exit, LaunchEvent::Exited { result: Ok(code), .. } if code.code()==Some(17))
+            );
+            assert_eq!(launch.session(), Session::Failed);
+            assert!(!launch.blocks_play());
+        },
+    );
+}

@@ -14,7 +14,7 @@ use aethergate_core::integrated::{self, Event};
 use aethergate_core::steam_sign_in;
 use aethergate_core::{
     Edition, LaunchMode, LauncherConfig, is_boot, is_setup,
-    launch::{self, External, LaunchEvent, Play},
+    launch::{self, External, Intent, LaunchEvent, Start},
 };
 use aethergate_core::{
     bulletin, game_process, install, lodestone, report, session, setup, update, worlds,
@@ -25,7 +25,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::{Arc, mpsc},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -120,14 +120,9 @@ struct Launcher {
     integrity: Option<ui::Integrity>,
     message: String,
     alert: bool,
-    busy: bool,
-    session: Session,
-    last_launch_stage: Session,
+    launch: launch::Controller,
     report_copied: Option<(&'static str, Instant)>,
-    steam_attempt: Option<LauncherConfig>,
-    window_policy: session::WindowPolicy,
     sign_in: Option<SignIn>,
-    integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
     game_logo: Arc<Image>,
     artwork: artwork::HomeArt,
@@ -139,10 +134,7 @@ struct Launcher {
 struct SignIn {
     #[cfg(unix)]
     attempt: Instant,
-    responses: mpsc::Sender<Response>,
     prompt: Option<Prompt>,
-    can_cancel: bool,
-    cancel_requested: bool,
     focus_prompt: bool,
     progress: Option<f64>,
     details: String,
@@ -243,14 +235,9 @@ impl Launcher {
             integrity: None,
             message,
             alert,
-            busy: false,
-            session: Session::Detecting,
-            last_launch_stage: Session::Detecting,
+            launch: launch::Controller::default(),
             report_copied: None,
-            steam_attempt: None,
-            window_policy: session::WindowPolicy::default(),
             sign_in: None,
-            integrated_fallback: None,
             emblem: embedded(include_bytes!("../../../assets/crystal.png")),
             game_logo: embedded(GAME_LOGO),
             artwork: artwork::HomeArt::new(),
@@ -279,14 +266,9 @@ impl Launcher {
     fn monitor_game(window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_in(&cx.entity(), window, |view, _, window, cx| {
             // External sign-in may overlap a separate setup or update operation.
-            let can_close = view.wizard.is_none()
-                && !view.settings.busy()
-                && !view.updates.in_progress()
-                && (!view.busy || view.sign_in.is_some());
-            match view
-                .window_policy
-                .update(view.session, &view.cfg, can_close)
-            {
+            let can_close =
+                view.wizard.is_none() && !view.settings.busy() && !view.updates.in_progress();
+            match view.launch.window_action(&view.cfg, can_close) {
                 Some(session::WindowAction::Close) => cx.quit(),
                 Some(session::WindowAction::Minimize) => window.minimize_window(),
                 Some(session::WindowAction::Restore) => window.activate_window(),
@@ -300,7 +282,7 @@ impl Launcher {
             let mut last_scan = None;
             let mut blocked = false;
             loop {
-                let Ok(snapshot) = view.read_with(cx, |view, _| view.session) else {
+                let Ok(snapshot) = view.read_with(cx, |view, _| view.launch.session()) else {
                     break;
                 };
                 if last_scan.is_none_or(|at: Instant| at.elapsed() >= snapshot.interval()) {
@@ -310,30 +292,21 @@ impl Launcher {
                     last_scan = Some(Instant::now());
                     if view
                         .update(cx, |view, cx| {
-                            if view.session != snapshot {
+                            if !view.launch.observe(snapshot, observation) {
                                 return;
                             }
-                            // Play has its own preflight scan. Don't race it or consume
-                            // a fast game start before the spawn result is committed.
-                            if snapshot == Session::StartingLauncher && view.sign_in.is_none() {
-                                return;
-                            }
-                            if view.session.observe(observation, view.sign_in.is_some()) {
-                                view.window_policy.game_started();
-                            }
-                            if snapshot.running() && matches!(view.session, Session::Exited(_)) {
-                                if view.sign_in.take().is_some() {
-                                    view.busy = false;
-                                }
+                            let session = view.launch.session();
+                            if snapshot.running() && matches!(session, Session::Exited(_)) {
+                                view.sign_in = None;
                                 view.refresh_installation(cx);
                             }
-                            if view.session.running()
-                                || view.session != snapshot
-                                || blocked != view.session.blocks_play()
+                            if session.running()
+                                || session != snapshot
+                                || blocked != view.launch.blocks_play()
                             {
                                 cx.notify();
                             }
-                            blocked = view.session.blocks_play();
+                            blocked = view.launch.blocks_play();
                         })
                         .is_err()
                     {
@@ -592,8 +565,8 @@ impl Launcher {
         let report = report::LaunchReport::new(
             &self.cfg,
             self.updates.installation(),
-            self.session,
-            self.last_launch_stage,
+            self.launch.session(),
+            self.launch.last_stage(),
         );
         let job = cx
             .background_executor()
@@ -619,23 +592,11 @@ impl Launcher {
     }
 
     fn play(&mut self, cx: &mut Context<Self>) {
-        if self.session == Session::SteamUnconfirmed
-            && let Some(cfg) = self.steam_attempt.clone()
-        {
-            // Retrying an external fallback must not reopen integrated sign-in.
-            self.request_play(cfg, cx);
-        } else {
-            self.request_play(self.cfg.clone(), cx);
-        }
+        self.request_play(Intent::Play, cx);
     }
 
     fn open_steam(&mut self, cx: &mut Context<Self>) {
-        let cfg = if matches!(self.session, Session::WaitingForFfxiv(_)) {
-            self.steam_attempt.as_ref().unwrap_or(&self.cfg)
-        } else {
-            &self.cfg
-        }
-        .clone();
+        let cfg = self.launch.route(&self.cfg).clone();
         cx.spawn(async move |view, cx| {
             if let Err(error) = launch::open_steam(cfg).await {
                 let _ = view.update(cx, |s, cx| s.status(error, true, cx));
@@ -645,62 +606,47 @@ impl Launcher {
     }
 
     fn play_blocked(&self) -> bool {
-        self.busy || self.settings.busy() || self.session.blocks_play() || self.updates.installing()
+        self.launch.blocks_play() || self.settings.busy() || self.updates.installing()
     }
 
-    fn request_play(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
-        if self.play_blocked() {
+    fn request_play(&mut self, intent: Intent, cx: &mut Context<Self>) {
+        if self.play_blocked() || self.wizard.is_some() {
             return;
         }
-        let retry = self.session == Session::SteamUnconfirmed;
-        self.integrated_fallback = None;
-        self.busy = true;
-        self.session = Session::StartingLauncher;
-        self.last_launch_stage = self.session;
+        let Some(request) = self.launch.begin(&self.cfg, intent) else {
+            return;
+        };
         self.status("", false, cx);
         cx.spawn(async move |view, cx| {
-            let (observation, route) = launch::prepare(cfg).await;
-            let _ = view.update(cx, |view, cx| {
-                view.busy = false;
-                if !view.session.preflight(observation, retry) {
-                    if view.session.running() {
-                        view.status("Already running. No new launcher started.", false, cx);
-                    } else {
-                        view.status("Couldn’t check for a running game. Try again.", true, cx);
-                    }
-                } else {
-                    match route {
-                        Play::External {
-                            launcher,
-                            steam_attempt,
-                        } => {
-                            view.steam_attempt = steam_attempt;
-                            view.launch_planned(launcher, cx);
-                        }
-                        #[cfg(unix)]
-                        Play::Integrated(cfg) => view.start_sign_in(cfg, cx),
-                    }
+            let prepared = request.await;
+            let _ = view.update(cx, |view, cx| match view.launch.accept(prepared) {
+                Start::AlreadyRunning => {
+                    view.status("Already running. No new launcher started.", false, cx)
                 }
+                Start::Unconfirmed => {
+                    view.status("Couldn’t check for a running game. Try again.", true, cx)
+                }
+                Start::External(launcher) => view.launch_planned(launcher, cx),
+                #[cfg(unix)]
+                Start::Integrated(events) => view.start_sign_in(events, cx),
             });
         })
         .detach();
     }
 
     #[cfg(unix)]
-    fn start_sign_in(&mut self, cfg: LauncherConfig, cx: &mut Context<Self>) {
+    fn start_sign_in(
+        &mut self,
+        events: async_channel::Receiver<Result<integrated::SignInEvent, String>>,
+        cx: &mut Context<Self>,
+    ) {
         if self.page == Page::Character {
             self.navigate(Page::Home, cx);
         }
-        let fallback = cfg.clone();
-        let integrated::SignIn { responses, events } = integrated::start(cfg);
-        self.busy = true;
         let attempt = Instant::now();
         self.sign_in = Some(SignIn {
             attempt,
-            responses,
             prompt: None,
-            can_cancel: true,
-            cancel_requested: false,
             focus_prompt: false,
             progress: None,
             details: String::new(),
@@ -737,14 +683,10 @@ impl Launcher {
                 {
                     return;
                 }
-                s.busy = false;
                 s.sign_in = None;
+                s.launch.finish_sign_in(failure.is_some());
                 if let Some(message) = failure {
-                    s.session = s.session.disconnected();
                     s.status(message, true, cx);
-                }
-                if s.session == Session::Failed {
-                    s.integrated_fallback = Some(fallback);
                 }
                 s.refresh_installation(cx);
             });
@@ -757,15 +699,13 @@ impl Launcher {
         let Some(session) = &mut self.sign_in else {
             return;
         };
-        let event = update.event;
-        self.session.companion(&event);
-        if self.session != Session::Failed {
-            self.last_launch_stage = self.session;
+        if !self.launch.companion(&update) {
+            return;
         }
+        let event = update.event;
         session.prompt = None;
         session.progress = None;
         session.details.clear();
-        session.can_cancel = false;
         let palette = theme::Palette::for_theme(self.cfg.theme);
         let message = match event {
             Event::Hello { .. } => return,
@@ -779,7 +719,6 @@ impl Launcher {
                     windows_trial: (self.cfg.edition == Edition::Windows)
                         .then_some(self.cfg.windows_trial),
                 });
-                session.can_cancel = true;
                 session.focus_prompt = true;
                 "Sign in to Square Enix"
             }
@@ -788,7 +727,6 @@ impl Launcher {
                     id,
                     code: cx.new(|cx| sign_in::Input::new(true, true, palette, cx)),
                 });
-                session.can_cancel = true;
                 session.focus_prompt = true;
                 "Enter your six-digit one-time password"
             }
@@ -821,17 +759,10 @@ impl Launcher {
                 self.status(code.message(), true, cx);
                 return;
             }
-            Event::GameStarted => {
-                if update.steam_handoff_failed {
-                    "Aethergate will stay open because the Steam bridge could not take over the session."
-                } else {
-                    if !session.cancel_requested {
-                        self.window_policy.game_started();
-                    }
-                    ""
-                }
+            Event::GameStarted if update.steam_handoff_failed => {
+                "Aethergate will stay open because the Steam bridge could not take over the session."
             }
-            Event::Cancelled | Event::Finished => "",
+            Event::GameStarted | Event::Cancelled | Event::Finished => "",
         };
         self.status(message, false, cx);
     }
@@ -873,28 +804,19 @@ impl Launcher {
             None => return,
         };
         session.prompt = None;
-        session.can_cancel = false;
-        let _ = session.responses.send(response);
-        self.status("Continuing sign-in…", false, cx);
+        if self.launch.respond(response) {
+            self.status("Continuing sign-in…", false, cx);
+        } else {
+            self.status("Could not resume sign-in.", true, cx);
+        }
     }
 
     fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = self.sign_in.as_mut().filter(|session| session.can_cancel) {
+        if let Some(session) = &mut self.sign_in
+            && self.launch.respond(Response::Cancel)
+        {
             session.prompt = None;
-            session.can_cancel = false;
-            session.cancel_requested = true;
-            let _ = session.responses.send(Response::Cancel);
             self.status("Cancelling sign-in…", false, cx);
-        }
-    }
-
-    fn launch_external_fallback(&mut self, cx: &mut Context<Self>) {
-        if self.play_blocked() {
-            return;
-        }
-        if let Some(mut cfg) = self.integrated_fallback.take() {
-            cfg.integrated_login = false;
-            self.request_play(cfg, cx);
         }
     }
 
@@ -907,64 +829,50 @@ impl Launcher {
     }
 
     fn launch_planned(&mut self, launcher: External, cx: &mut Context<Self>) {
-        if self.play_blocked() {
-            return;
-        }
-        self.busy = true;
         let label = launcher.label();
-        let play = launcher.is_play();
-        if !play {
+        if !launcher.is_play() {
+            if self.settings.busy() || self.updates.installing() || !self.launch.begin_tool() {
+                return;
+            }
             self.status(format!("Starting {label}…"), false, cx);
         }
         let events = launcher.start();
         cx.spawn(async move |view, cx| {
             while let Ok(event) = events.recv().await {
-                if view.update(cx, |s, cx| match event {
-                    LaunchEvent::Failed(error) => {
-                        s.busy = false;
-                        if play && !s.session.running() {
-                            s.session = Session::Failed;
-                        }
-                        s.status(error, true, cx);
-                    }
-                    LaunchEvent::Started { handoff } => {
-                        if let Some(session) = handoff {
-                            s.busy = false;
-                            if s.session == Session::StartingLauncher {
-                                s.session = session;
-                                s.last_launch_stage = session;
-                            }
-                            cx.notify();
-                        } else {
-                            s.status(format!("Handed off to {label}."), false, cx);
-                        }
-                    }
-                    LaunchEvent::Exited { handoff, result } => {
-                        if let Some(session) = handoff {
-                            let failed = !result.as_ref().is_ok_and(|code| code.success());
-                            if !s.session.launcher_exited(session, failed) {
-                                return;
-                            }
-                        } else {
-                            s.busy = false;
-                        }
-                        s.refresh_installation(cx);
-                        s.scan_setup(cx);
-                        match result {
-                            Ok(code) if !code.success() => s.status(
-                                format!("{label} exited with {code}. Check the selected runtime and edition in Settings."),
-                                true, cx,
-                            ),
-                            Err(error) => s.status(format!("Couldn't monitor {label}: {error}"), true, cx),
-                            _ => cx.notify(),
-                        }
-                    }
-                }).is_err() {
+                if view
+                    .update(cx, |s, cx| s.external_event(label, event, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
         })
         .detach();
+    }
+
+    fn external_event(&mut self, label: &str, event: LaunchEvent, cx: &mut Context<Self>) {
+        if !self.launch.apply_external(&event) {
+            return;
+        }
+        match event {
+            LaunchEvent::Failed(error) => self.status(error, true, cx),
+            LaunchEvent::Started { handoff: Some(_) } => cx.notify(),
+            LaunchEvent::Started { handoff: None } => {
+                self.status(format!("Handed off to {label}."), false, cx)
+            }
+            LaunchEvent::Exited { result, .. } => {
+                self.refresh_installation(cx);
+                self.scan_setup(cx);
+                match result {
+                    Ok(code) if !code.success() => self.status(
+                        format!("{label} exited with {code}. Check the selected runtime and edition in Settings."),
+                        true, cx,
+                    ),
+                    Err(error) => self.status(format!("Couldn't monitor {label}: {error}"), true, cx),
+                    _ => cx.notify(),
+                }
+            }
+        }
     }
 }
 

@@ -168,7 +168,7 @@ impl Launcher {
         let popup = self.menu.as_ref().filter(|m| m.kind == menu);
         let open = popup.is_some();
         let steam = self.cfg.edition == Edition::Steam;
-        let locked = self.busy || self.sign_in.is_some() || self.session.blocks_play();
+        let locked = self.launch.blocks_play();
         let color = if account { 0xf5f7ff } else { p.ink };
         let label = if account {
             if steam {

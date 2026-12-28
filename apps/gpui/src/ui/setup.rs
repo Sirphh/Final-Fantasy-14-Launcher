@@ -153,7 +153,7 @@ impl Launcher {
         let Some(wizard) = &mut self.wizard else {
             return;
         };
-        if wizard.step != Step::Review || wizard.activity != Activity::Idle || self.busy {
+        if wizard.step != Step::Review || wizard.activity != Activity::Idle || self.launch.busy() {
             return;
         }
         if wizard.original.as_ref() == Some(&wizard.draft) && wizard.draft == self.cfg {
@@ -259,7 +259,7 @@ impl Launcher {
         let Some(wizard) = self.wizard.as_mut() else {
             return;
         };
-        if wizard.activity != Activity::Idle || self.busy || self.updates.installing() {
+        if wizard.activity != Activity::Idle || self.launch.busy() || self.updates.installing() {
             return;
         }
         let Some(approval) = wizard.approval.take() else {
@@ -319,9 +319,10 @@ impl Launcher {
             && match wizard.step {
                 Step::Account => wizard.edition_confirmed && wizard.account_confirmed,
                 Step::Launcher => approval.is_none_or(|request| {
-                    !self.busy && (request.source.is_none() || companion::data_directory().is_ok())
+                    !self.launch.busy()
+                        && (request.source.is_none() || companion::data_directory().is_ok())
                 }),
-                Step::Review => !self.busy,
+                Step::Review => !self.launch.busy(),
             };
         let unchanged = wizard.original.as_ref() == Some(&wizard.draft);
         let advance = match wizard.step {
@@ -336,7 +337,9 @@ impl Launcher {
         let progress = match wizard.activity {
             Activity::Installing => Some("Installing companion components…"),
             Activity::Saving => Some("Saving the reviewed settings…"),
-            Activity::Idle if self.busy => Some("Waiting for the external launcher to finish…"),
+            Activity::Idle if self.launch.busy() => {
+                Some("Waiting for the external launcher to finish…")
+            }
             Activity::Idle => None,
         };
         div()
@@ -833,7 +836,7 @@ impl Launcher {
                 .when(detected.xivlauncher.is_none(), |card| {
                     card.child(palette.link("setup-xiv-flathub", "XIVLauncher on Flathub ↗", XIV_FLATHUB))
                 })
-                .when(detected.xivlauncher.is_some() && !self.busy, |card| {
+                .when(detected.xivlauncher.is_some() && !self.launch.busy(), |card| {
                     card.child(self.open_xiv_setup(false, palette, cx))
                 }),
             Engine::Integrated => palette.card()
@@ -847,7 +850,7 @@ impl Launcher {
                     13., palette.muted,
                 ))
                 .when(detected.companion, |card| card.child(text("Aethergate companion executable found", 13., palette.online)))
-                .when(detected.companion && !self.busy, |card| card.child(self.open_xiv_setup(true, palette, cx)))
+                .when(detected.companion && !self.launch.busy(), |card| card.child(self.open_xiv_setup(true, palette, cx)))
                 .when(!detected.companion, |card| card.child(self.setup_companion(wizard, detected, palette, cx))),
         }
     }
@@ -958,7 +961,7 @@ impl Launcher {
             ))
             .child(self.setup_path(Field::Setup, "FFXIV installer", wizard.draft.official_installer.as_deref(),
                 "Select the downloaded ffxivsetup executable", palette, cx))
-            .when(detected.installer_ready && !self.busy, |card| {
+            .when(detected.installer_ready && !self.launch.busy(), |card| {
                 card.child(div().flex().child(palette.button("wizard-run-setup", "Run FFXIV installer").on_click(
                     cx.listener(|s, _, _, cx| {
                         let draft = s.wizard.as_ref().unwrap().draft.clone();

@@ -60,9 +60,10 @@ impl Launcher {
                                 .border_color(rgb(p.accent))
                         }),
                 )
-                .when(self.session != Session::Ready || self.busy, |s| {
-                    s.child(self.launch_status(p, cx))
-                })
+                .when(
+                    self.launch.session() != Session::Ready || self.launch.busy(),
+                    |s| s.child(self.launch_status(p, cx)),
+                )
                 .child(self.installation_status(factor, p, cx));
         }
         panel = panel.when(self.alert, |s| s.child(self.launch_error(true, p, cx)));
@@ -141,7 +142,7 @@ impl Launcher {
             "Updates via official launcher"
         };
         status.child(text(updates, 12. * factor, p.muted)).when(
-            self.session == Session::Ready
+            self.launch.session() == Session::Ready
                 && !self.alert
                 && !self.message.is_empty()
                 && self.message != "Settings saved.",
@@ -283,7 +284,7 @@ impl Launcher {
                     .gap_2()
                     .flex_wrap()
                     .child(serif("Manage Game", 26., p.ink).mr_auto())
-                    .when(!self.busy && !self.updates.installing(), |s| {
+                    .when(!self.launch.busy() && !self.updates.installing(), |s| {
                         s.child(
                             p.button("manage-setup", "Setup wizard")
                                 .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
