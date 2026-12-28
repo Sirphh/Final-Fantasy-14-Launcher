@@ -215,10 +215,10 @@ impl Launcher {
         Self::monitor_game(window, cx);
         view.refresh_promotions(cx);
         view.refresh(cx);
+        if let Some(events) = view.updates.start_automatic_check(&view.cfg) {
+            view.watch_updates(events, cx);
+        }
         if !offline {
-            if view.cfg.automatic_update_checks {
-                view.check_updates(cx);
-            }
             view.refresh_worlds(cx);
             Self::start_timers(cx);
         }
@@ -694,7 +694,7 @@ impl Launcher {
                 if let Some(progress) = session.progress {
                     metrics.push(format!("{:.0}%", progress * 100.0));
                 }
-                if let Some(remaining) = remaining_bytes {
+                if let Some(remaining) = patch.remaining_bytes {
                     metrics.push(format!("{} remaining", download_size(remaining)));
                 }
                 if let Some(speed) = patch.bytes_per_second {

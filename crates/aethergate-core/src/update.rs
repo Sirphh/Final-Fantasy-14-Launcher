@@ -165,9 +165,66 @@ pub struct Release {
     sums: Option<Asset>,
 }
 
+/// Package-specific actions for a checked release. Commands are instructions
+/// for the user. The launcher never executes package manager commands.
+pub enum UpdateAction<'a> {
+    Missing,
+    #[cfg(windows)]
+    Windows(&'a Asset),
+    #[cfg(unix)]
+    PackageSource,
+    #[cfg(unix)]
+    ManualAppImage(&'a str),
+    #[cfg(unix)]
+    DownloadAppImage,
+    #[cfg(unix)]
+    NativePackage {
+        name: &'a str,
+        verify: String,
+        install: String,
+    },
+}
+
 impl Release {
     pub fn downloadable(&self) -> bool {
         self.package.is_some() && self.sums.is_some()
+    }
+
+    pub fn action<'a>(&'a self, installation: &'a Installation) -> UpdateAction<'a> {
+        let Some(package) = installation.package() else {
+            #[cfg(unix)]
+            return UpdateAction::PackageSource;
+            #[cfg(windows)]
+            return UpdateAction::Missing;
+        };
+        let Some(asset) = self
+            .package
+            .as_ref()
+            .filter(|asset| self.downloadable() && asset.name == package.asset_name(&self.version))
+        else {
+            return UpdateAction::Missing;
+        };
+        #[cfg(windows)]
+        return UpdateAction::Windows(asset);
+        #[cfg(unix)]
+        match installation {
+            Installation::AppImage(Ok(_)) => UpdateAction::DownloadAppImage,
+            Installation::AppImage(Err(error)) => UpdateAction::ManualAppImage(error),
+            Installation::Native(Package::Deb | Package::Rpm) => {
+                let name = &asset.name;
+                let command = if package == Package::Deb {
+                    "sudo apt install"
+                } else {
+                    "sudo dnf install"
+                };
+                UpdateAction::NativePackage {
+                    name,
+                    verify: format!(r#"awk '$2 == "{name}"' SHA256SUMS | sha256sum --check -"#),
+                    install: format!("{command} './{name}'"),
+                }
+            }
+            _ => UpdateAction::PackageSource,
+        }
     }
 }
 
@@ -444,6 +501,22 @@ fn checksum(text: &str, name: &str) -> Result<[u8; 32], String> {
 pub struct Progress {
     pub bytes: u64,
     pub bytes_per_second: u64,
+}
+
+#[cfg(unix)]
+impl Progress {
+    pub fn metrics(self, release: &Release) -> crate::DownloadProgress {
+        let size = release
+            .package
+            .as_ref()
+            .map(|asset| asset.size)
+            .filter(|&n| n > 0);
+        crate::DownloadProgress::new(
+            size.map(|total| self.bytes.min(total) as f64 / total as f64),
+            Some(self.bytes_per_second),
+            size.map(|total| total.saturating_sub(self.bytes)),
+        )
+    }
 }
 
 #[cfg(unix)]
@@ -748,6 +821,58 @@ mod tests {
         release.html_url =
             Url::parse("https://github.com/other/repo/releases/tag/v1.10.0").unwrap();
         assert!(release_details(release, version, Some(package)).is_err());
+    }
+
+    #[cfg(all(unix, target_arch = "x86_64"))]
+    #[test]
+    fn native_update_actions_and_progress_require_the_matching_release() {
+        let version = Version::parse("1.10.0").unwrap();
+        for (package, command) in [
+            (Package::Rpm, "sudo dnf install"),
+            (Package::Deb, "sudo apt install"),
+        ] {
+            let name = package.asset_name(&version);
+            let mut source = github_release("v1.10.0");
+            for file in [name.as_str(), "SHA256SUMS"] {
+                source.assets.push(Asset {
+                    name: file.to_owned(),
+                    browser_download_url: Url::parse(&format!(
+                        "{GITHUB}/{REPO}/releases/download/v1.10.0/{file}"
+                    ))
+                    .unwrap(),
+                    size: 100,
+                    state: "uploaded".into(),
+                });
+            }
+            let release = release_details(source, version.clone(), Some(package)).unwrap();
+            let installation = Installation::Native(package);
+            let UpdateAction::NativePackage {
+                verify, install, ..
+            } = release.action(&installation)
+            else {
+                panic!("missing package instructions")
+            };
+            assert!(verify.contains(&name));
+            assert_eq!(install, format!("{command} './{name}'"));
+            assert!(matches!(
+                release.action(&Installation::AppImage(Err("manual".into()))),
+                UpdateAction::Missing
+            ));
+            let progress = Progress {
+                bytes: 25,
+                bytes_per_second: 10,
+            }
+            .metrics(&release);
+            assert_eq!(progress.fraction, Some(0.25));
+            assert_eq!(progress.eta_seconds, Some(8));
+            let done = Progress {
+                bytes: 100,
+                bytes_per_second: 0,
+            }
+            .metrics(&release);
+            assert_eq!(done.remaining_bytes, Some(0));
+            assert_eq!(done.eta_seconds, None);
+        }
     }
 
     #[test]

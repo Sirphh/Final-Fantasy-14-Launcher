@@ -1,7 +1,5 @@
 use super::*;
-use crate::update::{INSTALLED_VERSION, Release, State, UpdateEvent};
-#[cfg(unix)]
-use crate::update::{Installation, Package};
+use crate::update::{INSTALLED_VERSION, Release, State, UpdateAction, UpdateEvent};
 
 impl Launcher {
     pub(crate) fn check_updates(&mut self, cx: &mut Context<Self>) {
@@ -29,7 +27,11 @@ impl Launcher {
         }
     }
 
-    fn watch_updates(&self, events: async_channel::Receiver<UpdateEvent>, cx: &mut Context<Self>) {
+    pub(crate) fn watch_updates(
+        &self,
+        events: async_channel::Receiver<UpdateEvent>,
+        cx: &mut Context<Self>,
+    ) {
         cx.notify();
         cx.spawn(async move |view, cx| {
             while let Ok(event) = events.recv().await {
@@ -213,7 +215,7 @@ impl Launcher {
     #[cfg(windows)]
     fn update_actions(&self, release: &Release, palette: &Palette, _: &mut Context<Self>) -> Div {
         let actions = div().flex().flex_col().gap_2();
-        if let Some(asset) = release.package.as_ref().filter(|_| release.downloadable()) {
+        if let UpdateAction::Windows(asset) = release.action(self.updates.installation()) {
             actions.child(div().flex().child(palette.link("download-exe", "Download Windows .exe ↗", asset.browser_download_url.as_str())))
                 .child(text(format!("Verify {} against SHA256SUMS on GitHub. Close Aethergate before replacing the old executable. Your settings are stored separately.",asset.name),13.,palette.muted))
         } else {
@@ -237,14 +239,11 @@ impl Launcher {
         };
         match self.updates.state() {
             State::Downloading(progress) => {
-                let size = release.package.as_ref().unwrap().size;
-                let percent = progress.bytes as f64 / size as f64;
-                let remaining = size.saturating_sub(progress.bytes);
-                let speed = progress.bytes_per_second;
-                let metrics = if remaining == 0 {
+                let reading = progress.metrics(release);
+                let percent = reading.fraction.unwrap_or_default();
+                let metrics = if reading.remaining_bytes == Some(0) {
                     "Verifying the download…".into()
-                } else if speed > 0 {
-                    let eta = remaining.div_ceil(speed);
+                } else if let (Some(speed), Some(eta)) = (reading.bytes_per_second, reading.eta_seconds) {
                     format!(
                         "{:.0}% · {}/s · {} remaining",
                         percent * 100.0,
@@ -288,43 +287,35 @@ impl Launcher {
                         .child(
                             palette.button("discard-appimage", "Discard download").on_click(
                                 cx.listener(|s, _, _, cx| {
-                                    if matches!(s.updates.state(), State::Ready(_)) {
-                                        s.updates.discard();
-                                        cx.notify();
-                                    }
+                                    s.updates.discard();
+                                    cx.notify();
                                 }),
                             ),
                         ),
                 ),
-            State::Idle | State::Failed(_) => match self.updates.installation() {
-                Installation::Other => actions.child(text(
+            State::Idle | State::Failed(_) => match release.action(self.updates.installation()) {
+                UpdateAction::PackageSource => actions.child(text(
                     "Update using your package source or choose a Linux package on GitHub.",
                     13.,
                     palette.muted,
                 )),
-                _ if !release.downloadable() => actions.child(text(
+                UpdateAction::Missing => actions.child(text(
                     "The matching package or SHA256SUMS isn’t available for this release yet.",
                     13.,
                     palette.muted,
                 )),
-                Installation::AppImage(Err(error)) => actions.child(text(
+                UpdateAction::ManualAppImage(error) => actions.child(text(
                     format!("{error} Download the AppImage from GitHub to update manually."),
                     13.,
                     palette.alert,
                 )),
-                Installation::AppImage(Ok(_)) if self.play_blocked() => actions.child(blocked_by_game()),
-                Installation::AppImage(Ok(_)) => actions.child(
+                UpdateAction::DownloadAppImage if self.play_blocked() => actions.child(blocked_by_game()),
+                UpdateAction::DownloadAppImage => actions.child(
                     div().flex().child(palette
                         .button("download-appimage", "Download AppImage")
                         .on_click(cx.listener(|s, _, _, cx| s.download_update(cx)))),
                 ),
-                Installation::Native(format) => {
-                    let command = match format {
-                        Package::Deb => "sudo apt install",
-                        Package::Rpm => "sudo dnf install",
-                        Package::AppImage => unreachable!(),
-                    };
-                    let name = &release.package.as_ref().unwrap().name;
+                UpdateAction::NativePackage { name, verify, install } => {
                     actions
                         .child(text(
                             format!(
@@ -333,12 +324,8 @@ impl Launcher {
                             13.,
                             palette.muted,
                         ))
-                        .child(text(
-                            format!("awk '$2 == \"{name}\"' SHA256SUMS | sha256sum --check -"),
-                            13.,
-                            palette.ink,
-                        ))
-                        .child(text(format!("{command} './{name}'"), 13., palette.ink))
+                        .child(text(verify, 13., palette.ink))
+                        .child(text(install, 13., palette.ink))
                         .child(text("Your package manager may ask for administrator approval.", 13., palette.muted))
                 }
             },

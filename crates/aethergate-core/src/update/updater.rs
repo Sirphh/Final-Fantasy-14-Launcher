@@ -97,6 +97,16 @@ impl Updater {
         !self.offline && matches!(self.state, State::Idle | State::Current | State::Failed(_))
     }
 
+    pub fn start_automatic_check(
+        &mut self,
+        config: &crate::LauncherConfig,
+    ) -> Option<Receiver<UpdateEvent>> {
+        if !config.automatic_update_checks {
+            return None;
+        }
+        self.start_check()
+    }
+
     pub fn start_check(&mut self) -> Option<Receiver<UpdateEvent>> {
         if !self.can_check() {
             return None;
@@ -122,7 +132,14 @@ impl Updater {
         let Installation::AppImage(Ok(target)) = &self.installation else {
             return None;
         };
-        let release = self.release.as_ref().filter(|r| r.downloadable())?.clone();
+        let release = self.release.as_ref()?;
+        if !matches!(
+            release.action(&self.installation),
+            super::UpdateAction::DownloadAppImage
+        ) {
+            return None;
+        }
+        let release = release.clone();
         let target = target.clone();
         self.state = State::Downloading(Progress::default());
         let (tx, rx) = async_channel::bounded(1);
@@ -201,7 +218,12 @@ mod tests {
     fn offline_and_active_updates_prevent_another_check() {
         let mut updater = Updater::for_gpui(true);
         assert!(updater.start_check().is_none());
+        let mut cfg = crate::LauncherConfig::default();
+        assert!(updater.start_automatic_check(&cfg).is_none());
         updater.offline = false;
+        cfg.automatic_update_checks = false;
+        assert!(updater.start_automatic_check(&cfg).is_none());
+        assert!(updater.can_check());
         updater.state = State::Checking;
         assert!(updater.start_check().is_none());
         updater.apply(UpdateEvent::Checked(Ok(None)));

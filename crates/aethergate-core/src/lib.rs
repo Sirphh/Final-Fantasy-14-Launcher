@@ -13,6 +13,8 @@ pub mod integrated;
 pub mod integrated;
 pub mod launch;
 pub mod lodestone;
+mod progress;
+pub use progress::DownloadProgress;
 pub mod report;
 pub mod session;
 pub mod setup;
