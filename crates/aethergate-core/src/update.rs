@@ -576,11 +576,23 @@ fn exchange(left: &Path, right: &Path) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn lock_image(file: &File) -> io::Result<()> {
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(io::Error::last_os_error());
+struct LockedImage(File);
+
+#[cfg(unix)]
+impl LockedImage {
+    fn acquire(file: File) -> io::Result<Self> {
+        file.try_lock()?;
+        Ok(Self(file))
     }
-    Ok(())
+}
+
+#[cfg(unix)]
+impl Drop for LockedImage {
+    fn drop(&mut self) {
+        // A concurrent fork can retain the open file description until exec.
+        // Release the lock at transaction end even if that copy still exists.
+        let _ = self.0.unlock();
+    }
 }
 
 #[cfg(unix)]
@@ -616,8 +628,8 @@ impl Staged {
             let staging = File::open(self.directory.path())?;
             let current = self.target.current_file()?;
             // Keep both inodes locked through the exchange and any rollback.
-            lock_image(&file)?;
-            lock_image(&current)?;
+            let file = LockedImage::acquire(file)?;
+            let current = LockedImage::acquire(current)?;
             self.target.current_file()?;
             staging.sync_all()?;
             parent.sync_all()?;
@@ -788,6 +800,25 @@ mod tests {
             expected: Sha256::digest(UPDATED).into(),
             size: UPDATED.len() as u64,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn completed_install_lock_is_released_even_with_an_inherited_descriptor() {
+        let root = tempfile::tempdir().unwrap();
+        let image = fake_image(root.path());
+        let original = image.current_file().unwrap();
+        // Like a fork before exec, dup keeps the same open file description alive.
+        let inherited = original.try_clone().unwrap();
+        let competitor = image.current_file().unwrap();
+        let lock = LockedImage::acquire(original).unwrap();
+        assert!(matches!(
+            competitor.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(lock);
+        competitor.try_lock().unwrap();
+        drop(inherited);
     }
 
     #[cfg(unix)]
