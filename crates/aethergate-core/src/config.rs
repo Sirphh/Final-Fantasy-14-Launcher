@@ -242,7 +242,7 @@ impl LauncherConfig {
         self.save_checked(None)
     }
 
-    /// Confirm the configuration reviewed in setup is still the one on disk.
+    /// Confirm the last loaded or saved configuration is still the one on disk.
     pub fn save_setup(&self, original: Option<&Self>) -> io::Result<()> {
         self.save_checked(Some(original))
     }
@@ -272,11 +272,11 @@ impl LauncherConfig {
             })?;
         if expected.is_some_and(|expected| expected != current.as_ref()) {
             return Err(io::Error::other(
-                "Settings changed on disk. Reopen the setup wizard to review the latest settings.",
+                "Settings changed on disk. Reopen Aethergate or the setup wizard to review the latest settings.",
             ));
         }
         let text = match (expected.flatten(), existing_text) {
-            (Some(original), Some(text)) => self.edit_setup_settings(original, &text)?,
+            (Some(original), Some(text)) => self.edit_settings(original, &text)?,
             _ => toml::to_string_pretty(self).map_err(io::Error::other)?,
         };
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -307,31 +307,69 @@ impl LauncherConfig {
         Ok(())
     }
 
-    fn edit_setup_settings(&self, original: &Self, text: &str) -> io::Result<String> {
-        let before = toml::Table::try_from(original).map_err(io::Error::other)?;
-        let after = toml::Table::try_from(self).map_err(io::Error::other)?;
-        let updated = toml_edit::ser::to_document(self).map_err(io::Error::other)?;
+    fn edit_settings(&self, original: &Self, text: &str) -> io::Result<String> {
         let mut document = text
             .parse::<toml_edit::DocumentMut>()
             .map_err(io::Error::other)?;
-        // Edit only the reviewed fields so comments and unfamiliar preferences survive.
-        for (key, value) in &after {
-            if before.get(key) != Some(value) {
-                let mut item = updated[key].clone();
-                if let (Some(previous), Some(replacement)) = (
-                    document.get(key).and_then(toml_edit::Item::as_value),
-                    item.as_value_mut(),
-                ) {
-                    *replacement.decor_mut() = previous.decor().clone();
-                }
-                document[key] = item;
-            }
-        }
-        for key in before.keys().filter(|key| !after.contains_key(*key)) {
-            document.remove(key);
-        }
+        edit_fields(document.as_table_mut(), original, self)?;
         Ok(document.to_string())
     }
+}
+
+// Keep comments, unknown keys and explicit defaults that the user didn't edit.
+// A nested table can also be written inline in an older configuration.
+fn edit_fields(
+    document: &mut dyn toml_edit::TableLike,
+    before: &impl Serialize,
+    after: &impl Serialize,
+) -> io::Result<()> {
+    let before = toml::Table::try_from(before).map_err(io::Error::other)?;
+    let after = toml::Table::try_from(after).map_err(io::Error::other)?;
+    let updated = toml_edit::ser::to_document(&after).map_err(io::Error::other)?;
+    for (key, value) in &after {
+        if before.get(key) == Some(value) {
+            continue;
+        }
+        if let Some(next) = value.as_table()
+            && let Some(table) = document
+                .get_mut(key)
+                .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            let empty = toml::Table::new();
+            let previous = before
+                .get(key)
+                .and_then(toml::Value::as_table)
+                .unwrap_or(&empty);
+            edit_fields(table, previous, next)?;
+            continue;
+        }
+        let mut item = updated[key].clone();
+        if let (Some(previous), Some(replacement)) = (
+            document.get(key).and_then(toml_edit::Item::as_value),
+            item.as_value_mut(),
+        ) {
+            *replacement.decor_mut() = previous.decor().clone();
+        }
+        if let Some(slot) = document.get_mut(key) {
+            *slot = item;
+        } else {
+            document.insert(key, item);
+        }
+    }
+    for (key, value) in before.iter().filter(|(key, _)| !after.contains_key(*key)) {
+        if let Some(previous) = value.as_table()
+            && let Some(table) = document
+                .get_mut(key)
+                .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            edit_fields(table, previous, &toml::Table::new())?;
+            if !table.is_empty() {
+                continue;
+            }
+        }
+        document.remove(key);
+    }
+    Ok(())
 }
 
 #[cfg(windows)]

@@ -14,18 +14,21 @@ use crate::LauncherConfig;
 pub struct Startup {
     pub config: LauncherConfig,
     pub first_run: bool,
+    /// A skipped first run can have defaults in memory but no file on disk.
+    pub has_config: bool,
 }
 
 /// Never treat an unreadable or malformed file as a new installation.
 pub fn startup() -> Result<Startup, String> {
     let saved = LauncherConfig::try_load_existing()?;
     Ok(Startup {
+        has_config: saved.is_some(),
         first_run: saved.is_none() && !skipped(),
         config: saved.unwrap_or_default(),
     })
 }
 
-/// Commit only the changes the user reviewed. The original snapshot is checked
+/// Commit a preference edit or a reviewed setup draft. The original snapshot is checked
 /// under the configuration lock, including the absence of a file on first run.
 pub async fn save(
     original: Option<LauncherConfig>,

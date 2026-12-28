@@ -762,3 +762,49 @@ fn first_run_skip_review_and_errors_share_the_same_config() {
         },
     );
 }
+
+#[test]
+fn preference_changes_check_the_snapshot_and_keep_unfamiliar_fields() {
+    use aethergate_core::setup;
+    use futures_lite::future::block_on;
+    isolated(
+        "preference_changes_check_the_snapshot_and_keep_unfamiliar_fields",
+        |_| {
+            setup::remember_skip().unwrap();
+            let skipped = setup::startup().unwrap();
+            assert!(!skipped.has_config && !skipped.first_run);
+            let path = config_path().unwrap();
+            for characters in [
+                "characters = { saved = [7], future = true }",
+                "[characters]\nsaved = [7] # Lodestone IDs\nfuture = true",
+            ] {
+                let legacy = format!("# keep\ntheme = 'Light' # old\ncustom = 12\n{characters}\n");
+                fs::write(&path, &legacy).unwrap();
+                let original = setup::startup().unwrap();
+                assert!(original.has_config && !original.first_run);
+                let mut draft = original.config.clone();
+                draft.theme = Theme::DeepBlue;
+                draft.characters.add(std::num::NonZeroU32::MIN);
+                let saved = block_on(setup::save(Some(original.config.clone()), draft)).unwrap();
+                assert_eq!(LauncherConfig::try_load().unwrap(), saved);
+                let text = fs::read_to_string(&path).unwrap();
+                assert!(text.contains("# keep") && text.contains("# old"));
+                assert!(text.contains("custom = 12") && text.contains("future = true"));
+                if characters.contains('#') {
+                    assert!(text.contains("# Lodestone IDs"));
+                }
+                // A queued edit based on a stale file, or on a missing one, cannot overwrite it.
+                assert!(
+                    block_on(setup::save(Some(original.config.clone()), saved.clone())).is_err()
+                );
+                assert!(block_on(setup::save(None, original.config)).is_err());
+                assert_eq!(fs::read_to_string(&path).unwrap(), text);
+                let mut cleared = saved.clone();
+                cleared.characters = Default::default();
+                block_on(setup::save(Some(saved), cleared.clone())).unwrap();
+                assert_eq!(LauncherConfig::try_load().unwrap(), cleared);
+                assert!(fs::read_to_string(&path).unwrap().contains("future = true"));
+            }
+        },
+    );
+}
