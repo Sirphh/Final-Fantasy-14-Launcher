@@ -383,18 +383,21 @@ impl Launcher {
 
         let art = feature.and_then(|feature| feature.art.as_ref());
         let full_bleed = feature.is_some_and(|feature| feature.full_bleed);
+        let corner = px(9.);
         let visual = match art {
-            Some(art) => img(art.clone())
+            Some(art) => div()
                 .size_full()
-                .object_fit(if full_bleed {
-                    ObjectFit::Cover
+                .child(if full_bleed {
+                    let picture = artwork::fill(art.clone(), corner);
+                    picture.size_full().into_any_element()
                 } else {
-                    ObjectFit::Contain
+                    let picture = img(art.clone()).size_full();
+                    picture.object_fit(ObjectFit::Contain).into_any_element()
                 })
                 .with_animation(
                     ("promotion-art", self.feature_revision),
                     Animation::new(Duration::from_millis(330)),
-                    |image, progress| image.opacity(progress),
+                    |picture, progress| picture.opacity(progress),
                 )
                 .into_any_element(),
             None => div()
@@ -411,7 +414,7 @@ impl Launcher {
             .relative()
             .flex_none()
             .overflow_hidden()
-            .rounded(px(2.))
+            .rounded(corner)
             .h(px(height))
             .bg(if full_bleed {
                 rgb(palette.surface).into()
@@ -483,49 +486,54 @@ impl Launcher {
             });
 
         let count = self.promotions.features.len();
-        hero.child(home::media_frame(palette))
-            .when(count > 1, |element| {
-                element.child(
-                    div()
-                        .absolute()
-                        .left(px(28.))
-                        .bottom(px(16.))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            palette
-                                .button("previous-feature", "‹")
-                                .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
-                        )
-                        .child(text(
-                            format!("{} / {count}", self.feature + 1),
-                            11.,
-                            palette.muted,
-                        ))
-                        .child(
-                            palette
-                                .button("next-feature", "›")
-                                .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
-                        )
-                        .child(
-                            palette
-                                .button(
-                                    "pause-feature",
-                                    if self.feature_paused {
-                                        "Resume"
-                                    } else {
-                                        "Pause"
-                                    },
-                                )
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.feature_paused = !s.feature_paused;
-                                    s.feature_changed = Instant::now();
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+        let outline = div()
+            .absolute()
+            .inset_0()
+            .rounded(corner)
+            .border_1()
+            .border_color(translucent(palette.muted, 0.24));
+        hero.child(outline).when(count > 1, |element| {
+            element.child(
+                div()
+                    .absolute()
+                    .left(px(28.))
+                    .bottom(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        palette
+                            .button("previous-feature", "‹")
+                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(false, cx))),
+                    )
+                    .child(text(
+                        format!("{} / {count}", self.feature + 1),
+                        11.,
+                        palette.muted,
+                    ))
+                    .child(
+                        palette
+                            .button("next-feature", "›")
+                            .on_click(cx.listener(|s, _, _, cx| s.change_feature(true, cx))),
+                    )
+                    .child(
+                        palette
+                            .button(
+                                "pause-feature",
+                                if self.feature_paused {
+                                    "Resume"
+                                } else {
+                                    "Pause"
+                                },
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.feature_paused = !s.feature_paused;
+                                s.feature_changed = Instant::now();
+                                cx.notify();
+                            })),
+                    ),
+            )
+        })
     }
 
     fn news(&self, layout: NewsLayout, palette: &Palette, cx: &mut Context<Self>) -> Div {

@@ -166,38 +166,57 @@ impl TileArt {
                 let Some(picture) = picture else { return };
                 let framed = cover(bounds, picture.0[0].size(0), point(0.5, 0.2));
                 let image = picture.at(f32::from(framed.size.width) * window.scale_factor());
-                // GPUI clips to rectangles, so paint around the corners one row
-                // of pixels at a time.
-                let row = gpui::px(1. / window.scale_factor());
-                let rows = (radius / row).ceil() as usize;
-                let mut paint = |inset: Pixels, top: Pixels, bottom: Pixels| {
-                    let mask = ContentMask {
-                        bounds: Bounds::from_corners(
-                            point(bounds.left() + inset, top),
-                            point(bounds.right() - inset, bottom),
-                        ),
-                    };
-                    window.with_content_mask(Some(mask), |window| {
-                        let corners = Corners::default();
-                        if let Err(error) =
-                            window.paint_image(framed, corners, image.clone(), 0, false)
-                        {
-                            eprintln!("Could not paint tile artwork: {error}");
-                        }
-                    });
-                };
-                for i in 0..rows {
-                    let rise = 1. - (i as f32 + 0.5) / rows as f32;
-                    let inset = radius * (1. - (1. - rise * rise).sqrt());
-                    let (top, bottom) = (row * i as f32, row * (i + 1) as f32);
-                    paint(inset, bounds.top() + top, bounds.top() + bottom);
-                    paint(inset, bounds.bottom() - bottom, bounds.bottom() - top);
-                }
-                let edge = row * rows as f32;
-                paint(px(0.), bounds.top() + edge, bounds.bottom() - edge);
+                paint_rounded(&image, framed, bounds, radius, window);
             },
         )
     }
+}
+
+/// A picture that fills the element from its top down, rounding the corners.
+pub fn fill(image: Arc<RenderImage>, radius: Pixels) -> impl Styled + IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let framed = cover(bounds, image.size(0), point(0.5, 0.));
+            paint_rounded(&image, framed, bounds, radius, window);
+        },
+    )
+}
+
+/// Paint the part of a picture that lies within `bounds`. GPUI clips to rectangles,
+/// so go around the corners one row of pixels at a time.
+fn paint_rounded(
+    image: &Arc<RenderImage>,
+    framed: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
+    radius: Pixels,
+    window: &mut Window,
+) {
+    let row = gpui::px(1. / window.scale_factor());
+    let rows = (radius / row).ceil() as usize;
+    let mut paint = |inset: Pixels, top: Pixels, bottom: Pixels| {
+        let mask = ContentMask {
+            bounds: Bounds::from_corners(
+                point(bounds.left() + inset, top),
+                point(bounds.right() - inset, bottom),
+            ),
+        };
+        window.with_content_mask(Some(mask), |window| {
+            let corners = Corners::default();
+            if let Err(error) = window.paint_image(framed, corners, image.clone(), 0, false) {
+                eprintln!("Could not paint launcher artwork: {error}");
+            }
+        });
+    };
+    for i in 0..rows {
+        let rise = 1. - (i as f32 + 0.5) / rows as f32;
+        let inset = radius * (1. - (1. - rise * rise).sqrt());
+        let (top, bottom) = (row * i as f32, row * (i + 1) as f32);
+        paint(inset, bounds.top() + top, bounds.top() + bottom);
+        paint(inset, bounds.bottom() - bottom, bounds.bottom() - top);
+    }
+    let edge = row * rows as f32;
+    paint(px(0.), bounds.top() + edge, bounds.bottom() - edge);
 }
 
 /// Where a picture lands when it covers `bounds`. `focus` is the part to keep:

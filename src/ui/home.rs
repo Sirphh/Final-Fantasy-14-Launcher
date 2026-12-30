@@ -25,48 +25,6 @@ impl HomeFonts {
     }
 }
 
-// GPUI masks overflow to a rectangle even on a rounded parent. Cover
-// the four corners of edge-to-edge imagery without resizing the texture.
-pub(super) fn media_frame(p: &Palette) -> Div {
-    let background = p.canvas;
-    let r = px(9.);
-    div()
-        .absolute()
-        .inset_0()
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let mut path = PathBuilder::fill();
-                    for (x, dx) in [(bounds.left(), r), (bounds.right(), -r)] {
-                        for (y, dy) in [(bounds.top(), r), (bounds.bottom(), -r)] {
-                            path.move_to(point(x, y));
-                            path.line_to(point(x + dx, y));
-                            path.cubic_bezier_to(
-                                point(x, y + dy),
-                                point(x + dx * 0.448, y),
-                                point(x, y + dy * 0.448),
-                            );
-                            path.close();
-                        }
-                    }
-                    if let Ok(corners) = path.build() {
-                        window.paint_path(corners, rgb(background));
-                    }
-                },
-            )
-            .size_full(),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(r)
-                .border_1()
-                .border_color(translucent(p.muted, 0.24)),
-        )
-}
-
 struct Layout {
     height: f32,
     padding: f32,
