@@ -7,16 +7,25 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Find an XDG base directory. As the specification requires, an empty or relative value
+/// counts as unset, so settings never depend on the working directory.
+#[cfg(unix)]
+pub(crate) fn xdg_directory(variable: &str, home_fallback: &str) -> Option<PathBuf> {
+    let absolute = |name| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    absolute(variable).or_else(|| Some(absolute("HOME")?.join(home_fallback)))
+}
+
 pub fn cache_root() -> Option<PathBuf> {
     #[cfg(windows)]
     let base = env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
     #[cfg(unix)]
-    let base = env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")));
+    let base = xdg_directory("XDG_CACHE_HOME", ".cache");
     Some(base?.join("ffxiv-native-launcher"))
 }
 

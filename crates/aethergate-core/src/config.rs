@@ -246,6 +246,8 @@ impl LauncherConfig {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(path) {
                 Err(entry_error) if entry_error.kind() == io::ErrorKind::NotFound => Ok(None),
+                // Another launcher published its first settings since the read.
+                Ok(entry) if entry.is_file() => fs::read_to_string(path).map(Some),
                 _ => Err(e),
             },
             Err(e) => Err(e),
@@ -396,19 +398,10 @@ pub fn config_path() -> io::Result<PathBuf> {
 }
 
 #[cfg(unix)]
-pub fn config_path() -> std::io::Result<PathBuf> {
-    if let Some(config_home) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Ok(PathBuf::from(config_home)
-            .join("ffxiv-native-launcher")
-            .join("config.toml"));
-    }
-
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| std::io::Error::other("HOME and XDG_CONFIG_HOME are unset"))?;
-    Ok(PathBuf::from(home)
-        .join(".config")
-        .join("ffxiv-native-launcher")
-        .join("config.toml"))
+pub fn config_path() -> io::Result<PathBuf> {
+    crate::files::xdg_directory("XDG_CONFIG_HOME", ".config")
+        .map(|p| p.join("ffxiv-native-launcher/config.toml"))
+        .ok_or_else(|| io::Error::other("HOME or XDG_CONFIG_HOME must be an absolute directory"))
 }
 
 #[cfg(test)]

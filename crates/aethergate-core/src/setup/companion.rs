@@ -7,7 +7,7 @@ use std::{
 
 use crate::{Edition, LauncherConfig, integrated};
 
-use crate::{install, update::Frontend};
+use crate::{files, install, update::Frontend};
 
 const BINARY: &str = "XIVLauncher.Core";
 const HOOK: &[u8] = include_bytes!("../../../../packaging/xlm/aethergate.sh");
@@ -28,10 +28,7 @@ pub struct Request {
 }
 
 pub fn data_directory() -> Result<PathBuf, String> {
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
-        .filter(|path| path.is_absolute())
+    let data = files::xdg_directory("XDG_DATA_HOME", ".local/share")
         .ok_or("Could not locate your user data folder.")?;
     Ok(data.join("ffxiv-native-launcher/companions"))
 }

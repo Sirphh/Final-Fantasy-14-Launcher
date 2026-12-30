@@ -51,10 +51,7 @@ fn user_dirs() -> io::Result<(PathBuf, Option<PathBuf>)> {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute());
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.as_ref().map(|p| p.join(".local/share")))
+    let data = crate::files::xdg_directory("XDG_DATA_HOME", ".local/share")
         .ok_or_else(|| io::Error::other("no user data directory"))?;
     Ok((data, home))
 }

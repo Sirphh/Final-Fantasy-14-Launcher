@@ -9,6 +9,10 @@ use aethergate_core::{Edition, LaunchMode, LauncherConfig, Theme, build_command,
 // Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
 // even when libtest runs in parallel.
 fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
+    isolated_with(name, &[], scenario);
+}
+
+fn isolated_with(name: &str, variables: &[(&str, &str)], scenario: impl FnOnce(&Path)) {
     const CHILD: &str = "FFXIV_CORE_TEST_CHILD";
     if env::var(CHILD).as_deref() == Ok(name) {
         scenario(&env::current_dir().unwrap());
@@ -34,6 +38,7 @@ fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
         .env("HOME", root.join("home"))
         .env("PATH", root.join("bin"))
         .env("XDG_CONFIG_HOME", root.join("config"))
+        .envs(variables.iter().copied())
         .current_dir(&root)
         .output()
         .unwrap();
@@ -44,6 +49,75 @@ fn isolated(name: &str, scenario: impl FnOnce(&Path)) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn empty_and_relative_config_homes_fall_back_to_the_home_directory() {
+    for value in ["", "config"] {
+        isolated_with(
+            "empty_and_relative_config_homes_fall_back_to_the_home_directory",
+            &[("XDG_CONFIG_HOME", value)],
+            |root| {
+                let path = root.join("home/.config/ffxiv-native-launcher/config.toml");
+                assert_eq!(config_path().unwrap(), path);
+                LauncherConfig::default().save().unwrap();
+                assert!(path.is_file());
+                assert_eq!(fs::read_dir(root.join("config")).unwrap().count(), 0);
+            },
+        );
+    }
+}
+
+/// Both launchers can be open at once. A save must either build on the latest settings
+/// or be refused, so no process can drop a change made by another.
+#[test]
+fn concurrent_processes_never_lose_each_others_settings() {
+    const NAME: &str = "concurrent_processes_never_lose_each_others_settings";
+    const WRITER: &str = "FFXIV_CORE_TEST_WRITER";
+    const WRITERS: u32 = 4;
+    const SAVES: u32 = 12;
+    isolated(NAME, |_| {
+        if let Ok(writer) = env::var(WRITER) {
+            let first = writer.parse::<u32>().unwrap() * SAVES + 1;
+            for id in first..first + SAVES {
+                let id = std::num::NonZeroU32::new(id).unwrap();
+                loop {
+                    // Never observe a partial file, even while another process saves.
+                    let original = LauncherConfig::try_load_existing().unwrap();
+                    let mut next = original.clone().unwrap_or_default();
+                    next.characters.add(id);
+                    if next.save_setup(original.as_ref()).is_ok() {
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        // The first save also races to create the file and its folder.
+        let mut writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                Command::new(env::current_exe().unwrap())
+                    .args(["--exact", NAME, "--nocapture"])
+                    .env(WRITER, writer.to_string())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for writer in &mut writers {
+            assert!(writer.wait().unwrap().success());
+        }
+        let mut saved = LauncherConfig::try_load().unwrap().characters.saved;
+        saved.sort();
+        let ids: Vec<_> = saved.iter().map(|id| id.get()).collect();
+        assert_eq!(ids, (1..=WRITERS * SAVES).collect::<Vec<_>>());
+        let left: Vec<_> = fs::read_dir(config_path().unwrap().parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name != "config.toml" && name != ".config.lock")
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    });
 }
 
 #[test]

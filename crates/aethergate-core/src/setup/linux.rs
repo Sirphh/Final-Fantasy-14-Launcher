@@ -7,7 +7,10 @@ use std::{
 
 use crate::{Edition, LaunchMode, LauncherConfig, SteamClient, build_command, integrated};
 
-use crate::install::{self, SteamSetup};
+use crate::{
+    files,
+    install::{self, SteamSetup},
+};
 
 pub struct Detection {
     pub native: SteamSetup,
@@ -235,12 +238,9 @@ fn wine_installations(config: &LauncherConfig) -> Vec<WineInstallation> {
     let defaults = [
         config.wine_prefix.clone(),
         env::var_os("WINEPREFIX").map(PathBuf::from),
-        home.as_ref().map(|home| home.join(".wine")),
+        home.map(|home| home.join(".wine")),
     ];
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| home.map(|home| home.join(".local/share")));
-    let mut named: Vec<_> = data
+    let mut named: Vec<_> = files::xdg_directory("XDG_DATA_HOME", ".local/share")
         .and_then(|data| fs::read_dir(data.join("wineprefixes")).ok())
         .into_iter()
         .flatten()
