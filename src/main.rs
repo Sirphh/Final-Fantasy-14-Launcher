@@ -110,6 +110,7 @@ struct Launcher {
     thumbnails: HashMap<String, lodestone::Artwork>,
     feed_error: Option<String>,
     promotions: lodestone::Promotions,
+    events: Vec<artwork::Event>,
     promotions_loading: bool,
     feature: usize,
     feature_revision: usize,
@@ -239,6 +240,7 @@ impl Launcher {
             thumbnails: HashMap::new(),
             feed_error: None,
             promotions: lodestone::Promotions::default(),
+            events: vec![],
             promotions_loading: false,
             feature: 0,
             feature_revision: 0,
@@ -365,13 +367,18 @@ impl Launcher {
         self.promotions_loading = true;
         let offline = self.offline;
         cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { lodestone::promotions(offline) });
+        let job = cx.background_executor().spawn(async move {
+            let promotions = lodestone::promotions(offline);
+            let events = artwork::events(&promotions.features);
+            (promotions, events)
+        });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
+            let (result, events) = job.await;
             let _ = view.update(cx, |s, cx| {
                 s.promotions_loading = false;
+                for event in std::mem::replace(&mut s.events, events) {
+                    event.art.release(cx);
+                }
                 for image in s.promotions.features.iter().filter_map(|f| f.art.as_ref()) {
                     cx.drop_image(image.clone(), None);
                 }
