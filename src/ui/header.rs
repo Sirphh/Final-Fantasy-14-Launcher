@@ -1,4 +1,6 @@
 use super::*;
+use crate::artwork::Bundled;
+use ffxiv_native_launcher::core::Theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Menu {
@@ -19,13 +21,28 @@ struct Drop {
     above: bool,
 }
 
+/// Look of a selector that sits directly on Home's artwork.
+pub(super) struct Bare {
+    pub scale: f32,
+    pub height: f32,
+    pub color: u32,
+    pub plate: Option<Rgba>,
+    /// Open the menu upward, for a selector near the foot of the window.
+    pub above: bool,
+}
+
 /// Tab metrics. Home has its own, the other pages follow the window width.
 struct Tabs {
     height: f32,
     inset: f32,
     gap: f32,
     size: f32,
+    /// Moves the label down from the middle.
+    lower: f32,
     underline: f32,
+    underline_color: u32,
+    /// Distance from the tab's edges to the underline.
+    underline_inset: f32,
     weights: [FontWeight; 2],
 }
 
@@ -235,6 +252,53 @@ impl Launcher {
         self.with_menu(menu, trigger, drop, p, cx)
     }
 
+    /// A selector on Home's artwork: a centered label and a small caret.
+    pub(super) fn bare_selector(
+        &self,
+        menu: Menu,
+        look: Bare,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Bare {
+            scale: s,
+            height,
+            color,
+            plate,
+            above,
+        } = look;
+        let trigger = p
+            .control(if menu == Menu::Account {
+                "accounts"
+            } else {
+                "game-version"
+            })
+            .h(px(height))
+            .pl(px(15. * s))
+            .pr(px(11. * s))
+            .rounded(px(8. * s))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(plate, |b, plate| b.bg(plate))
+            .child(text(self.selector_label(menu), 14. * s, color).whitespace_nowrap())
+            .when(!self.selector_locked(), |b| {
+                b.child(icon("M9 11.5h6l-3 4.5zM12 13v0", 12. * s, color))
+                    .hover(|b| {
+                        b.bg(match plate {
+                            Some(_) => rgb(p.raised),
+                            None => translucent(color, 0.11),
+                        })
+                    })
+            });
+        let drop = Drop {
+            offset: height + 4.,
+            scale: s,
+            above,
+        };
+        self.with_menu(menu, trigger, drop, p, cx)
+    }
+
     /// Add a selector's menu to the button that opens it.
     fn with_menu(
         &self,
@@ -366,6 +430,7 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .px(px(style.inset))
+                    .pt(px(2. * style.lower))
                     .h(px(style.height))
                     .whitespace_nowrap()
                     .text_size(px(style.size))
@@ -376,20 +441,12 @@ impl Launcher {
                         b.child(
                             div()
                                 .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .right_0()
+                                .bottom(px(style.underline_inset))
+                                .left(px(style.underline_inset))
+                                .right(px(style.underline_inset))
                                 .rounded_t(px(2.))
                                 .h(px(style.underline))
-                                .bg(rgb(p.primary_top))
-                                .when(
-                                    matches!(
-                                        self.cfg.theme,
-                                        ffxiv_native_launcher::core::Theme::Dark
-                                            | ffxiv_native_launcher::core::Theme::Light
-                                    ),
-                                    |s| s.bg(rgb(0x67caff)),
-                                ),
+                                .bg(rgb(style.underline_color)),
                         )
                     })
                     .when(disabled, |b| {
@@ -428,7 +485,13 @@ impl Launcher {
                     inset: (width * 0.014).clamp(9., 27.),
                     gap: if small { 4. } else { 10. },
                     size: (width * 0.013).clamp(14., 21.),
+                    lower: 0.,
                     underline: 2.5,
+                    underline_color: match self.cfg.theme {
+                        Theme::Dark | Theme::Light => 0x67caff,
+                        _ => p.primary_top,
+                    },
+                    underline_inset: 0.,
                     weights: [FontWeight::MEDIUM, FontWeight::SEMIBOLD],
                 },
                 p,
@@ -527,6 +590,119 @@ impl Launcher {
                         s.top(px(((height - nav_height - 42.) / 2.).max(2.)))
                     })
                     .child(controls),
+            )
+    }
+
+    /// Home's header sits on the artwork: the wordmarks over the tabs, with the
+    /// account menu and window buttons in the corner. `s` scales the mockup's sizes.
+    pub(super) fn home_header(
+        &self,
+        width: f32,
+        s: f32,
+        client: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        // The wordmarks give way to the account menu in the narrowest windows.
+        let brand = s * if width < 820. { 0.76 } else { 1. };
+        let x = |mock: f32| px(32. * s + (mock - 32.) * brand);
+        let y = |mock: f32| px(49. * s + (mock - 49.) * brand);
+        let tabs = self.tabs(
+            Tabs {
+                height: 48. * s,
+                // Controls carry a border of 1.
+                inset: 22. * s - 1.,
+                gap: 0.,
+                size: 17. * s,
+                lower: s,
+                underline: 3. * s,
+                underline_color: if p.is_light() { 0x75c7ff } else { p.accent },
+                underline_inset: -1.,
+                weights: [FontWeight::NORMAL, FontWeight::BOLD],
+            },
+            p,
+            cx,
+        );
+        div()
+            .relative()
+            .flex_none()
+            .h(px(144. * s))
+            .child(
+                draggable()
+                    .absolute()
+                    .inset_0()
+                    .child(
+                        Bundled::GameLogo
+                            .image(232. * brand, 72.5 * brand)
+                            .absolute()
+                            .left(x(32.))
+                            .top(y(16.)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(x(286.))
+                            .top(y(28.))
+                            .w(px(1.))
+                            .h(px(44. * brand))
+                            .bg(rgba(0xffffff38)),
+                    )
+                    .child(
+                        Bundled::Crystal
+                            .image(27. * brand, 27. * brand)
+                            .absolute()
+                            .left(x(311.5))
+                            .top(y(35.5)),
+                    )
+                    .child(
+                        self.home_serif("Aethergate", 23. * brand, 0xf3f5fb)
+                            .absolute()
+                            .left(x(351.))
+                            .top(y(34.))
+                            .line_height(px(32. * brand))
+                            .whitespace_nowrap(),
+                    ),
+            )
+            // Keep pointer presses on the controls out of the drag handler.
+            .child(
+                div()
+                    .absolute()
+                    .left(px(32. * s))
+                    .bottom_0()
+                    .occlude()
+                    .child(tabs),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(16. * s))
+                    .right(px(16. * s))
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .rounded(px(8. * s))
+                    .bg(translucent(p.scene(), 0.78))
+                    .child(self.bare_selector(
+                        Menu::Account,
+                        Bare {
+                            scale: s,
+                            height: 44. * s,
+                            color: 0xffffff,
+                            plate: None,
+                            above: false,
+                        },
+                        p,
+                        cx,
+                    ))
+                    .when(client, |bar| {
+                        bar.child(self.window_buttons(
+                            44. * s,
+                            23. * s,
+                            "M6.5 11.5h11",
+                            0xf3f5fb,
+                            p,
+                        ))
+                    }),
             )
     }
 }

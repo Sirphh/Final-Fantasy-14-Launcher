@@ -16,6 +16,7 @@ mod updates;
 pub(crate) use character::CharacterView;
 use header::Menu;
 pub(crate) use header::OpenMenu;
+pub(crate) use home::HomeFonts;
 pub(crate) use launch::Integrity;
 pub(crate) use setup::Wizard;
 pub(crate) use updates::Updates;
@@ -28,6 +29,16 @@ const DOWNLOAD: &str = "https://na.finalfantasyxiv.com/windows/download/";
 #[cfg(unix)]
 const XL_GUIDE: &str = "https://goatcorp.github.io/faq/steamdeck.html";
 const SIDEBAR_WIDTH: f32 = 236.;
+const SANS: &str = if cfg!(windows) {
+    "Segoe UI"
+} else {
+    "Noto Sans"
+};
+const SERIF: &str = if cfg!(windows) {
+    "Georgia"
+} else {
+    "Liberation Serif"
+};
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum NewsLayout {
@@ -50,11 +61,7 @@ fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
 }
 
 fn serif(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
-    text(s, size, color).font_family(if cfg!(windows) {
-        "Georgia"
-    } else {
-        "Liberation Serif"
-    })
+    text(s, size, color).font_family(SERIF)
 }
 
 fn gradient(angle: f32, start: u32, end: u32) -> Background {
@@ -2127,11 +2134,7 @@ impl Render for Launcher {
             .flex()
             .flex_col()
             .bg(rgb(palette.canvas))
-            .font_family(if cfg!(windows) {
-                "Segoe UI"
-            } else {
-                "Noto Sans"
-            })
+            .font_family(SANS)
             .text_size(px(14.))
             .text_color(rgb(palette.ink))
             .track_focus(&self.root_focus)

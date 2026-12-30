@@ -2,6 +2,29 @@ use super::header::icon;
 use super::*;
 use ffxiv_native_launcher::core::ExpansionArtwork::{self, *};
 
+/// The mockups' typefaces, or those of the other tabs where they aren't installed.
+pub(crate) struct HomeFonts {
+    pub sans: &'static str,
+    pub serif: &'static str,
+}
+
+impl HomeFonts {
+    pub fn new(cx: &App) -> Self {
+        let installed = cx.text_system().all_font_names();
+        let pick = |wanted: &'static str, fallback: &'static str| {
+            if installed.iter().any(|name| name == wanted) {
+                wanted
+            } else {
+                fallback
+            }
+        };
+        Self {
+            sans: pick("Roboto", SANS),
+            serif: pick("Noto Serif", SERIF),
+        }
+    }
+}
+
 // GPUI masks overflow to a rectangle even on a rounded parent. Cover
 // the four corners of edge-to-edge imagery without resizing the texture.
 pub(super) fn media_frame(p: &Palette) -> Div {
@@ -404,6 +427,11 @@ impl Launcher {
                         })),
                 ),
         )
+    }
+
+    /// Display type on Home, which has its own faces.
+    pub(super) fn home_serif(&self, s: impl Into<SharedString>, size: f32, color: u32) -> Div {
+        text(s, size, color).font_family(self.home_fonts.serif)
     }
 
     fn select_slide(&mut self, slide: Option<ExpansionArtwork>, cx: &mut Context<Self>) {
