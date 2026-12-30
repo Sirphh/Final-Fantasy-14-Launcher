@@ -1,5 +1,10 @@
 //! Run a real QML engine on an isolated Qt platform, with no player data.
-use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+use aethergate_core::interface::SWITCHED;
+use std::{
+    env, fs,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
+    process::Command,
+};
 
 #[test]
 fn offline_window() {
@@ -51,6 +56,15 @@ fn steam_setup_and_news_recovery() {
     scenario(
         "steam_setup_and_news_recovery",
         include_str!("../tests/Steam.qml"),
+        true,
+    );
+}
+
+#[test]
+fn sign_out_and_switch() {
+    scenario(
+        "sign_out_and_switch",
+        include_str!("../tests/Account.qml"),
         true,
     );
 }
@@ -166,6 +180,22 @@ printf ok > "$HOME/installer"
         fs::set_permissions(runner, fs::Permissions::from_mode(0o700)).unwrap();
     }
     let mut child = Command::new(env::current_exe().unwrap());
+    let switches = name == "sign_out_and_switch";
+    if switches {
+        // An installation has the standard interface beside this one.
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("ffxiv-native-launcher"), []).unwrap();
+        child.arg0(bin.join("aethergate-qml"));
+        let config = dir.join("config.toml");
+        let saved = fs::read_to_string(&config).unwrap();
+        fs::write(
+            config,
+            format!("interface = \"Qt\"\nfuture_setting = 7\n{saved}")
+                .replace("close_on_game_start = true", "close_on_game_start = false"),
+        )
+        .unwrap();
+    }
     if env::var_os("AETHERGATE_TEST_PLATFORM").is_none() {
         child.env("QT_QUICK_BACKEND", "software");
     }
@@ -210,8 +240,9 @@ printf ok > "$HOME/installer"
             }
         }
     }
+    let status = if switches { SWITCHED.into() } else { 0 };
     assert!(
-        output.status.success()
+        output.status.code() == Some(status)
             && stderr.contains("scenario passed")
             && !stderr.contains("qrc:/ui/")
     );
@@ -228,6 +259,11 @@ printf ok > "$HOME/installer"
         assert!(!settings.contains("integrated_login = true"));
     } else {
         assert!(settings.contains("integrated_login = true"));
+    }
+    if switches {
+        assert!(home.join("asked").exists() && home.join("signed-out").exists());
+        assert!(!settings.contains("interface =") && !settings.contains("ask_for_account"));
+        assert!(settings.contains("future_setting = 7"));
     }
     if name == "offline_window" && cfg!(target_arch = "x86_64") {
         assert!(settings.contains("/ffxiv-native-launcher/companions/xlcore-"));

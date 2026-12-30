@@ -535,6 +535,7 @@ wine_prefix = '/my/prefix'
     assert!(!config.minimize_on_game_start);
     assert!(config.restore_on_game_exit);
     assert_eq!(config.interface, Interface::Standard);
+    assert!(!config.ask_for_account);
     let saved = toml::Value::try_from(&config).unwrap();
     let old: toml::Table = toml::from_str(legacy).unwrap();
     for (key, value) in old {
@@ -558,6 +559,43 @@ wine_prefix = '/my/prefix'
     assert!(!config.automatic_update_checks);
     let expected: toml::Value = toml::from_str(&new).unwrap();
     assert_eq!(toml::Value::try_from(config).unwrap(), expected);
+}
+
+/// Settings that nobody changed stay out of the file, so an older launcher can read it.
+#[test]
+fn interface_and_login_choices_are_saved_only_while_they_differ() {
+    use aethergate_core::setup;
+    use futures_lite::future::block_on;
+    isolated(
+        "interface_and_login_choices_are_saved_only_while_they_differ",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let before = "# keep\ntheme = \"Light\"\n";
+            fs::write(&path, before).unwrap();
+            assert_eq!(Interface::saved(), Interface::Standard);
+            let original = setup::startup().unwrap().config;
+            let mut changed = original.clone();
+            changed.interface = Interface::Qt;
+            changed.ask_for_account = true;
+            assert!(!changed.route_changed(&original));
+            let changed = block_on(setup::save(Some(original), changed)).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.contains("interface = \"Qt\"") && text.contains("ask_for_account = true"));
+            assert_eq!(Interface::saved(), Interface::Qt);
+
+            let mut restored = changed.clone();
+            restored.interface = Interface::Standard;
+            restored.ask_for_account = false;
+            block_on(setup::save(Some(changed), restored)).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.starts_with(before));
+            assert!(!text.contains("interface") && !text.contains("ask_for_account"));
+
+            fs::write(&path, "interface = 'Qt'\ntheme = [").unwrap();
+            assert_eq!(Interface::saved(), Interface::Standard);
+        },
+    );
 }
 
 #[cfg(windows)]

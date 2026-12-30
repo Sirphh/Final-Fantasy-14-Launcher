@@ -43,6 +43,7 @@ pub mod ffi {
             secret: &QString,
             otp: bool,
             trial: bool,
+            save: bool,
         ) -> bool;
     }
     impl cxx_qt::Threading for Backend {}
@@ -128,6 +129,7 @@ impl ffi::Backend {
         secret: &QString,
         otp: bool,
         trial: bool,
+        save: bool,
     ) -> bool {
         let accepted = self
             .as_mut()
@@ -141,6 +143,7 @@ impl ffi::Backend {
                     Zeroizing::new(secret.to_string()),
                     otp,
                     trial,
+                    save,
                 )
             });
         self.refresh();

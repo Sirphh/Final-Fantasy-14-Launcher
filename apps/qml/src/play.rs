@@ -1,6 +1,6 @@
 use crate::Model;
 #[cfg(unix)]
-use aethergate_core::integrated::{Event, SignInEvent};
+use aethergate_core::integrated::{self, Event, SignInEvent};
 use aethergate_core::{
     DownloadProgress, Edition, LaunchMode, game_process,
     integrated::Response,
@@ -20,24 +20,26 @@ pub(super) struct Play {
     #[cfg(unix)]
     generation: u64,
     pub(super) integrated: bool,
+    signing_out: bool,
     prompt: Option<Prompt>,
     progress: Option<DownloadProgress>,
 }
 
 #[cfg_attr(windows, allow(dead_code))]
 enum Prompt {
-    Account(u32),
+    Account { id: u32, can_save: bool },
     Otp(u32),
 }
 
 impl Play {
     pub(super) fn view(&self) -> Value {
-        let prompt = match self.prompt {
-            Some(Prompt::Account(_)) => "account",
-            Some(Prompt::Otp(_)) => "otp",
-            None => "",
+        let (prompt, can_save) = match self.prompt {
+            Some(Prompt::Account { can_save, .. }) => ("account", can_save),
+            Some(Prompt::Otp(_)) => ("otp", false),
+            None => ("", false),
         };
-        json!({"active": self.integrated, "prompt":prompt, "patch":self.progress.map(metrics)})
+        json!({"active": self.integrated, "signingOut":self.signing_out, "prompt":prompt,
+            "canSave":can_save, "patch":self.progress.map(metrics)})
     }
 }
 
@@ -252,7 +254,9 @@ impl Model {
         self.play.progress = None;
         self.status("", false);
         match update.event {
-            Event::Account { id } => self.play.prompt = Some(Prompt::Account(id)),
+            Event::Account { id, can_save } => {
+                self.play.prompt = Some(Prompt::Account { id, can_save })
+            }
             Event::Otp { id } => self.play.prompt = Some(Prompt::Otp(id)),
             Event::Patch {
                 progress,
@@ -274,8 +278,45 @@ impl Model {
             | Event::Status { .. }
             | Event::GameStarted
             | Event::Cancelled
-            | Event::Finished => {}
+            | Event::Finished
+            | Event::SignedOut => {}
         }
+    }
+
+    /// Forget the companion's saved account. The interface has asked for confirmation.
+    #[cfg(unix)]
+    pub(super) fn sign_out(&mut self) {
+        if self.blocked()
+            || self.wizard_open()
+            || !self.cfg.uses_integrated_sign_in()
+            || !self.launch.begin_tool()
+        {
+            return;
+        }
+        self.play.signing_out = true;
+        self.status(
+            "Signing out… Unlock your keyring if your desktop asks for it.",
+            false,
+        );
+        let cfg = self.cfg.clone();
+        self.work(
+            move || integrated::sign_out(&cfg),
+            |m, result| {
+                m.launch.finish_tool();
+                m.play.signing_out = false;
+                let outcome = match result {
+                    Ok(outcome) => outcome,
+                    Err(error) => return m.status(error, true),
+                };
+                let ask = outcome.ask_for_account();
+                let report = move |m: &mut Model| m.status(outcome.message(), ask);
+                if m.cfg.ask_for_account == ask {
+                    report(m);
+                } else {
+                    m.edit(move |cfg| cfg.ask_for_account = ask, report);
+                }
+            },
+        );
     }
 
     pub(super) fn submit(
@@ -284,9 +325,10 @@ impl Model {
         secret: Zeroizing<String>,
         otp: bool,
         trial: bool,
+        save: bool,
     ) -> bool {
         let response = match self.play.prompt {
-            Some(Prompt::Account(id)) => {
+            Some(Prompt::Account { id, can_save }) => {
                 if !Response::valid_account(&username, &secret) {
                     self.status("Enter a Square Enix ID and password.", true);
                     return false;
@@ -297,6 +339,7 @@ impl Model {
                     password: secret,
                     use_otp: otp,
                     free_trial: self.cfg.edition == Edition::Windows && trial,
+                    save: can_save && save,
                 }
             }
             Some(Prompt::Otp(id)) => {

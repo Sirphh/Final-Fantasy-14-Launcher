@@ -235,6 +235,7 @@ impl Launcher {
         }
         self.launch.settings_saved(route_changed);
         if route_changed {
+            self.dismiss_sign_out(cx);
             self.refresh_installation(cx);
         }
         self.status("Settings saved.", false, cx);

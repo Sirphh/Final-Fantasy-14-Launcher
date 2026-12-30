@@ -4,6 +4,7 @@ import QtQuick.Layouts
 PageScroll {
     id: page
     readonly property bool game: App.page === "GameSettings"
+    readonly property bool integrated: App.cfg.engine === "Integrated"
     onGameChanged: (contentItem as Flickable).contentY = 0
     ColumnLayout {
         width: page.availableWidth
@@ -142,9 +143,37 @@ PageScroll {
                     }
                 }
                 SetupText {
-                    text: App.cfg.engine === "Integrated" ? "Use the setup wizard to verify the compatible companion. Steam also needs native Steam and the Aethergate hook for XLCore [XLM]."
+                    text: page.integrated ? "Use the setup wizard to verify the compatible companion. Steam also needs native Steam and the Aethergate hook for XLCore [XLM]."
                         : App.cfg.edition === "Steam" ? (App.linux && App.cfg.engine === "External" ? "Select XLCore [XLM] in Steam compatibility settings." : "Play opens Steam entry " + App.cfg.appId + ".")
                         : "The selected launcher handles credentials, patches and game startup."
+                }
+                LabelText { text: "Login"; font.weight: Font.DemiBold }
+                Flow {
+                    visible: page.integrated
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: [[false,"Use saved login"],[true,"Ask every time"]]
+                        ActionButton {
+                            required property var modelData
+                            text: modelData[1]
+                            selected: App.cfg.askForAccount === modelData[0]
+                            onClicked: App.send("askForAccount", modelData[0])
+                        }
+                    }
+                }
+                SetupText {
+                    text: !page.integrated ? "Sign in, sign out and change accounts in the "
+                            + (App.cfg.engine === "Official" ? "official launcher." : App.linux ? "XIVLauncher.Core window." : "XIVLauncher window.")
+                        : App.cfg.askForAccount ? "Play asks for an account each time. A saved login stays in XIVLauncher.Core until you sign out."
+                        : "Play signs in with the login saved in XIVLauncher.Core, or asks for an account if there is none."
+                }
+                ActionButton {
+                    objectName: "signOut"
+                    visible: page.integrated
+                    enabled: !App.state.busy
+                    text: "Sign out…"
+                    onClicked: App.signOut()
                 }
                 RowLayout {
                     ActionButton { text: "Manage game"; onClicked: App.go("Manage") }
@@ -189,7 +218,7 @@ PageScroll {
                 PathRow { visible: App.linux; field: "wineCommand"; title: "Wine executable" }
                 PathRow { visible: App.linux; field: "companionCommand"; title: "Sign-in companion" }
                 ActionButton {
-                    visible: App.linux && App.cfg.engine === "Integrated" && App.cfg.edition === "Windows"
+                    visible: App.linux && page.integrated && App.cfg.edition === "Windows"
                     text: "Configure companion"
                     enabled: !App.blocked
                     onClicked: App.send("companion")

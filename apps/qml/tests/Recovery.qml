@@ -30,7 +30,7 @@ Main {
                 break
             case 3:
                 if (App.state.play.prompt !== "account") return
-                Backend.submit("fixture-user", "fixture-password", false, false)
+                Backend.submit("fixture-user", "fixture-password", false, false, false)
                 break
             case 4:
                 if (!App.error || !App.state.fallback || App.blocked) return

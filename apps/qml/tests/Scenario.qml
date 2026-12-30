@@ -154,7 +154,7 @@ Main {
                 break
             case 20:
                 if (App.state.play.prompt !== "otp") return
-                if (Backend.submit("","123",false,false)) { Qt.exit(3); return }
+                if (Backend.submit("","123",false,false,false)) { Qt.exit(3); return }
                 if (win.activeFocusItem?.objectName !== "secret" || win.activeFocusItem.text) { Qt.exit(6); return }
                 win.activeFocusItem.text = "123456"
                 win.activeFocusItem.accepted()

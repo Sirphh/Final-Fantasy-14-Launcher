@@ -216,6 +216,11 @@ impl Controller {
         true
     }
 
+    /// End a setup task that ran inside this launcher instead of as a command.
+    pub fn finish_tool(&mut self) {
+        self.tool = false;
+    }
+
     /// False means the event belongs to an obsolete handoff. Don't replace
     /// current diagnostics or clear a newer operation's busy state.
     pub fn apply_external(&mut self, event: &LaunchEvent) -> bool {
@@ -331,7 +336,7 @@ impl Controller {
             }
         } else {
             conversation.input = match update.event {
-                Event::Account { id } => Input::Account(id),
+                Event::Account { id, .. } => Input::Account(id),
                 Event::Otp { id } => Input::Otp(id),
                 _ => Input::Working,
             };
@@ -517,6 +522,11 @@ mod tests {
             controller.window_action(&LauncherConfig::default(), true),
             None
         );
+
+        let mut controller = Controller::default();
+        assert!(controller.begin_tool() && !controller.begin_tool());
+        controller.finish_tool();
+        assert!(!controller.blocks_play());
     }
 
     #[cfg(unix)]
@@ -539,7 +549,10 @@ mod tests {
                 assert!(controller.respond(Response::Cancel));
                 assert!(matches!(input.try_recv(), Ok(Response::Cancel)));
                 assert!(!controller.companion(&SignInEvent {
-                    event: Event::Account { id: 2 },
+                    event: Event::Account {
+                        id: 2,
+                        can_save: false,
+                    },
                     steam_handoff_failed: false,
                 }));
                 assert!(!controller.can_cancel());

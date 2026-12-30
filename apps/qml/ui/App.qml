@@ -21,6 +21,7 @@ QtObject {
     property string page: "Home"
     property int draft: 0
     signal pick(string action, bool folder)
+    signal signOut
 
     function go(destination) {
         if (!wizard && !(destination === "Character" && state.play.active))

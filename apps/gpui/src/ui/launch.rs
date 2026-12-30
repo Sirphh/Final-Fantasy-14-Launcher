@@ -37,6 +37,8 @@ impl Launcher {
                 None => panel.child(self.launch_status(p, cx)),
             }
             .children(self.cancel_button(p, cx));
+        } else if let Some(step) = self.sign_out {
+            panel = panel.child(self.sign_out_prompt(step, true, p, cx));
         } else {
             panel = panel
                 .child(
@@ -67,7 +69,7 @@ impl Launcher {
                 .child(self.installation_status(factor, p, cx));
         }
         panel = panel.when(self.alert, |s| s.child(self.launch_error(true, p, cx)));
-        if self.sign_in.is_some() {
+        if self.sign_in.is_some() || self.sign_out.is_some() {
             return panel;
         }
         let mut actions = div()

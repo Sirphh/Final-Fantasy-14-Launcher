@@ -1,9 +1,9 @@
 diff --git a/src/XIVLauncher.Core/CompanionSession.cs b/src/XIVLauncher.Core/CompanionSession.cs
 new file mode 100644
-index 0000000..b1a4791
+index 0000000..8481443
 --- /dev/null
 +++ b/src/XIVLauncher.Core/CompanionSession.cs
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,346 @@
 +/* SPDX-License-Identifier: GPL-3.0-only */
 +using System.Net.Sockets;
 +using System.Runtime.InteropServices;
@@ -12,6 +12,7 @@ index 0000000..b1a4791
 +using System.Threading.Channels;
 +
 +using XIVLauncher.Common.Game.Patch;
++using XIVLauncher.Core.Accounts.Secrets.Providers;
 +using XIVLauncher.Core.Components.MainPage;
 +
 +namespace XIVLauncher.Core;
@@ -60,6 +61,8 @@ index 0000000..b1a4791
 +    private bool done;
 +
 +    public uint? SteamAppId { get; } = steamAppId;
++    /// <summary>The player asked to stay signed in with the account they entered.</summary>
++    public bool KeepAccount { get; private set; }
 +    public string FailureCode { get; private set; } = "setup";
 +
 +    public static async Task<int> Run(string[] args)
@@ -95,15 +98,23 @@ index 0000000..b1a4791
 +
 +            using var handshake = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 +            using var session = new CompanionSession(socket, appId);
-+            session.Send(new { type = "hello", version = Version, capabilities = new[] { "login", "patch", "cancel_prompt" }, steam_app_id = appId });
++            session.Send(new { type = "hello", version = Version, capabilities = new[] { "login", "patch", "cancel_prompt", "sign_out" }, steam_app_id = appId });
 +            using var start = await session.ReadFrame(handshake.Token).ConfigureAwait(false);
-+            if (start.RootElement.GetProperty("type").GetString() != "start"
++            var request = start.RootElement.GetProperty("type").GetString();
++            if (request is not ("start" or "sign_out")
 +                || start.RootElement.GetProperty("version").GetInt32() != Version)
 +                return 2;
 +
 +            var reader = session.ReadReplies();
 +            try
 +            {
++                if (request == "sign_out")
++                {
++                    // Aethergate closing must not leave this half done.
++                    Program.SignOutCompanion();
++                    session.Finish(new { type = "signed_out" });
++                    return 0;
++                }
 +                await Program.RunCompanion(session).ConfigureAwait(false);
 +                session.Finish(new { type = "finished" });
 +                return 0;
@@ -165,6 +176,7 @@ index 0000000..b1a4791
 +            password = data.GetProperty("password").GetString() ?? "";
 +            useOtp = data.GetProperty("use_otp").GetBoolean();
 +            trial = steam ? trial : data.GetProperty("free_trial").GetBoolean();
++            KeepAccount = CanKeepAccount && data.TryGetProperty("save", out var save) && save.GetBoolean();
 +            if (string.IsNullOrWhiteSpace(username) || username.Length > 512 || password.Length is 0 or > 512)
 +                throw new CompanionFailure("login");
 +        }
@@ -212,11 +224,13 @@ index 0000000..b1a4791
 +
 +    public void Fail(string code) => Finish(new { type = "error", code });
 +
++    private static bool CanKeepAccount => Program.Secrets is KeychainSecretProvider;
++
 +    private async Task<JsonDocument> Prompt(string type)
 +    {
 +        Checkpoint();
 +        var id = ++nextPromptId;
-+        Send(new { type, id });
++        Send(type == "account" ? new { type, id, can_save = CanKeepAccount } : new { type, id });
 +        var reply = await replies.Reader.ReadAsync(stop.Token).ConfigureAwait(false);
 +        try
 +        {
@@ -337,7 +351,7 @@ index 0000000..b1a4791
 +    public string Code { get; } = code;
 +}
 diff --git a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
-index 3943c15..e7532a1 100644
+index 3943c15..abf62a9 100644
 --- a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
 +++ b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
 @@ -27,15 +27,18 @@ namespace XIVLauncher.Core.Components.MainPage;
@@ -385,7 +399,7 @@ index 3943c15..e7532a1 100644
          var otp = string.Empty;
  
          if (isOtp && App.UniqueIdCache.HasValidCache(username) && App.Settings.IsUidCacheEnabled == false)
-@@ -209,10 +214,13 @@ public class MainPage : Page
+@@ -209,10 +214,15 @@ public class MainPage : Page
          if (otp == null)
              return false;
  
@@ -397,10 +411,12 @@ index 3943c15..e7532a1 100644
          var loginResult = await TryLoginToGame(username, password, otp, isSteam, isFreeTrial, action).ConfigureAwait(false);
  
 +        App.Companion?.Checkpoint();
++        if (App.Companion is { KeepAccount: true } && loginResult.State is Launcher.LoginState.Ok or Launcher.LoginState.NeedsPatchGame)
++            StaySignedIn(username, password, isOtp, isSteam, isFreeTrial);
          return await TryProcessLoginResult(loginResult, isSteam, action).ConfigureAwait(false);
      }
  
-@@ -233,6 +241,8 @@ public class MainPage : Page
+@@ -233,6 +243,8 @@ public class MainPage : Page
  
          if (gateStatus == null)
          {
@@ -409,7 +425,7 @@ index 3943c15..e7532a1 100644
              App.ShowMessageBlocking("Login servers could not be reached or maintenance is in progress. This might be a problem with your connection.");
              return null!;
          }
-@@ -240,7 +250,7 @@ public class MainPage : Page
+@@ -240,7 +252,7 @@ public class MainPage : Page
  
          try
          {
@@ -418,7 +434,7 @@ index 3943c15..e7532a1 100644
              var gamePath = App.Settings.GamePath!;
              var language = App.Settings.ClientLanguage ?? ClientLanguage.English;
  
-@@ -264,11 +274,17 @@ public class MainPage : Page
+@@ -264,11 +276,17 @@ public class MainPage : Page
  
          if (loginResult.State == Launcher.LoginState.NoService)
          {
@@ -436,7 +452,7 @@ index 3943c15..e7532a1 100644
              throw new OauthLoginException(preErrorMsg + Strings.LoginTermsNotAcceptedError + postErrorMsg);
          }
  
-@@ -286,6 +302,9 @@ public class MainPage : Page
+@@ -286,6 +304,9 @@ public class MainPage : Page
           */
          if (loginResult.State == Launcher.LoginState.NeedsPatchBoot)
          {
@@ -446,7 +462,7 @@ index 3943c15..e7532a1 100644
              throw new OauthLoginException(preErrorMsg + "Boot conflict, need reinstall" + postErrorMsg);
          }
  
-@@ -351,14 +370,19 @@ public class MainPage : Page
+@@ -351,14 +372,19 @@ public class MainPage : Page
          switch (gateStatus)
          {
              case null:
@@ -466,7 +482,7 @@ index 3943c15..e7532a1 100644
          Debug.Assert(loginResult.State == Launcher.LoginState.Ok);
  
          while (true)
-@@ -595,6 +619,7 @@ public class MainPage : Page
+@@ -595,6 +621,7 @@ public class MainPage : Page
          }
  
          IGameRunner runner;
@@ -474,7 +490,7 @@ index 3943c15..e7532a1 100644
  
          // Set LD_PRELOAD to value of XL_PRELOAD if we're running as a steam compatibility tool.
          // This check must be done before the FixLDP check so that it will still work.
-@@ -731,7 +756,7 @@ public class MainPage : Page
+@@ -731,7 +758,7 @@ public class MainPage : Page
              // SE has its own way of encoding spaces when encrypting arguments, which interferes 
              // with quoting, but they are necessary when passing paths unencrypted
              var userPath = Program.CompatibilityTools.UnixToWinePath(App.Settings.GameConfigPath!.FullName);
@@ -483,7 +499,7 @@ index 3943c15..e7532a1 100644
                  gameArgs += $" UserPath={userPath}";
              else
                  gameArgs += $" UserPath=\"{userPath}\"";
-@@ -744,6 +769,7 @@ public class MainPage : Page
+@@ -744,6 +771,7 @@ public class MainPage : Page
          }
  
          // We won't do any sanity checks here anymore, since that should be handled in StartLogin
@@ -491,7 +507,7 @@ index 3943c15..e7532a1 100644
          var launchedProcess = App.Launcher.LaunchGame(runner,
              loginResult.UniqueId,
              loginResult.OauthLogin.Region,
-@@ -752,18 +778,17 @@ public class MainPage : Page
+@@ -752,18 +780,17 @@ public class MainPage : Page
              gameArgs,
              App.Settings.GamePath,
              App.Settings.ClientLanguage.GetValueOrDefault(ClientLanguage.English),
@@ -502,12 +518,12 @@ index 3943c15..e7532a1 100644
          // Hide the launcher if not Steam Deck or if using as a compatibility tool (XLM)
          // Show the Steam Deck prompt if on steam deck and not using as a compatibility tool
 -        if (!Program.IsSteamDeckHardware || CoreEnvironmentSettings.IsSteamCompatTool)
--        {
++        if (App.Companion is null)
+         {
 -            Hide();
 -        }
 -        else
-+        if (App.Companion is null)
-         {
+-        {
 -            App.State = LauncherApp.LauncherState.SteamDeckPrompt;
 +            if (!Program.IsSteamDeckHardware || CoreEnvironmentSettings.IsSteamCompatTool)
 +                Hide();
@@ -516,7 +532,7 @@ index 3943c15..e7532a1 100644
          }
  
          if (launchedProcess == null)
-@@ -790,6 +815,17 @@ public class MainPage : Page
+@@ -790,6 +817,17 @@ public class MainPage : Page
              throw;
          }
  
@@ -534,7 +550,28 @@ index 3943c15..e7532a1 100644
          Log.Debug("Waiting for game to exit");
  
          await Task.Run(() => launchedProcess!.WaitForExit()).ConfigureAwait(false);
-@@ -874,6 +910,8 @@ public class MainPage : Page
+@@ -814,6 +852,20 @@ public class MainPage : Page
+         return launchedProcess!;
+     }
+ 
++    private void StaySignedIn(string username, string password, bool isOtp, bool isSteam, bool isFreeTrial)
++    {
++        try
++        {
++            // Saved names are lower case.
++            PersistAccount(username.ToLower(), password, isOtp, isSteam, isFreeTrial);
++            App.Settings.IsAutologin = true;
++        }
++        catch (Exception)
++        {
++            // A keyring problem must not stop the game. The next launch asks again.
++        }
++    }
++
+     private void PersistAccount(string username, string password, bool isOtp, bool isSteam, bool isFreeTrial)
+     {
+         // Update account password.
+@@ -874,6 +926,8 @@ public class MainPage : Page
          }
          catch (Exception ex)
          {
@@ -543,7 +580,7 @@ index 3943c15..e7532a1 100644
              App.ShowExceptionBlocking(ex, "PatchBoot");
              Environment.Exit(0);
  
-@@ -905,6 +943,7 @@ public class MainPage : Page
+@@ -905,6 +959,7 @@ public class MainPage : Page
          }
  #endif
  
@@ -551,7 +588,7 @@ index 3943c15..e7532a1 100644
          if (GameHelpers.CheckIsGameOpen())
          {
              App.ShowMessageBlocking(Strings.CannotPatchGameOpenError, "XIVLauncher");
-@@ -912,10 +951,14 @@ public class MainPage : Page
+@@ -912,10 +967,14 @@ public class MainPage : Page
              return false;
          }
  
@@ -568,7 +605,7 @@ index 3943c15..e7532a1 100644
          Program.Patcher.OnFail += PatcherOnFail;
          installer.OnFail += this.InstallerOnFail;
  
-@@ -1012,6 +1055,36 @@ public class MainPage : Page
+@@ -1012,6 +1071,36 @@ public class MainPage : Page
          return false;
      }
  
@@ -754,10 +791,27 @@ index 7799452..f3cd26f 100644
          this.LoadingPage.Line1 = line1;
          this.LoadingPage.Line2 = line2;
 diff --git a/src/XIVLauncher.Core/Program.cs b/src/XIVLauncher.Core/Program.cs
-index 97b2e67..1370d30 100644
+index 97b2e67..66f9142 100644
 --- a/src/XIVLauncher.Core/Program.cs
 +++ b/src/XIVLauncher.Core/Program.cs
-@@ -178,7 +178,69 @@ sealed class Program
+@@ -6,6 +6,8 @@ using Config.Net;
+ 
+ using Hexa.NET.SDL3;
+ 
++using KeySharp;
++
+ using Serilog;
+ 
+ using XIVLauncher.Common;
+@@ -20,6 +22,7 @@ using XIVLauncher.Common.Unix.Compatibility.Dxvk;
+ using XIVLauncher.Common.Unix.Compatibility.Wine;
+ using XIVLauncher.Common.Util;
+ using XIVLauncher.Common.Windows;
++using XIVLauncher.Core.Accounts;
+ using XIVLauncher.Core.Accounts.Secrets;
+ using XIVLauncher.Core.Accounts.Secrets.Providers;
+ using XIVLauncher.Core.Components.LoadingPage;
+@@ -178,7 +181,106 @@ sealed class Program
          };
      }
  
@@ -774,22 +828,7 @@ index 97b2e67..1370d30 100644
 +    internal static async Task RunCompanion(CompanionSession session)
 +    {
 +        session.Status("preparing", "setup");
-+        storage = new Storage(APP_NAME);
-+        // The shared installation can only have one companion login or patch running.
-+        FileStream sessionLock;
-+        try
-+        {
-+            sessionLock = new FileStream(storage.GetFile("aethergate.lock").FullName, FileMode.OpenOrCreate,
-+                FileAccess.ReadWrite, FileShare.None);
-+        }
-+        catch (IOException)
-+        {
-+            throw new CompanionFailure("busy");
-+        }
-+        using var held = sessionLock;
-+
-+        // Do not install a log sink for this mode. The native UI gets allowlisted errors.
-+        LoadConfig(storage);
++        using var held = OpenForCompanion();
 +        var keyring = new KeychainSecretProvider();
 +        Secrets = keyring.IsAvailable ? keyring : new DummySecretProvider();
 +        if (session.SteamAppId is uint app)
@@ -822,6 +861,58 @@ index 97b2e67..1370d30 100644
 +            if (Steam?.IsValid == true)
 +                Steam.Shutdown();
 +        }
++    }
++
++    /// <summary>Forget the account that the companion signs in with. This contacts neither Steam nor the login service.</summary>
++    internal static void SignOutCompanion()
++    {
++        using var held = OpenForCompanion();
++        // Do this first. Even with a locked keyring, the next launch then asks for an account.
++        Config.IsAutologin = false;
++        var accounts = new AccountManager(storage.GetFile("accounts.json"));
++        if (accounts.CurrentAccount?.UserName is not { } name)
++            return;
++
++        var keyring = new KeychainSecretProvider();
++        if (!keyring.IsAvailable)
++            throw new CompanionFailure("keyring");
++        try
++        {
++            keyring.DeletePassword(name);
++        }
++        catch (KeyringException exception)
++        {
++            // KeySharp throws NoError after it deletes a password.
++            if (exception.Type is not (ErrorType.NoError or ErrorType.NotFound))
++                throw new CompanionFailure("keyring");
++        }
++        storage.GetFile("uidCache.json").Delete();
++        // Entries for the same name share the password. Remove them last, so that a failed sign-out can be repeated.
++        foreach (var account in accounts.Accounts.Where(a => a.UserName == name).ToList())
++            accounts.RemoveAccount(account);
++        // Config.Net ignores null.
++        Config.CurrentAccountId = string.Empty;
++    }
++
++    /// <summary>
++    ///     Load the settings while holding the lock. The shared installation can only have one companion at a time.
++    ///     Do not install a log sink for this mode. The native UI gets allowlisted errors.
++    /// </summary>
++    private static FileStream OpenForCompanion()
++    {
++        storage = new Storage(APP_NAME);
++        FileStream sessionLock;
++        try
++        {
++            sessionLock = new FileStream(storage.GetFile("aethergate.lock").FullName, FileMode.OpenOrCreate,
++                FileAccess.ReadWrite, FileShare.None);
++        }
++        catch (IOException)
++        {
++            throw new CompanionFailure("busy");
++        }
++        LoadConfig(storage);
++        return sessionLock;
 +    }
 +
 +    private static void RunGui(string[] args)

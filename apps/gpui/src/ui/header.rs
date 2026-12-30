@@ -164,7 +164,11 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let account = menu == Menu::Account;
-        let options = menu.options(self.cfg.uses_integrated_sign_in());
+        let integrated = self.cfg.uses_integrated_sign_in();
+        let options = menu.options(integrated);
+        // The account menu also contains Sign out and the Mog Station link.
+        let sign_out = usize::from(account && integrated);
+        let count = options.len() + sign_out + usize::from(account);
         let popup = self.menu.as_ref().filter(|m| m.kind == menu);
         let open = popup.is_some();
         let steam = self.cfg.edition == Edition::Steam;
@@ -207,10 +211,8 @@ impl Launcher {
                             return;
                         }
                         let trigger = window.focused(cx).unwrap_or_else(|| s.root_focus.clone());
-                        // The account menu also contains the Mog Station link.
-                        let items: Vec<_> = (0..options.len() + usize::from(account))
-                            .map(|_| cx.focus_handle().tab_index(0))
-                            .collect();
+                        let items: Vec<_> =
+                            (0..count).map(|_| cx.focus_handle().tab_index(0)).collect();
                         window.focus(&items[0]);
                         s.menu = Some(OpenMenu {
                             kind: menu,
@@ -271,15 +273,31 @@ impl Launcher {
                     );
                 }
                 if account {
-                    list = list.child(p.line()).child(
-                        p.link(
-                            "account-service",
-                            "Mog Station  ↗",
-                            "https://www.mogstation.com/",
-                        )
-                        .track_focus(&popup.items[options.len()])
-                        .on_click(cx.listener(|s, _, w, cx| s.dismiss_menu(w, cx))),
-                    );
+                    list = list
+                        .child(p.line())
+                        .when(sign_out == 1, |list| {
+                            list.child(
+                                p.control("account-sign-out")
+                                    .track_focus(&popup.items[options.len()])
+                                    .px_2()
+                                    .py_2()
+                                    .hover(|s| s.bg(rgb(p.hover)))
+                                    .child(text("Sign out…", 13., p.ink))
+                                    .on_click(cx.listener(|s, _, w, cx| {
+                                        s.dismiss_menu(w, cx);
+                                        s.request_sign_out(cx);
+                                    })),
+                            )
+                        })
+                        .child(
+                            p.link(
+                                "account-service",
+                                "Mog Station  ↗",
+                                "https://www.mogstation.com/",
+                            )
+                            .track_focus(&popup.items[options.len() + sign_out])
+                            .on_click(cx.listener(|s, _, w, cx| s.dismiss_menu(w, cx))),
+                        );
                 }
                 body.child(deferred(bounds.child(list)))
             })

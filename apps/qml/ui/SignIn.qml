@@ -21,7 +21,7 @@ Popup {
         secret.text = ""
     }
     function submit() {
-        if (Backend.submit(username.text, secret.text, useOtp.checked, trial.checked))
+        if (Backend.submit(username.text, secret.text, useOtp.checked, trial.checked, stay.checked))
             clearFields()
     }
     function cancel() {
@@ -32,6 +32,7 @@ Popup {
         clearFields()
         useOtp.checked = false
         trial.checked = App.cfg.trial
+        stay.checked = false
         if (visible) Qt.callLater(() => (account ? username : secret).forceActiveFocus())
     }
     onOpened: (account ? username : secret).forceActiveFocus()
@@ -67,6 +68,7 @@ Popup {
         }
         CheckBox { id: useOtp; visible: dialog.account; text: "Use a one-time password" }
         CheckBox { id: trial; visible: dialog.account && App.cfg.edition === "Windows"; text: "Free trial account" }
+        CheckBox { id: stay; objectName: "stay"; visible: App.state.play.canSave; text: "Stay signed in" }
         SetupText {
             visible: App.error
             color: App.theme.alert

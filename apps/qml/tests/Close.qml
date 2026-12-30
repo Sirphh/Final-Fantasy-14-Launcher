@@ -29,9 +29,9 @@ Main {
                 App.send("play")
                 win.launched = true
             } else if (App.state.play.prompt === "account") {
-                Backend.submit("fixture-user","fixture-password",true,false)
+                Backend.submit("fixture-user","fixture-password",true,false,false)
             } else if (App.state.play.prompt === "otp") {
-                Backend.submit("","123456",false,false)
+                Backend.submit("","123456",false,false,false)
             }
         }
     }

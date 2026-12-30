@@ -14,6 +14,9 @@ pub enum Event {
     },
     Account {
         id: u32,
+        /// Offer to keep this account for the next launch.
+        #[serde(default)]
+        can_save: bool,
     },
     Otp {
         id: u32,
@@ -29,11 +32,15 @@ pub enum Event {
     Cancelled,
     GameStarted,
     Finished,
+    SignedOut,
 }
 
 impl Event {
     pub fn is_terminal(&self) -> bool {
-        matches!(self, Self::Error { .. } | Self::Cancelled | Self::Finished)
+        matches!(
+            self,
+            Self::Error { .. } | Self::Cancelled | Self::Finished | Self::SignedOut
+        )
     }
 }
 
@@ -45,6 +52,7 @@ pub enum Capability {
     Login,
     Patch,
     CancelPrompt,
+    SignOut,
     #[serde(other)]
     Other,
 }
@@ -72,6 +80,7 @@ pub enum Failure {
     Patch,
     PatchSpace,
     Launch,
+    Keyring,
     #[serde(other)]
     Other,
 }
@@ -102,6 +111,9 @@ impl Failure {
             Self::Launch => {
                 "XIVLauncher.Core could not start the game or the game exited with an error. Check its Wine and game settings."
             }
+            Self::Keyring => {
+                "XIVLauncher.Core could not use the system keyring. Unlock it and try again."
+            }
             Self::Other => {
                 "XIVLauncher.Core reported an error. Open the external launcher to troubleshoot."
             }
@@ -117,6 +129,7 @@ pub enum Response {
         password: Zeroizing<String>,
         use_otp: bool,
         free_trial: bool,
+        save: bool,
     },
     Otp {
         id: u32,

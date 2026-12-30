@@ -212,6 +212,7 @@ impl Model {
             "custom":self.settings.art.as_ref().map(images::Image::url).unwrap_or_default(),
             "artError":self.settings.art_error,
             "edition":c.edition, "engine": format!("{:?}",Engine::selected(c)),
+            "askForAccount":c.ask_for_account,
             "trial":c.trial(), "steamClient":c.steam_client,"appId":c.steam_app_id(),
             "close":c.close_on_game_start,"minimize":c.minimize_on_game_start,"restore":c.restore_on_game_exit,
             "automatic":c.automatic_update_checks, "pinnedWorld":c.pinned_world.as_deref().unwrap_or_default(),
@@ -255,6 +256,7 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
             }
         }
         "trial" => c.set_trial(flag()?),
+        "askForAccount" => c.ask_for_account = flag()?,
         "engine" => match v {
             "Official" => Engine::Official,
             "External" => Engine::External,

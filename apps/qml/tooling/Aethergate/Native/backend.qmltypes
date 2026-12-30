@@ -30,6 +30,7 @@ Module {
             Parameter { name: "secret"; type: "QString" }
             Parameter { name: "otp"; type: "bool" }
             Parameter { name: "trial"; type: "bool" }
+            Parameter { name: "save"; type: "bool" }
         }
         Signal {
             name: "effect"

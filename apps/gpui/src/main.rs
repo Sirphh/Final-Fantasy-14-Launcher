@@ -100,12 +100,20 @@ struct Launcher {
     launch: launch::Controller,
     report_copied: Option<(&'static str, Instant)>,
     sign_in: Option<SignIn>,
+    sign_out: Option<SignOut>,
     emblem: Arc<Image>,
     game_logo: Arc<Image>,
     artwork: artwork::HomeArt,
     backdrop: Entity<artwork::Backdrop>,
     artwork_pick: Option<Task<()>>,
     root_focus: FocusHandle,
+}
+
+#[cfg_attr(windows, allow(dead_code))] // Signing out requires the Unix companion.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SignOut {
+    Confirm,
+    Working,
 }
 
 struct SignIn {
@@ -125,6 +133,8 @@ enum Prompt {
         password: Entity<sign_in::Input>,
         use_otp: bool,
         windows_trial: Option<bool>,
+        /// None if the companion cannot keep the account.
+        save: Option<bool>,
     },
     Otp {
         id: u32,
@@ -226,6 +236,7 @@ impl Launcher {
             launch: launch::Controller::default(),
             report_copied: None,
             sign_in: None,
+            sign_out: None,
             emblem: embedded(include_bytes!("../../../assets/crystal.png")),
             game_logo: embedded(GAME_LOGO),
             artwork: artwork::HomeArt::new(),
@@ -594,6 +605,7 @@ impl Launcher {
         let Some(request) = self.launch.begin(&self.cfg, intent) else {
             return;
         };
+        self.sign_out = None;
         self.status("", false, cx);
         cx.spawn(async move |view, cx| {
             let prepared = request.await;
@@ -693,7 +705,7 @@ impl Launcher {
         let message = match event {
             Event::Hello { .. } => return,
             Event::Status { .. } => "",
-            Event::Account { id } => {
+            Event::Account { id, can_save } => {
                 session.prompt = Some(Prompt::Account {
                     id,
                     username: cx.new(|cx| sign_in::Input::new(false, false, palette, cx)),
@@ -701,6 +713,7 @@ impl Launcher {
                     use_otp: false,
                     windows_trial: (self.cfg.edition == Edition::Windows)
                         .then_some(self.cfg.windows_trial),
+                    save: can_save.then_some(false),
                 });
                 session.focus_prompt = true;
                 "Sign in to Square Enix"
@@ -745,7 +758,7 @@ impl Launcher {
             Event::GameStarted if update.steam_handoff_failed => {
                 "Aethergate will stay open because the Steam bridge could not take over the session."
             }
-            Event::GameStarted | Event::Cancelled | Event::Finished => "",
+            Event::GameStarted | Event::Cancelled | Event::Finished | Event::SignedOut => "",
         };
         self.status(message, false, cx);
     }
@@ -761,6 +774,7 @@ impl Launcher {
                 password,
                 use_otp,
                 windows_trial,
+                save,
             }) => {
                 if !Response::valid_account(username.read(cx).value(), password.read(cx).value()) {
                     self.status("Enter your Square Enix ID and password.", true, cx);
@@ -772,6 +786,7 @@ impl Launcher {
                     password: password.update(cx, |input, _| input.take()),
                     use_otp: *use_otp,
                     free_trial: windows_trial.unwrap_or(false),
+                    save: save.unwrap_or(false),
                 }
             }
             Some(Prompt::Otp { id, code }) => {
@@ -801,6 +816,60 @@ impl Launcher {
             session.prompt = None;
             self.status("Cancelling sign-in…", false, cx);
         }
+    }
+
+    /// Ask before forgetting the account. The launch panel shows the question.
+    fn request_sign_out(&mut self, cx: &mut Context<Self>) {
+        if self.launch.blocks_play() || !self.cfg.uses_integrated_sign_in() {
+            return;
+        }
+        if self.page == Page::Character {
+            self.navigate(Page::Home, cx);
+        }
+        self.sign_out = Some(SignOut::Confirm);
+        self.status("", false, cx);
+    }
+
+    fn dismiss_sign_out(&mut self, cx: &mut Context<Self>) {
+        if self.sign_out == Some(SignOut::Confirm) {
+            self.sign_out = None;
+            cx.notify();
+        }
+    }
+
+    #[cfg(windows)]
+    fn confirm_sign_out(&mut self, _: &mut Context<Self>) {}
+
+    #[cfg(unix)]
+    fn confirm_sign_out(&mut self, cx: &mut Context<Self>) {
+        if self.play_blocked() || !self.launch.begin_tool() {
+            return;
+        }
+        self.sign_out = Some(SignOut::Working);
+        cx.notify();
+        let cfg = self.cfg.clone();
+        let job = cx.background_spawn(async move { integrated::sign_out(&cfg) });
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |s, cx| {
+                s.launch.finish_tool();
+                s.sign_out = None;
+                let outcome = match result {
+                    Ok(outcome) => outcome,
+                    Err(error) => return s.status(error, true, cx),
+                };
+                let ask = outcome.ask_for_account();
+                let report = move |s: &mut Self, cx: &mut Context<Self>| {
+                    s.status(outcome.message(), ask, cx)
+                };
+                if s.cfg.ask_for_account == ask {
+                    report(s, cx);
+                } else {
+                    s.set_cfg_then(move |cfg| cfg.ask_for_account = ask, None, report, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     fn launch(&mut self, mode: LaunchMode, cx: &mut Context<Self>) {

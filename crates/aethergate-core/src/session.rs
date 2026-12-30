@@ -262,7 +262,7 @@ impl Session {
             },
             Event::Cancelled => Self::Cancelled,
             Event::Error { .. } => Self::Failed,
-            Event::Hello { .. } | Event::Finished => return,
+            Event::Hello { .. } | Event::Finished | Event::SignedOut => return,
         };
     }
 
@@ -418,7 +418,13 @@ mod tests {
                 },
                 Session::StartingLauncher,
             ),
-            (Event::Account { id: 1 }, Session::Authenticating),
+            (
+                Event::Account {
+                    id: 1,
+                    can_save: false,
+                },
+                Session::Authenticating,
+            ),
             (Event::Otp { id: 2 }, Session::Authenticating),
             (
                 Event::Status {

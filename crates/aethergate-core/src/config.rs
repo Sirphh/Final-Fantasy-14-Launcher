@@ -123,6 +123,9 @@ pub struct LauncherConfig {
     pub native_backend: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub integrated_login: bool,
+    /// Leave the companion's saved login unused instead of signing in with it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ask_for_account: bool,
     #[serde(skip_serializing_if = "default_companion_command")]
     pub companion_command: PathBuf,
     pub steam_command: PathBuf,
@@ -164,6 +167,7 @@ impl Default for LauncherConfig {
             steam_client: SteamClient::Auto,
             native_backend: false,
             integrated_login: false,
+            ask_for_account: false,
             companion_command: PathBuf::from(COMPANION_COMMAND),
             steam_command: PathBuf::from("steam"),
             wine_command: PathBuf::from("wine"),
@@ -417,6 +421,7 @@ mod tests {
     fn launcher_settings_round_trip_as_toml() {
         let config = LauncherConfig {
             interface: Interface::Qt,
+            ask_for_account: true,
             theme: Theme::EmeraldGreen,
             artwork: Some(ExpansionArtwork::Shadowbringers),
             custom_artwork: Some(PathBuf::from("/home/player/Wallpapers/FFXIV.png")),

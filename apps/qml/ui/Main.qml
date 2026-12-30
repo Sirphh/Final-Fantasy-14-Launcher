@@ -39,7 +39,7 @@ ApplicationWindow {
         requestActivate()
     }
     readonly property bool rail: !App.wizard && (width >= 920 || (App.page === "Home" && width >= App.homeRailWidth))
-    readonly property bool prompt: !!App.state.play.prompt
+    readonly property bool prompt: !!App.state.play.prompt || signOut.visible
     onClosing: event => {
         if (!allowClose) {
             event.accepted = false
@@ -66,6 +66,7 @@ ApplicationWindow {
             if (folder) folders.open()
             else files.open()
         }
+        function onSignOut() { signOut.open() }
     }
     FileDialog {
         id: files
@@ -183,4 +184,5 @@ ApplicationWindow {
         }
     }
     SignIn { }
+    SignOut { id: signOut }
 }

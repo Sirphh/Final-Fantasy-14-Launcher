@@ -101,6 +101,13 @@ Rectangle {
                 y: parent.height
                 MenuItem { text: "Steam"; onTriggered: App.send("edition", "Steam") }
                 MenuItem { text: "Square Enix Windows"; onTriggered: App.send("edition", "Windows") }
+                MenuItem {
+                    visible: App.cfg.engine === "Integrated"
+                    enabled: !App.state.busy
+                    height: visible ? implicitHeight : 0
+                    text: "Sign out…"
+                    onTriggered: App.signOut()
+                }
             }
         }
     }

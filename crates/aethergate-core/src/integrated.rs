@@ -1,7 +1,9 @@
 mod protocol;
 mod sign_in;
+mod sign_out;
 pub use protocol::*;
 pub use sign_in::{SignIn, SignInEvent, start};
+pub use sign_out::{SignOut, sign_out};
 
 use std::{
     io::{self, Read, Write},
@@ -35,12 +37,17 @@ enum Request<'a> {
         password: &'a str,
         use_otp: bool,
         free_trial: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        save: bool,
     },
     Otp {
         id: u32,
         code: &'a str,
     },
     Cancel,
+    SignOut {
+        version: u32,
+    },
 }
 
 impl Response {
@@ -52,12 +59,14 @@ impl Response {
                 password,
                 use_otp,
                 free_trial,
+                save,
             } => Request::Account {
                 id: *id,
                 username,
                 password,
                 use_otp: *use_otp,
                 free_trial: *free_trial,
+                save: *save,
             },
             Self::Otp { id, code } => Request::Otp { id: *id, code },
             Self::Cancel => Request::Cancel,
@@ -88,11 +97,16 @@ pub fn run(
 /// Keep the original lease until child exit if the frontend stays open.
 pub fn run_with_child(
     config: &LauncherConfig,
-    plan: CommandSpec,
+    mut plan: CommandSpec,
     steam_lease: Option<UnixStream>,
     responses: Receiver<Response>,
     mut publish: impl FnMut(Event, &std::process::Child, Option<&UnixStream>) -> bool,
 ) -> Result<(), String> {
+    if config.ask_for_account {
+        // This overrides the companion's saved choice for one launch and works with
+        // every version.
+        plan.args.push("--IsAutologin=false".into());
+    }
     let (stream, mut child, app_id) = start_companion(config, plan)?;
     let mut ready = false;
     let result = exchange(
@@ -100,7 +114,12 @@ pub fn run_with_child(
         app_id,
         &mut ready,
         responses,
-        |event| publish(event, &child, steam_lease.as_ref()),
+        |mut event| {
+            if let Event::Account { can_save, .. } = &mut event {
+                *can_save &= !config.ask_for_account;
+            }
+            publish(event, &child, steam_lease.as_ref())
+        },
         SessionAction::Play,
     );
     if !ready {
@@ -187,6 +206,8 @@ fn write_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), S
 enum SessionAction {
     Play,
     Verify,
+    /// Returns without an event if the companion does not support it.
+    SignOut,
 }
 
 fn exchange(
@@ -278,10 +299,16 @@ fn exchange(
                         .iter()
                         .all(|cap| capabilities.contains(cap)) =>
                     {
-                        if action == SessionAction::Verify {
-                            return Ok(());
-                        }
-                        write_request(&mut stream, &Request::Start { version: VERSION })?;
+                        let request = match action {
+                            SessionAction::Play => Request::Start { version: VERSION },
+                            SessionAction::SignOut
+                                if capabilities.contains(&Capability::SignOut) =>
+                            {
+                                Request::SignOut { version: VERSION }
+                            }
+                            SessionAction::Verify | SessionAction::SignOut => return Ok(()),
+                        };
+                        write_request(&mut stream, &request)?;
                         *ready = true;
                     }
                     _ => {
@@ -300,7 +327,12 @@ fn exchange(
                 Event::Finished if !started => {
                     return Err("The launcher ended the protocol before starting the game.".into());
                 }
-                Event::Account { id } if !started && !cancelling => prompt = Some((id, false)),
+                Event::SignedOut if action != SessionAction::SignOut => {
+                    return Err("The launcher sent an unexpected message.".into());
+                }
+                Event::Account { id, .. } if !started && !cancelling => {
+                    prompt = Some((id, false));
+                }
                 Event::Otp { id } if !started && !cancelling => prompt = Some((id, true)),
                 Event::Account { .. } | Event::Otp { .. } => continue,
                 Event::GameStarted => started = true,
@@ -436,44 +468,128 @@ mod tests {
         assert_eq!(peer.0.read_line(&mut String::new()).unwrap(), 0);
     }
 
-    #[test]
-    fn launched_companion_uses_the_inherited_socket_for_both_directions() {
-        let directory = tempfile::tempdir().unwrap();
-        let executable = directory.path().join("companion");
+    /// A script standing in for the companion, with the arguments it must receive.
+    fn script(directory: &Path, arguments: &str, body: &str) -> LauncherConfig {
+        let executable = directory.join("companion");
         fs::write(
             &executable,
-            format!(
-                r#"#!/bin/sh
-set -eu
-[ "$#" -eq 1 ] && [ "$1" = "--aethergate-stdin" ] || exit 2
-printf '%s\n' '{HELLO}' >&0
-IFS= read -r start
-[ "$start" = '{{"type":"start","version":{VERSION}}}' ] || exit 2
-printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
-"#
-            ),
+            format!("#!/bin/sh\nset -eu\n[ \"$*\" = '{arguments}' ] || exit 2\n{body}\n"),
         )
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-        let config = LauncherConfig {
+        LauncherConfig {
             edition: Edition::Windows,
             companion_command: executable,
             ..LauncherConfig::default()
-        };
-        let (_responses, input) = mpsc::channel();
+        }
+    }
+
+    fn play(config: &LauncherConfig) -> Vec<Event> {
+        let (responses, input) = mpsc::channel();
         let mut events = Vec::new();
         run(
-            &config,
+            config,
             companion(&config.companion_command).unwrap(),
             None,
             input,
             |event| {
+                if let Event::Account { .. } = event {
+                    responses.send(Response::Cancel).unwrap();
+                }
                 events.push(event);
                 true
             },
         )
         .unwrap();
-        assert_eq!(events, [Event::GameStarted, Event::Finished]);
+        events
+    }
+
+    #[test]
+    fn launched_companion_uses_the_inherited_socket_for_both_directions() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = script(
+            directory.path(),
+            "--aethergate-stdin",
+            &format!(
+                r#"printf '%s\n' '{HELLO}' >&0
+IFS= read -r start
+[ "$start" = '{{"type":"start","version":{VERSION}}}' ] || exit 2
+printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0"#
+            ),
+        );
+        assert_eq!(play(&config), [Event::GameStarted, Event::Finished]);
+    }
+
+    #[test]
+    fn asking_every_time_skips_the_saved_login_and_never_offers_to_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = format!(
+            r#"printf '%s\n' '{HELLO}' >&0
+IFS= read -r start
+printf '%s\n' '{{"type":"account","id":1,"can_save":true}}' >&0
+IFS= read -r cancel
+printf '%s\n' '{{"type":"cancelled"}}' >&0"#
+        );
+        for (ask_for_account, arguments) in [
+            (true, "--IsAutologin=false --aethergate-stdin"),
+            (false, "--aethergate-stdin"),
+        ] {
+            let config = LauncherConfig {
+                ask_for_account,
+                ..script(directory.path(), arguments, &body)
+            };
+            let can_save = !ask_for_account;
+            assert_eq!(
+                play(&config),
+                [Event::Account { id: 1, can_save }, Event::Cancelled]
+            );
+        }
+    }
+
+    #[test]
+    fn sign_out_needs_a_companion_that_offers_it_and_reports_failures() {
+        let directory = tempfile::tempdir().unwrap();
+        let hello = HELLO.replace("\"patch\"", "\"patch\",\"sign_out\"");
+        let run = |hello: &str, answer: &str| {
+            let config = LauncherConfig {
+                ask_for_account: true,
+                ..script(
+                    directory.path(),
+                    "--aethergate-stdin",
+                    &format!(
+                        r#"printf '%s\n' '{hello}' >&0
+IFS= read -r request
+[ "$request" = '{{"type":"sign_out","version":{VERSION}}}' ] || exit 2
+printf '%s\n' '{answer}' >&0"#
+                    ),
+                )
+            };
+            sign_out(&config)
+        };
+        let done = r#"{"type":"signed_out"}"#;
+        assert_eq!(run(&hello, done), Ok(SignOut::Removed));
+        assert_eq!(run(HELLO, done), Ok(SignOut::Unsupported));
+        assert!(!SignOut::Removed.ask_for_account() && SignOut::Unsupported.ask_for_account());
+        assert_eq!(
+            run(&hello, r#"{"type":"error","code":"keyring"}"#),
+            Err(Failure::Keyring.message().into())
+        );
+        assert!(
+            run(&hello, r#"{"type":"status","stage":"preparing"}"#)
+                .unwrap_err()
+                .contains("disconnected")
+        );
+
+        // The reply to another request must not end a Play attempt as a success.
+        let (outcome, events) = fixture(
+            move |mut backend| {
+                backend.start();
+                backend.send(done);
+            },
+            |_, _| {},
+        );
+        assert!(outcome.unwrap_err().contains("unexpected"));
+        assert!(events.is_empty());
     }
 
     #[test]
@@ -522,13 +638,15 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
             |mut backend| {
                 backend.start();
                 backend.send(r#"{"type":"account","id":11}"#);
-                assert_eq!(
-                    backend.receive(),
-                    json!({
-                        "type": "account", "id": 11, "username": "fixture-user",
-                        "password": "fixture-password", "use_otp": true, "free_trial": false
-                    })
-                );
+                let mut account = json!({
+                    "type": "account", "id": 11, "username": "fixture-user",
+                    "password": "fixture-password", "use_otp": true, "free_trial": false
+                });
+                assert_eq!(backend.receive(), account);
+                backend.send(r#"{"type":"account","id":13,"can_save":true}"#);
+                account["id"] = json!(13);
+                account["save"] = json!(true);
+                assert_eq!(backend.receive(), account);
                 backend.send(r#"{"type":"otp","id":12}"#);
                 assert_eq!(
                     backend.receive(),
@@ -537,7 +655,7 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
                 backend.send(r#"{"type":"error","code":"patch_space"}"#);
             },
             |event, tx| match event {
-                Event::Account { id } => {
+                Event::Account { id, can_save } => {
                     tx.send(Response::Otp {
                         id: *id,
                         code: Zeroizing::new("000000".into()),
@@ -549,6 +667,7 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0
                         password: Zeroizing::new("fixture-password".into()),
                         use_otp: true,
                         free_trial: false,
+                        save: *can_save,
                     })
                     .unwrap();
                 }

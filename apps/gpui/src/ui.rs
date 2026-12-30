@@ -5,6 +5,7 @@ use crate::{
     theme::{Palette, THEMES, translucent},
 };
 
+mod account;
 mod character;
 mod header;
 mod home;
@@ -1073,12 +1074,20 @@ impl Launcher {
                 .child(text(name, 12., palette.muted))
                 .child(input.clone())
         };
+        let toggle = |labels: [&'static str; 2], on: bool| {
+            palette
+                .pair(labels[usize::from(on)], on)
+                .when(stacked, |button| {
+                    button.flex_none().min_h(px(34.)).text_size(px(13.))
+                })
+        };
         let form = match prompt {
             Prompt::Account {
                 username,
                 password,
                 use_otp,
                 windows_trial,
+                save,
                 ..
             } => div()
                 .flex()
@@ -1099,18 +1108,7 @@ impl Launcher {
                         .when(stacked, |fields| fields.flex_col())
                         .gap_2()
                         .child(
-                            palette
-                                .pair(
-                                    if *use_otp {
-                                        "One-time password ✓"
-                                    } else {
-                                        "One-time password"
-                                    },
-                                    *use_otp,
-                                )
-                                .when(stacked, |button| {
-                                    button.flex_none().min_h(px(34.)).text_size(px(13.))
-                                })
+                            toggle(["One-time password", "One-time password ✓"], *use_otp)
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     if let Some(Prompt::Account { use_otp, .. }) = s
                                         .sign_in
@@ -1124,18 +1122,7 @@ impl Launcher {
                         )
                         .when_some(*windows_trial, |row, trial| {
                             row.child(
-                                palette
-                                    .pair(
-                                        if trial {
-                                            "Windows Free Trial ✓"
-                                        } else {
-                                            "Windows Free Trial"
-                                        },
-                                        trial,
-                                    )
-                                    .when(stacked, |button| {
-                                        button.flex_none().min_h(px(34.)).text_size(px(13.))
-                                    })
+                                toggle(["Windows Free Trial", "Windows Free Trial ✓"], trial)
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         if let Some(Prompt::Account {
                                             windows_trial: Some(trial),
@@ -1149,6 +1136,24 @@ impl Launcher {
                                             cx.notify();
                                         }
                                     })),
+                            )
+                        })
+                        .when_some(*save, |row, save| {
+                            row.child(
+                                toggle(["Stay signed in", "Stay signed in ✓"], save).on_click(
+                                    cx.listener(|s, _, _, cx| {
+                                        if let Some(Prompt::Account {
+                                            save: Some(save), ..
+                                        }) = s
+                                            .sign_in
+                                            .as_mut()
+                                            .and_then(|sign_in| sign_in.prompt.as_mut())
+                                        {
+                                            *save = !*save;
+                                            cx.notify();
+                                        }
+                                    }),
+                                ),
                             )
                         }),
                 ),
@@ -1221,6 +1226,8 @@ impl Launcher {
                         "Play requested"
                     } else if self.sign_in.is_some() {
                         "Play in progress"
+                    } else if self.sign_out.is_some() {
+                        "Signing out…"
                     } else if self.settings.writing() {
                         "Saving…"
                     } else if self.settings.busy() {
@@ -1254,7 +1261,7 @@ impl Launcher {
             .sign_in
             .as_ref()
             .and_then(|state| state.prompt.as_ref());
-        if prompt.is_none() && !self.alert {
+        if prompt.is_none() && self.sign_out.is_none() && !self.alert {
             return None;
         }
         Some(
@@ -1263,6 +1270,9 @@ impl Launcher {
                 .bg(rgb(palette.surface))
                 .when_some(prompt, |bar, prompt| {
                     bar.child(self.sign_in_prompt(prompt, false, palette, cx).pb_3())
+                })
+                .when_some(self.sign_out, |bar, step| {
+                    bar.child(self.sign_out_prompt(step, false, palette, cx).pb_3())
                 })
                 .when(self.alert, |bar| {
                     bar.child(self.launch_error(false, palette, cx))
@@ -1690,6 +1700,7 @@ impl Launcher {
             ))
             .child(palette.link("xl-help", "XIVLauncher setup guide  ↗", XL_GUIDE));
         let left = left
+            .child(self.login_options(palette, cx))
             .child(palette.line())
             .child(palette.cap("STEAM LIBRARY ENTRY"))
             .child(
@@ -2184,6 +2195,7 @@ impl Render for Launcher {
                         cx.stop_propagation()
                     }
                     "escape" if s.launch.can_cancel() => s.cancel_sign_in(cx),
+                    "escape" if s.sign_out == Some(SignOut::Confirm) => s.dismiss_sign_out(cx),
                     "enter"
                         if s.sign_in
                             .as_ref()
