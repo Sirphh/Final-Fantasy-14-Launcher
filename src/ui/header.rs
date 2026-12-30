@@ -443,11 +443,24 @@ impl Launcher {
                     .h(px(style.height))
                     .whitespace_nowrap()
                     .text_size(px(style.size))
-                    .font_weight(style.weights[usize::from(selected)])
+                    .font_weight(style.weights[0])
                     .text_color(rgb(if selected { 0xffffff } else { 0xd3d6e3 }))
-                    .child(name)
+                    // The regular label sets the width, so the bold one doesn't
+                    // move the other tabs.
+                    .child(div().when(selected, |label| label.invisible()).child(name))
                     .when(selected, |b| {
                         b.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .pt(px(2. * style.lower))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .font_weight(style.weights[1])
+                                .child(name),
+                        )
+                        .child(
                             div()
                                 .absolute()
                                 .bottom(px(style.underline_inset))
