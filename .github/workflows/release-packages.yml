@@ -4,19 +4,51 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - '.github/actions/coexistence/**'
       - '.github/actions/linux-packages/**'
+      - .github/scripts/release.py
       - .github/workflows/release-packages.yml
       - 'packaging/**'
+      - 'apps/*/Cargo.toml'
+      - apps/qml/build.rs
+      - 'apps/qml/ui/**'
 
 permissions:
   contents: read
 
 jobs:
-  package:
+  gpui:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      attempt: ${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - &checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-packages
+        with:
+          frontend: gpui
+
+  qml:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/linux-packages
+        with:
+          frontend: qml
+
+  coexistence:
+    needs: [gpui, qml]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: ./.github/actions/coexistence
+        with:
+          gpui-attempt: ${{ needs.gpui.outputs.attempt }}
+          qml-attempt: ${{ needs.qml.outputs.attempt }}
