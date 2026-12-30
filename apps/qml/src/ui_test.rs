@@ -19,6 +19,15 @@ fn close_after_game_started() {
     );
 }
 
+#[test]
+fn cancel_and_retry_externally() {
+    scenario(
+        "cancel_and_retry_externally",
+        include_str!("../tests/Recovery.qml"),
+        true,
+    );
+}
+
 fn scenario(name: &str, script: &str, saved: bool) {
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
@@ -34,6 +43,13 @@ fn scenario(name: &str, script: &str, saved: bool) {
     let companion = home.join("xivlauncher-core-aethergate");
     fs::write(&companion, include_str!("../tests/companion.sh")).unwrap();
     fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
+    let external = home.join("xivlauncher-core");
+    fs::write(
+        &external,
+        "#!/bin/sh\n[ \"$#\" = 0 ] && printf ok > \"$HOME/handoff\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&external, fs::Permissions::from_mode(0o700)).unwrap();
     let dir = home.join("ffxiv-native-launcher");
     fs::create_dir_all(dir.join("news")).unwrap();
     fs::write(dir.join("news/headlines.json"),r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#).unwrap();
@@ -65,6 +81,7 @@ show_on_home = true
     let output = Command::new(env::current_exe().unwrap())
         .args(["--exact", &format!("ui_test::{name}"), "--nocapture"])
         .env("AETHERGATE_TEST_CHILD", "1")
+        .env("AETHERGATE_TEST_CASE", name)
         .env("HOME", home)
         .env("PATH", home)
         .env("XDG_CONFIG_HOME", home)
@@ -103,6 +120,9 @@ show_on_home = true
             && stderr.contains("scenario passed")
             && !stderr.contains("qrc:/ui/")
     );
+    if name == "cancel_and_retry_externally" {
+        assert_eq!(fs::read(home.join("handoff")).unwrap(), b"ok");
+    }
     let settings = fs::read_to_string(home.join("ffxiv-native-launcher/config.toml")).unwrap();
     assert!(settings.contains("integrated_login = true"));
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
