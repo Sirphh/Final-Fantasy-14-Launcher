@@ -1,4 +1,5 @@
 use super::*;
+use crate::artwork::{Bundled, TileArt};
 use bulletin::Story;
 use chrono::NaiveDate;
 
@@ -32,19 +33,17 @@ fn category(story: &Story) -> &'static str {
 fn category_label(story: &Story, scale: f32) -> Div {
     let label = category(story);
     let bg = match label {
-        "Maintenance" => 0x70384a,
+        "Maintenance" => 0x6e3044,
         "Update" => 0x305636,
         "Event" => 0x553b70,
-        _ => 0x293d58,
+        _ => 0x2a3c5a,
     };
-    text(label, 11.5 * scale, 0xf8f8ff)
-        .font_weight(FontWeight::MEDIUM)
+    text(label, 12. * scale, 0xf3f5fb)
         .flex_none()
-        .min_w(px(69. * scale))
-        .px(px(6.))
-        .line_height(px(21. * scale))
+        .w(px(88. * scale))
+        .line_height(px(22. * scale))
         .text_center()
-        .rounded(px(4.))
+        .rounded(px(4. * scale))
         .bg(rgb(bg))
 }
 
@@ -52,7 +51,7 @@ struct Tile<'a> {
     label: &'static str,
     title: &'a str,
     url: &'a str,
-    image: Img,
+    art: TileArt,
 }
 
 impl Launcher {
@@ -81,90 +80,115 @@ impl Launcher {
         }
     }
 
+    /// Home's News panel, with as many headlines as `rows` allows.
     pub(super) fn headlines(
         &self,
-        height: f32,
-        scale: f32,
+        rows: usize,
+        s: f32,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let count = if height >= 286. { 5 } else { 4 };
-        let mut card = p
-            .card()
-            .h(px(height))
-            .px_4()
-            .py_1()
-            .gap_0()
+        let empty = self.stories.is_empty();
+        let edge = translucent(p.rule, 0.73);
+        let line = || div().h(px(1.)).w_full().flex_none().bg(edge);
+        let notice = self.feed_notice().map(|message| {
+            div()
+                .min_w(px(0.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(text(message, 12. * s, p.muted).whitespace_nowrap())
+                .when(self.feed_error.is_some() && !self.loading, |row| {
+                    row.child(
+                        p.control("retry-news")
+                            .flex_none()
+                            .px_1()
+                            .child(text("Retry", 12. * s, p.link))
+                            .hover(|s| s.underline())
+                            .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
+                    )
+                })
+        });
+        let (beside, instead) = if empty {
+            (None, notice)
+        } else {
+            (notice, None)
+        };
+        let mut card = div()
+            .h(px(super::home::news_height(rows) * s))
+            .min_w(px(0.))
+            .px(px(18. * s))
+            .pb(px(5. * s))
+            .flex()
+            .flex_col()
+            .rounded(px(8. * s))
+            .border_1()
+            .border_color(edge)
+            .bg(translucent(mix(p.canvas, p.surface, 0.72), 0.92))
             .child(
                 div()
-                    .flex()
                     .flex_none()
-                    .h(px(39. * scale))
+                    .h(px(45. * s))
+                    .pt(px(4. * s))
+                    .flex()
                     .items_center()
-                    .justify_between()
-                    .child(text("News", 20. * scale, p.ink).font_weight(FontWeight::SEMIBOLD))
+                    .gap(px(12. * s))
+                    .child(text("News", 21. * s, p.ink).font_weight(FontWeight::BOLD))
+                    .children(beside.map(|notice| notice.pt(px(4. * s))))
+                    .child(div().flex_1())
                     .child(
                         p.control("view-news")
-                            .px_1()
-                            .py_1()
-                            .child(text("View All  ↗", 12. * scale, p.link))
+                            .flex_none()
+                            .mt(px(8. * s))
+                            .mr(px(-2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4. * s))
+                            .child(text("View All", 13. * s, p.link))
+                            .child(text("↗", 10. * s, p.link))
                             .hover(|s| s.underline())
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::News, cx))),
                     ),
             )
-            .child(p.line());
-        if let Some(message) = self.feed_notice() {
-            card = card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .min_h(px(28.))
-                    .when(self.stories.is_empty(), |row| row.flex_1().justify_center())
-                    .child(text(message, 13., p.muted))
-                    .when(self.feed_error.is_some() && !self.loading, |row| {
-                        row.child(
-                            p.control("retry-news")
-                                .px_2()
-                                .child(text("Retry", 13., p.link))
-                                .hover(|s| s.underline())
-                                .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
-                        )
-                    }),
-            );
+            .child(line());
+        if empty {
+            return card
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .children(instead),
+                )
+                .child(line())
+                .child(self.resource_links(p));
         }
-        if self.stories.is_empty() {
-            return card.child(p.line()).child(self.resource_links(p));
-        }
-        let rows = count - usize::from(self.feed_notice().is_some());
         for (index, story) in self.stories.iter().take(rows).enumerate() {
             let date = NaiveDate::parse_from_str(&story.date, "%Y-%m-%d")
                 .map(|d| d.format("%b %-d").to_string())
                 .unwrap_or_default();
             let url = story.url.clone();
-            card = card.when(index > 0, |s| s.child(p.line())).child(
+            card = card.when(index > 0, |card| card.child(line())).child(
                 p.control(("story", index))
                     .flex_1()
                     .min_h(px(0.))
+                    // Room for the hover fill, without moving the text.
+                    .mx(px(-7.))
+                    .px(px(6.))
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap(px(14. * s))
                     .hover(|s| s.bg(rgb(p.hover)))
+                    .child(category_label(story, s))
                     .child(
-                        div()
-                            .w(px(88. * scale))
-                            .flex_none()
-                            .flex()
-                            .child(category_label(story, scale)),
-                    )
-                    .child(
-                        text(story.title.clone(), 13.5 * scale, p.ink)
+                        text(story.title.clone(), 14. * s, p.ink)
                             .min_w(px(0.))
                             .flex_1()
                             .line_clamp(1)
                             .text_ellipsis(),
                     )
-                    .child(text(date, 12. * scale, p.muted).flex_none())
+                    .child(text(date, 12. * s, p.muted).flex_none())
                     .tooltip(character::hint(
                         self.cfg.theme,
                         story.title.clone(),
@@ -285,115 +309,83 @@ impl Launcher {
             }))
     }
 
-    pub(super) fn featured_tiles(&self, scale: f32, p: &Palette) -> [Div; 2] {
-        let mut events = self
-            .promotions
-            .features
-            .iter()
-            .filter(|f| f.category == "EVENT")
-            .filter_map(|event| {
-                Some(Tile {
-                    label: "Event",
-                    title: &event.title,
-                    url: &event.url,
-                    image: img(event.art.clone()?)
-                        .absolute()
-                        .right_0()
-                        .top_0()
-                        .w(relative(0.74))
-                        .h_full()
-                        .object_fit(ObjectFit::Cover),
-                })
-            });
-        // Keep a single seasonal event in the lower slot alongside Crossroads.
-        let first = events.next();
-        let second = events.next();
-        let (top, bottom) = if second.is_some() {
-            (first, second)
-        } else {
-            (None, first)
+    /// Home's two tiles: current events, then permanent features.
+    pub(super) fn featured_tiles(&self, height: f32, s: f32, p: &Palette) -> [Div; 2] {
+        let mut events = self.events.iter().map(|event| Tile {
+            label: "Event",
+            title: &event.title,
+            url: &event.url,
+            art: TileArt::Event(event.art.clone()),
+        });
+        // Keep a single seasonal event in the second tile alongside Crossroads.
+        let (first, second) = match (events.next(), events.next()) {
+            (event, None) => (None, event),
+            events => events,
         };
-        let top = top.unwrap_or_else(|| Tile {
+        let first = first.unwrap_or(Tile {
             label: "Patch 7.1",
             title: "Crossroads",
             url: "https://na.finalfantasyxiv.com/dawntrail/patch_7_1/",
-            image: img(self.artwork.crossroads.clone())
-                .absolute()
-                .right_0()
-                .top(relative(-0.10))
-                .w(relative(1.2))
-                .h(relative(2.7))
-                .object_fit(ObjectFit::Cover),
+            art: TileArt::Bundled(Bundled::Crossroads),
         });
-        let bottom = bottom.unwrap_or_else(|| Tile {
+        let second = second.unwrap_or(Tile {
             label: "Job Guide",
             title: "Pictomancer",
             url: "https://na.finalfantasyxiv.com/jobguide/pictomancer/",
-            image: img(self.artwork.pictomancer.clone())
-                .absolute()
-                .right_0()
-                .top_0()
-                .w(relative(0.83))
-                .h_full()
-                .object_fit(ObjectFit::Cover),
+            art: TileArt::Bundled(Bundled::Pictomancer),
         });
         [
-            self.tile("top-tile", top, scale, p),
-            self.tile("bottom-tile", bottom, scale, p),
+            self.tile("first-tile", first, height, s, p),
+            self.tile("second-tile", second, height, s, p),
         ]
     }
 
-    fn tile(&self, id: &'static str, tile: Tile<'_>, scale: f32, p: &Palette) -> Div {
-        let Tile {
-            label,
-            title,
-            url,
-            image,
-        } = tile;
-        let url = url.to_owned();
-        let long = title.chars().count() > 24;
+    fn tile(&self, id: &'static str, tile: Tile<'_>, height: f32, s: f32, p: &Palette) -> Div {
+        const GROUND: u32 = 0x0a0f19;
+        let radius = px(8. * s);
+        let url = tile.url.to_owned();
+        // Two lines of text sit a little above the middle.
+        let top = ((height / s - 60.) / 2.).clamp(10., 22.);
         div()
-            .flex_1()
-            .min_w(px(0.))
             .relative()
-            .overflow_hidden()
-            .rounded(px(9.))
-            .bg(rgb(0x11182a))
-            .child(div().absolute().inset_0().child(image))
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                90.,
-                linear_color_stop(rgba(0x0c1121fd), 0.26),
-                linear_color_stop(rgba(0x10132509), 0.93),
-            )))
+            .h(px(height))
+            .min_w(px(0.))
+            .rounded(radius)
+            .bg(rgb(GROUND))
+            .child(tile.art.cover(radius - px(1.)).absolute().inset(px(1.)))
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .px_4()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .child(text(label, 14. * scale, 0xe6ebf6))
+                    .rounded(radius)
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(translucent(GROUND, 0.96), 0.),
+                        linear_color_stop(translucent(GROUND, 0.25), 1.),
+                    ))
+                    .px(px(19. * s))
+                    .pt(px((top + 1.) * s))
+                    .child(text(tile.label, 13. * s, 0xf3f5fb).line_height(px(16. * s)))
                     .child(
-                        serif(
-                            title.to_owned(),
-                            scale * if long { 16. } else { 21. },
-                            0xffffff,
-                        )
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(px(23. * scale))
-                        .line_clamp(2),
+                        self.home_serif(tile.title.to_owned(), 18. * s, 0xf3f5fb)
+                            .font_weight(FontWeight::BOLD)
+                            .line_height(px(20. * s))
+                            .line_clamp(2),
                     ),
             )
-            .child(super::home::media_frame(p))
             .child(
                 p.control(id)
                     .absolute()
                     .inset_0()
-                    .rounded(px(9.))
+                    .rounded(radius)
+                    .border_color(translucent(p.rule, 0.5))
                     .hover(|s| s.border_color(rgb(p.link)))
                     .active(|s| s.bg(rgba(0x00000033)))
-                    .tooltip(character::hint(self.cfg.theme, title, vec![]))
+                    .tooltip(character::hint(
+                        self.cfg.theme,
+                        tile.title.to_owned(),
+                        vec![],
+                    ))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )
     }

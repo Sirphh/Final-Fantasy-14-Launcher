@@ -195,19 +195,13 @@ fn cover(bounds: Bounds<Pixels>, size: Size<DevicePixels>, focus: Point<f32>) ->
 
 pub struct HomeArt {
     pub header: Arc<Image>,
-    pub dawntrail_logo: Arc<Image>,
-    pub crossroads: Arc<Image>,
-    pub pictomancer: Arc<Image>,
 }
 
 impl HomeArt {
     pub fn new() -> Self {
-        let jpeg = |bytes: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes.to_vec()));
+        let header = include_bytes!("../assets/artwork/crystarium.jpg");
         Self {
-            header: jpeg(include_bytes!("../assets/artwork/crystarium.jpg")),
-            dawntrail_logo: crate::embedded(include_bytes!("../assets/artwork/dawntrail.png")),
-            crossroads: jpeg(include_bytes!("../assets/artwork/dawntrail.jpg")),
-            pictomancer: jpeg(include_bytes!("../assets/artwork/pictomancer.jpg")),
+            header: Arc::new(Image::from_bytes(ImageFormat::Jpeg, header.to_vec())),
         }
     }
 }
