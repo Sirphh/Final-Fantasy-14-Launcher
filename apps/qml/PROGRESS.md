@@ -49,8 +49,8 @@ defaults, config schema, packaging and CI intact.
   whole portrait artwork, GPUI's expansion framing, a news retry on Home,
   the trial installer, setup downloads, the companion guide, XLM hook
   guidance, and the Steam edition switch and latest patch in Manage game.
-  Scenarios cover Enter, maximized restore, the trial installer and
-  portrait framing. The other additions have no dedicated test.
+  Scenarios cover all of these except the links that only appear when
+  Steam, Wine or XIVLauncher is missing.
 
 See the [manual verification list](README.md#manual-verification-before-distribution)
 for physical desktops, live accounts, actual games, native Windows and

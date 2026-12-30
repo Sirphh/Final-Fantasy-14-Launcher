@@ -27,9 +27,10 @@ require a recognized AppImage and a matching published asset with its checksum.
 On Linux use `setup::companion::Request::install_for_qml()` after reviewing
 the exact source and destination. The existing `install()` targets GPUI.
 Both executables handle `--steam-bridge` using `steam_sign_in::hold_entry`.
-Both use the existing companion protocol and Steam compatibility tool. Keep
-the executable used by that bridge installed. An existing working bridge is
-shared. Configure or install components from one frontend at a time.
+Both use the existing companion protocol and Steam compatibility tool. An
+existing working bridge is shared. If its frontend is moved or removed,
+setup reports the bridge as missing and links the current frontend.
+Configure or install components from one frontend at a time.
 
 Settings use checked saves against the same snapshot with no new TOML keys.
 The session controller owns one launcher, and the companion owns its existing
