@@ -131,29 +131,34 @@ impl Launcher {
             .sign_in
             .as_ref()
             .and_then(|state| state.prompt.as_ref());
-        let notices = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .when(prompt.is_none(), |notices| {
-                notices
-                    .children(self.primary_preview(p, cx))
-                    .children(self.world_badge(p, cx))
-                    .children(self.home_status(p, cx))
-            })
-            .when(self.alert, |notices| {
-                notices.child(
-                    self.launch_error(true, p, cx)
-                        .rounded(px(8. * s))
-                        .overflow_hidden(),
-                )
-            });
+        // Notices and the sign-in form don't grow with the window. In return a
+        // smaller interface only shrinks them once Home is below its own size.
+        let small = (zoom::zoom() * s).min(1.);
+        let corner = px(8. * s);
+        let notices = zoom::at(small, || {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .when(prompt.is_none(), |notices| {
+                    notices
+                        .children(self.primary_preview(p, cx))
+                        .children(self.world_badge(p, cx))
+                        .children(self.home_status(p, cx))
+                })
+                .when(self.alert, |notices| {
+                    notices.child(
+                        self.launch_error(true, p, cx)
+                            .rounded(corner)
+                            .overflow_hidden(),
+                    )
+                })
+        });
         let block = div().flex().flex_col().justify_end().child(notices);
         if let Some(prompt) = prompt {
-            return block.child(
+            return block.child(zoom::at(small, || {
                 div()
                     .mt(px(8.))
-                    // The form keeps its size in larger windows.
                     .w_full()
                     .max_w(px(352.))
                     .ml_auto()
@@ -161,11 +166,12 @@ impl Launcher {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .rounded(px(8. * s))
+                    .rounded(corner)
                     .bg(p.plate())
+                    .text_size(px(14.))
                     .child(self.sign_in_prompt(prompt, true, p, cx))
-                    .children(self.cancel_button(p, cx)),
-            );
+                    .children(self.cancel_button(p, cx))
+            }));
         }
         let ready = !self.play_blocked();
         let plate = (!wide).then(|| p.plate());

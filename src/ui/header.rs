@@ -98,6 +98,7 @@ pub(super) fn draggable() -> Div {
 
 pub(super) fn resize_handles() -> impl Iterator<Item = Div> {
     use ResizeEdge::*;
+    use gpui::px; // The grips keep their size when the interface shrinks.
     let edge = || div().absolute().occlude();
     let corner = || edge().size(px(10.));
     [
@@ -127,8 +128,13 @@ pub(super) fn resize_handles() -> impl Iterator<Item = Div> {
 }
 
 pub(super) fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
+    // GPUI fades partly covered pixels, so strokes under about 1.4 pixels can all
+    // but vanish. A smaller interface keeps them that wide.
+    let zoom = zoom::zoom();
+    let edge = (64. * zoom).round();
+    let stroke = (1.4 * 24. / (size * zoom)).clamp(1.9, 1.9 / zoom);
     let svg = format!(
-        r##"<svg width="64" height="64" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="{path}" stroke="#{color:06x}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##
+        r##"<svg width="{edge}" height="{edge}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="{path}" stroke="#{color:06x}" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##
     );
     img(Arc::new(Image::from_bytes(
         ImageFormat::Svg,
@@ -516,6 +522,7 @@ impl Launcher {
                     .child(self.window_controls(0xe5e9f3, p))
             });
         let bottom = !small && nav_height >= 44.;
+        let picture = width / zoom::zoom() * 0.5625;
         div()
             .relative()
             .flex_none()
@@ -530,8 +537,8 @@ impl Launcher {
                         img(self.artwork.header.clone())
                             .absolute()
                             .w_full()
-                            .h(px(width * 0.5625))
-                            .top(px((height - width * 0.5625) * 0.165)),
+                            .h(px(picture))
+                            .top(px((height - picture) * 0.165)),
                     )
                     .child(div().absolute().inset_0().bg(linear_gradient(
                         90.,

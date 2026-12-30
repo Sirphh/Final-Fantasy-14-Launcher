@@ -12,6 +12,7 @@ use gpui::{prelude::*, *};
 use crate::{
     lodestone::Feature,
     theme::{Palette, translucent},
+    zoom::{px, room},
 };
 
 const ROTATION_INTERVAL: Duration = Duration::from_secs(30);
@@ -104,11 +105,12 @@ impl Bundled {
 
     /// The picture in a box of the given size.
     pub fn image(self, width: f32, height: f32) -> Img {
+        let shown = px(width);
         img(move |window: &mut Window, cx: &mut App| {
             let picture = window.use_asset::<Self>(&self, cx)??;
-            Some(Ok(picture.at(width * window.scale_factor())))
+            Some(Ok(picture.at(f32::from(shown) * window.scale_factor())))
         })
-        .w(px(width))
+        .w(shown)
         .h(px(height))
     }
 }
@@ -155,7 +157,7 @@ impl TileArt {
                 let image = picture.at(f32::from(framed.size.width) * window.scale_factor());
                 // GPUI clips to rectangles, so paint around the corners one row
                 // of pixels at a time.
-                let row = px(1. / window.scale_factor());
+                let row = gpui::px(1. / window.scale_factor());
                 let rows = (radius / row).ceil() as usize;
                 let mut paint = |inset: Pixels, top: Pixels, bottom: Pixels| {
                     let mask = ContentMask {
@@ -418,8 +420,7 @@ impl Render for Backdrop {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
         let scene = palette.scene();
-        let view = window.viewport_size();
-        let wide = crate::ui::is_wide(view.width.into(), view.height.into());
+        let wide = crate::ui::is_wide(room(window));
         let layer = |image: &Arc<RenderImage>, opacity, expansion: Option<ExpansionArtwork>| {
             let image = image.clone();
             let portrait = expansion.is_none() && image.size(0).height >= image.size(0).width;

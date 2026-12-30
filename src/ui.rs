@@ -3,6 +3,8 @@ use crate::{
     install::SteamFiles,
     lodestone::{Availability, DataCenter, PATCHES, WORLDS, World},
     theme::{Palette, THEMES, mix, translucent},
+    // Every page inherits this one, which follows the interface size setting.
+    zoom::{self, px},
 };
 
 mod character;
@@ -1909,6 +1911,19 @@ impl Launcher {
                                 cx.listener(move |s, _, _, cx| s.set_cfg(|c| c.theme = theme, cx)),
                             )
                     })),
+            )
+            .child(palette.cap("INTERFACE SIZE"))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(zoom::SIZES.map(|(size, label)| {
+                        palette
+                            .pair(label, self.cfg.interface_size == size)
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.set_cfg(|c| c.interface_size = size, cx)
+                            }))
+                    })),
             );
         div()
             .flex()
@@ -2044,14 +2059,13 @@ impl Launcher {
     fn draft_shell(
         &self,
         layout: HomeLayout,
-        size: Size<Pixels>,
+        size: Size<f32>,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let sidebar = layout == HomeLayout::CompactConsole
-            && size.width >= px(980.)
-            && size.height >= px(530.);
-        let width = f32::from(size.width) - if sidebar { SIDEBAR_WIDTH } else { 0. };
+        let sidebar =
+            layout == HomeLayout::CompactConsole && size.width >= 980. && size.height >= 530.;
+        let width = size.width - if sidebar { SIDEBAR_WIDTH } else { 0. };
         let compact = width < 980.;
         let top_play = layout == HomeLayout::PlayFirst && self.page == Page::Home;
         let (id, page) = match self.page {
@@ -2065,7 +2079,7 @@ impl Launcher {
                         self.world_badge(palette, cx)
                             .map(|badge| div().flex().child(badge)),
                     )
-                    .child(self.draft_home(layout, width, size.height.into(), palette, cx)),
+                    .child(self.draft_home(layout, width, size.height, palette, cx)),
             ),
             Page::News | Page::Patches | Page::Manage | Page::GameSettings => {
                 unreachable!("only available in the main layout")
@@ -2120,7 +2134,7 @@ impl Launcher {
                     .flex_1()
                     .min_h(px(0.))
                     .when(sidebar, |row| {
-                        row.child(self.console_sidebar(size.height >= px(620.), palette, cx))
+                        row.child(self.console_sidebar(size.height >= 620., palette, cx))
                     })
                     .child(content),
             )
@@ -2151,7 +2165,7 @@ impl Render for Launcher {
         }
         let client = matches!(window.window_decorations(), Decorations::Client { .. })
             && !window.is_fullscreen();
-        let size = window.viewport_size();
+        let size = zoom::apply(self.cfg.interface_size, window);
         let palette = Palette::for_theme(self.cfg.theme);
         div()
             .size_full()

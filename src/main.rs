@@ -18,6 +18,7 @@ mod theme;
 mod ui;
 mod update;
 mod worlds;
+mod zoom;
 
 use ffxiv_native_launcher::core::{
     CommandSpec, Edition, LaunchMode, LauncherConfig, build_command, is_boot, is_setup,

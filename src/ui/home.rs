@@ -78,15 +78,20 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(width: f32, height: f32) -> Self {
-        let padding = (width * 0.016).clamp(12., 32.);
-        let gap = (width * 0.02).clamp(14., 36.);
-        let rail = (width * 0.23).clamp(254., 420.);
-        let content = width - 2. * padding - gap - rail;
-        let header = (height * 0.21).min(width * 0.123).clamp(92., 218.);
+    fn new(room: Size<f32>, zoom: f32) -> Self {
+        // Proportions come from the window itself, so a smaller interface
+        // shrinks them too. The page gets the room that frees up.
+        let window = room.map(|edge| edge * zoom);
+        let padding = (window.width * 0.016).clamp(12., 32.);
+        let gap = (window.width * 0.02).clamp(14., 36.);
+        let rail = (window.width * 0.23).clamp(254., 420.);
+        let content = room.width - 2. * padding - gap - rail;
+        let header = (window.height * 0.21)
+            .min(window.width * 0.123)
+            .clamp(92., 218.);
         Self {
-            width,
-            height,
+            width: window.width,
+            height: room.height,
             header,
             padding,
             gap,
@@ -96,14 +101,15 @@ impl Layout {
     }
 }
 
-/// Home's geometry in logical pixels. The wide arrangement is measured from the
+/// Home's geometry in interface pixels. The wide arrangement is measured from the
 /// 1280 × 800 mockup, the tall one from 960 × 1080. docs/home-design.md lists
 /// these values for the Qt frontend.
 struct Frame {
     width: f32,
     height: f32,
     wide: bool,
-    /// 1 at the mockup sizes. Larger windows enlarge the whole composition.
+    /// 1 at the mockup sizes. Larger windows enlarge the whole composition, and
+    /// the interface size setting shrinks the result.
     scale: f32,
     /// Scale of the expansion title, which gives way first in short windows.
     title: f32,
@@ -125,17 +131,17 @@ pub(super) fn news_height(rows: usize) -> f32 {
     52. + 39. * rows as f32
 }
 
-pub(crate) fn is_wide(width: f32, height: f32) -> bool {
-    width >= 1000. && width >= height * 1.15
+pub(crate) fn is_wide(room: Size<f32>) -> bool {
+    room.width >= 1000. && room.width >= room.height * 1.15
 }
 
 impl Frame {
-    fn new(width: f32, height: f32, p: &Palette) -> Self {
-        let wide = is_wide(width, height);
+    fn new(room: Size<f32>, zoom: f32, p: &Palette) -> Self {
+        let Size { width, height } = room;
+        let wide = is_wide(room);
         let (mock_width, mock_height) = if wide { (1280., 800.) } else { (960., 1080.) };
-        let scale = (width / mock_width)
-            .min(height / mock_height)
-            .clamp(1., 1.5);
+        let scale = (width / mock_width).min(height / mock_height);
+        let scale = (scale * zoom).clamp(1., 1.5);
         // Everything below is in mockup pixels until it is scaled at the end.
         let body = height / scale - HEADER - PAD;
         let rows = |fits: &dyn Fn(f32) -> bool| {
@@ -194,15 +200,15 @@ impl Frame {
 impl Launcher {
     pub(super) fn launcher_shell(
         &self,
-        viewport: Size<Pixels>,
+        room: Size<f32>,
         client: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
         if self.page == Page::Home {
-            return self.home_screen(viewport, client, p, cx);
+            return self.home_screen(room, client, p, cx);
         }
-        let l = Layout::new(viewport.width.into(), viewport.height.into());
+        let l = Layout::new(room, zoom::zoom());
         let header = l.header.min(116.);
         let shell = div()
             .size_full()
@@ -211,7 +217,7 @@ impl Launcher {
             .child(self.masthead(l.width, header, client, p, cx));
         if self.page == Page::Character {
             return shell.child(div().flex_1().min_h(px(0.)).child(self.character_page(
-                size(viewport.width, viewport.height - px(header)),
+                size(room.width, room.height - header),
                 p,
                 cx,
             )));
@@ -279,12 +285,12 @@ impl Launcher {
 
     fn home_screen(
         &self,
-        viewport: Size<Pixels>,
+        room: Size<f32>,
         client: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let f = Frame::new(viewport.width.into(), viewport.height.into(), p);
+        let f = Frame::new(room, zoom::zoom(), p);
         let s = f.scale;
         let title = self.home_title(f.title, p, cx).ml(px(12. * s));
         let news = self.headlines(f.news_rows, s, p, cx);
@@ -633,10 +639,16 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::{Frame, HEADER, LAUNCH_HEIGHT, PAD, Palette, news_height};
+    use crate::zoom::SIZES;
     use ffxiv_native_launcher::core::Theme;
 
     fn frame(width: f32, height: f32) -> Frame {
-        Frame::new(width, height, Palette::for_theme(Theme::Dark))
+        frame_at(width, height, 1.)
+    }
+
+    fn frame_at(width: f32, height: f32, zoom: f32) -> Frame {
+        let room = gpui::size(width, height).map(|edge| edge / zoom);
+        Frame::new(room, zoom, Palette::for_theme(Theme::Dark))
     }
 
     #[test]
@@ -654,22 +666,27 @@ mod tests {
 
     #[test]
     fn home_fits_every_size_between_the_mockups_and_beyond() {
-        for width in (960..=2560).step_by(20) {
-            for height in (640..=1440).step_by(20) {
-                let f = frame(width as f32, height as f32);
-                let news = news_height(f.news_rows);
-                let tile = f.tile_height / f.scale;
-                // Everything between the header and the bottom margin.
-                let body = f.height / f.scale - HEADER - PAD;
-                let used = if f.wide {
-                    assert_eq!(2. * tile + 14., news + 6.);
-                    news.max(2. * tile + 14.) + 231. * f.title / f.scale + 16.
-                } else {
-                    16. + LAUNCH_HEIGHT + 31. + news + 16. + tile
-                };
-                assert!(used <= body + 0.5, "{width} × {height}: {used} > {body}");
-                assert!(f.news_rows >= 2 && tile >= 80.);
-                assert!(f.art < f.height && f.fade < f.art);
+        for (size, _) in SIZES {
+            for width in (960..=2560).step_by(20) {
+                for height in (640..=1440).step_by(20) {
+                    let f = frame_at(width as f32, height as f32, f32::from(size) / 100.);
+                    let news = news_height(f.news_rows);
+                    let tile = f.tile_height / f.scale;
+                    // Everything between the header and the bottom margin.
+                    let body = f.height / f.scale - HEADER - PAD;
+                    let used = if f.wide {
+                        assert!((2. * tile + 14. - news - 6.).abs() < 0.01);
+                        news.max(2. * tile + 14.) + 231. * f.title / f.scale + 16.
+                    } else {
+                        16. + LAUNCH_HEIGHT + 31. + news + 16. + tile
+                    };
+                    assert!(
+                        used <= body + 0.5,
+                        "{width} × {height} at {size}%: {used} > {body}"
+                    );
+                    assert!(f.news_rows >= 2 && tile >= 80.);
+                    assert!(f.art < f.height && f.fade < f.art);
+                }
             }
         }
     }

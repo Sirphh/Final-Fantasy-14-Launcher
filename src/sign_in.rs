@@ -3,7 +3,7 @@ use std::ops::Range;
 use gpui::{prelude::*, *};
 use zeroize::Zeroizing;
 
-use crate::theme::Palette;
+use crate::{theme::Palette, zoom::px};
 
 pub struct Input {
     pub focus: FocusHandle,

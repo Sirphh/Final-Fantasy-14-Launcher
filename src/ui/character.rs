@@ -510,14 +510,13 @@ impl Launcher {
 
     pub(super) fn character_page(
         &self,
-        size: Size<Pixels>,
+        size: Size<f32>,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let width = f32::from(size.width);
-        let rail = (width * 0.217).max(250.);
+        let Size { width, height } = size;
+        let rail = (width * zoom::zoom() * 0.217).max(250.);
         let stage = width - rail;
-        let height = f32::from(size.height);
         let state = &self.characters;
         let mut content = div()
             .relative()
