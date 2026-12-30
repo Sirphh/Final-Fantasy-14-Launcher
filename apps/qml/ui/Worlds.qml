@@ -1,11 +1,27 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Aethergate.Native 1.0
 
 PageScroll {
     id: page
     readonly property var feed: App.content
     readonly property string pin: App.cfg.pinnedWorld || ""
+
+    property Item pinnedRow
+    Connections {
+        target: Backend
+        function onEffect(action, value) {
+            if (action === "revealWorld" && value === page.pin)
+                Qt.callLater(page.revealWorld)
+        }
+    }
+    function revealWorld() {
+        if (!pinnedRow) return
+        const view = contentItem as Flickable
+        const y = pinnedRow.mapToItem(view.contentItem, 0, 0).y
+        view.contentY = Math.max(0, Math.min(y - view.height / 3, view.contentHeight - view.height))
+    }
 
     ColumnLayout {
         width: page.availableWidth
@@ -66,8 +82,8 @@ PageScroll {
                         }
                     }
                     ActionButton {
-                        visible: !!page.feed.pinRegion && page.feed.pinRegion !== page.feed.region
-                        text: "Show region"
+                        visible: !!page.feed.pinRegion
+                        text: "Find world"
                         onClicked: App.send("content.revealPin")
                     }
                     ActionButton {
@@ -142,6 +158,8 @@ PageScroll {
                                 required property int index
                                 readonly property var world: (center.dataCenter.worlds || [])[index] || {}
                                 readonly property bool pinned: page.pin === world.name
+                                onPinnedChanged: if (pinned) page.pinnedRow = row
+                                Component.onCompleted: if (pinned) page.pinnedRow = row
                                 Layout.fillWidth: true
                                 implicitHeight: info.implicitHeight + 16
                                 radius: 6

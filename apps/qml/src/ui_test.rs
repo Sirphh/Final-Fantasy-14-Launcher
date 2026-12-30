@@ -37,7 +37,18 @@ fn installer_and_preferences() {
     );
 }
 
+#[test]
+#[ignore = "contacts the public Lodestone and GitHub release services"]
+fn live_public_content() {
+    scenario(
+        "live_public_content",
+        include_str!("../tests/Public.qml"),
+        true,
+    );
+}
+
 fn scenario(name: &str, script: &str, saved: bool) {
+    let offline = name != "live_public_content";
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
         let root = script.replace(
@@ -45,7 +56,11 @@ fn scenario(name: &str, script: &str, saved: bool) {
             &serde_json::to_string(&env::var("HOME").unwrap()).unwrap(),
         );
         // Exit the isolated harness on the same thread that initialized Qt.
-        std::process::exit(super::bridge::ffi::run(true, false, &root.as_str().into()));
+        std::process::exit(super::bridge::ffi::run(
+            offline,
+            false,
+            &root.as_str().into(),
+        ));
     }
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
@@ -61,7 +76,20 @@ fn scenario(name: &str, script: &str, saved: bool) {
     fs::set_permissions(&external, fs::Permissions::from_mode(0o700)).unwrap();
     let dir = home.join("ffxiv-native-launcher");
     fs::create_dir_all(dir.join("news")).unwrap();
-    fs::write(dir.join("news/headlines.json"),r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#).unwrap();
+    if offline {
+        fs::write(
+            dir.join("news/headlines.json"),
+            r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#,
+        )
+        .unwrap();
+    } else {
+        // The Unix Lodestone client uses curl. Keep game launchers off PATH.
+        let curl = env::split_paths(&env::var_os("PATH").unwrap())
+            .map(|path| path.join("curl"))
+            .find(|path| path.is_file())
+            .expect("live_public_content requires curl");
+        std::os::unix::fs::symlink(curl.canonicalize().unwrap(), home.join("curl")).unwrap();
+    }
     if saved {
         fs::write(
             dir.join("config.toml"),
@@ -112,7 +140,12 @@ printf ok > "$HOME/installer"
         child.env("QT_QUICK_BACKEND", "software");
     }
     let output = child
-        .args(["--exact", &format!("ui_test::{name}"), "--nocapture"])
+        .args([
+            "--exact",
+            &format!("ui_test::{name}"),
+            "--nocapture",
+            "--include-ignored",
+        ])
         .env("AETHERGATE_TEST_CHILD", "1")
         .env("AETHERGATE_TEST_CASE", name)
         .env("HOME", home)

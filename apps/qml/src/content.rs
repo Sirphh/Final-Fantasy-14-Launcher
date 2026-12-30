@@ -119,6 +119,7 @@ impl Model {
         {
             worlds.selected = region;
             self.content.reveal_pin = false;
+            self.effects.push(("revealWorld", name.clone()));
         } else {
             self.content.reveal_pin = worlds.loading;
         }
