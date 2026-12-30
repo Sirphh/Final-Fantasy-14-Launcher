@@ -25,7 +25,7 @@ runs:
           -e FRONTEND -e VERSION -e CARGO_TARGET_DIR=/tmp/target \
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
           rust:1.100-bookworm bash -euo pipefail -c '
-            dependencies=(build-essential pkg-config desktop-file-utils dpkg-dev)
+            dependencies=(build-essential ca-certificates curl desktop-file-utils dpkg-dev file pkg-config)
             if [[ $FRONTEND == gpui ]]; then
               package=ffxiv-native-launcher id=aethergate
               dependencies+=(clang libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev
