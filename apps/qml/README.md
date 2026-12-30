@@ -1,10 +1,11 @@
 # Aethergate for Qt Quick
 
-This is the `aethergate-qml` desktop application. It links
-[`aethergate-core`](../../docs/shared-core.md) directly. Cargo builds its Rust
-adapter, CXX-Qt bindings, small C++ host, Qt Quick pages and bundled images
-together. This frontend is **experimental**. GPUI is the stable launcher.
-Releases include [separate packages](../../docs/packaging.md) for each.
+This is `aethergate-qml`, the **experimental** Qt interface of Aethergate. It
+links [`aethergate-core`](../../docs/shared-core.md) directly. Cargo builds its
+Rust adapter, CXX-Qt bindings, small C++ host, Qt Quick pages and bundled images
+together. It comes [in the same package](../../docs/packaging.md) as the standard
+GPUI interface, and the player
+[switches between them](../../docs/shared-core.md#switching-interfaces) in Settings.
 
 ## Build and run
 
@@ -43,6 +44,14 @@ cargo build --locked -p aethergate-qml
 cargo run --locked -p aethergate-qml -- --offline
 ```
 
+This opens the Qt interface directly. Players reach it through the standard
+program, which waits for it and takes over if it fails. Build both to try that.
+
+```sh
+cargo build --locked && cargo build --locked -p aethergate-qml
+target/debug/ffxiv-native-launcher --offline --interface qt
+```
+
 If several SDKs are present, set `QT_VERSION_MAJOR=6` or set `QMAKE` to the
 absolute path of the intended Qt 6 qmake. On Windows use matching Qt and
 Rust compiler ABIs and put the SDK's bin directory on PATH. The build embeds
@@ -73,10 +82,12 @@ when cancellation is available.
   works with `--offline`.
 - `--launch` waits for the saved external launcher and reports a failed
   handoff without opening a window. `--help` and `--version` also work
-  without a display. The Linux XLM hook uses `--steam-bridge` internally.
+  without a display. The Linux XLM hook uses `--steam-bridge` internally, and
+  the standard program adds `--supervised`.
 
-The two frontends share preferences, setup state and public caches. On
-Linux, use a temporary configuration and cache for exploratory UI testing.
+Both interfaces share preferences, setup state, public caches and the companion's
+saved login. On Linux, use a temporary configuration and cache for exploratory UI
+testing.
 
 ```sh
 scratch=$(mktemp -d)
@@ -86,7 +97,7 @@ XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
 
 This redirects launcher writes. It still allows discovery of real games,
 Steam and Wine installations. Use the automated tests below for isolated
-Play and installer fixtures. Both frontends can be open together. Only one can
+Play and installer fixtures. Two windows can be open together. Only one can
 start the game at a time, and checked saves detect settings conflicts. See
 [coordination between launchers](../../docs/shared-core.md#coordination-between-launchers).
 
@@ -96,10 +107,10 @@ start the game at a time, and checked saves detect settings conflicts. See
 | --- | --- |
 | Startup and settings | The Rust model reads the shared startup snapshot. It validates paths and queues checked writes in click order. A failed edit keeps the committed value. Setup saves a separately reviewed draft. |
 | Play and setup | The shared controller handles launch preflight, Steam retry, external fallback, child events, process observation, session timing and close or minimize policy. Setup uses the shared detection, recommendation, installer and file-check APIs. The four-file spot check is read-only. |
-| Sign-in and patches | The [Linux companion](../../docs/integrated-sign-in.md) owns login, keyring access, patching and downloads. QML presents account and OTP prompts, cancellation, stage, rate, bytes remaining and ETA. External routes handle their own login and patch UI. |
+| Sign-in and patches | The [Linux companion](../../docs/integrated-sign-in.md) owns login, keyring access, patching and downloads. QML presents account and OTP prompts, cancellation, stage, rate, bytes remaining and ETA, and asks before [signing out](../../docs/integrated-sign-in.md#saved-login). External routes handle their own login and patch UI. |
 | Activity | The in-memory log keeps up to 100 fixed session and operation labels. Copy launch report uses the core's allowlisted diagnostics. Neither action uploads data. |
 | Home and public content | Existing artwork and eight themes are bundled. The core decodes custom pictures and public images. Qt receives local image handles. News, patch notes, worlds, pins and character profiles use the shared services and caches. |
-| Updates | The shared QML updater checks at startup when enabled and on request. It exposes release notes and package actions. AppImage replacement requires a verified download and explicit confirmation. See [package identities](../../docs/qml-identity.md). |
+| Updates | The shared updater checks at startup when enabled and on request. It exposes release notes and package actions. AppImage replacement requires a verified download and explicit confirmation. An update [replaces both interfaces](../../docs/packaging.md#updater-contract). |
 
 The [CXX-Qt bridge](src/bridge.rs) publishes five read-only, independently
 notified JSON sections on one QObject. QML sends actions and local URLs
@@ -160,10 +171,12 @@ cargo test --locked -p aethergate-qml live_public_content -- --ignored --nocaptu
 - With an authorized account, verify companion installation and consent,
   keyring reuse, MFA, cancellation, a real patch and recovery from a failed
   login. Check game exit and reattachment to an already running game.
+- Sign out with a real keyring, sign in with another account and use
+  **Stay signed in**. Confirm the result in the XIVLauncher.Core window.
 - Check public content refresh, profile discovery, private profiles and
   offline fallback with real cached data.
 - Build on native Windows and check Steam, Square Enix and XIVLauncher,
   window actions, file dialogs and the matching executable update flow.
-- After the first release with QML packages, verify a complete check, download,
+- After the first release with this interface, verify a complete check, download,
   checksum failure, discard, AppImage replacement, backup and shortcut
-  repair on a disposable installation. Confirm that GPUI shortcuts stay intact.
+  repair from within it on a disposable installation. Then switch interfaces.

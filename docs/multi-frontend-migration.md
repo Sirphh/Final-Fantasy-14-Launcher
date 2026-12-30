@@ -1,6 +1,6 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Each now has its own packages. The work is in five stacked phases that exist only in the local repository. Nothing has been pushed, tagged or released, and the workspace version is still `0.5.0`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work is in six stacked phases that exist only in the local repository. Nothing has been pushed, tagged or released, and the workspace version is still `0.5.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
@@ -8,16 +8,17 @@
 | 1. Shared core | `refactor/shared-core` at `8f32a1d` | UI-independent `aethergate-core`. |
 | 2. GPUI | `refactor/gpui` at `82736d7` | GPUI uses the shared services. |
 | 3. Qt Quick | `feat/qml` at `543d24e` | `aethergate-qml` covers the GPUI pages and builds without GPUI. It is untested with real accounts and games, and on Windows. |
-| 4. Packaging | `ci/multi-frontend` | Separate AppImage, DEB and RPM packages, independent CI jobs and one verified release for both frontends. See [packages and releases](packaging.md). |
-| 5. Integration review | `test/multi-frontend` | Fixes and regression tests from a review of all phases, and [locally built and verified packages](#integration-review). |
+| 4. Packaging | `ci/multi-frontend` at `f755b7c` | Independent CI jobs, one verified release, and separate AppImage, DEB and RPM packages. Phase 6 combined the packages. |
+| 5. Integration review | `test/multi-frontend` at `9e586b9` | Fixes and regression tests from a [review of the earlier phases](#integration-review). |
+| 6. One package | `test/multi-frontend` | Both interfaces in [one package](packaging.md), a choice between them in Settings, sign-out and saved logins. See the [new APIs](#interface-switch-and-saved-login) and [results](#one-package-and-sign-out). |
 
-**Start here.** Work from `test/multi-frontend`, which contains all five phases. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-qml). Sections below that describe phases 1 to 3 record their state at `543d24e`. The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `test/multi-frontend`, which contains all six phases. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
-- [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates and [frontend identity](#frontend-identity).
+- [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates, and the [interface switch and saved login](#interface-switch-and-saved-login).
 - [Build and verification](#build-and-verification) has the commands, [test results](#recorded-results) and desktop checks for [GPUI](#gpui-integration-verification) and [Qt Quick](#qt-quick-verification).
 - [Known limitations](#known-limitations) and [remaining work](#remaining-work) list what is unverified or unfinished.
-- [Commit history](#commit-history) and the [file inventory](#release-and-file-inventory) cover all three phases.
+- [Commit history](#commit-history) and the [file inventory](#release-and-file-inventory) cover phases 1 to 3.
 
 ## What changed
 
@@ -31,7 +32,7 @@ The old root library exposed settings, command planning and the companion protoc
 | [Qt Quick application](../apps/qml/README.md) | CLI, CXX-Qt bridge, Qt event loop, worker dispatch, view projection, image handles, clipboard and applying window actions. QML files hold layout, focus, prompts and formatting. |
 | [External launchers and Linux companion](integrated-sign-in.md) | Saved credentials, keyring, authentication, game installation, patching and game startup. The XLM hook and Steam bridge coordinate the linked Steam entry. |
 
-The core is an in-process library. There is no daemon or IPC between frontends. The existing companion and Steam bridge remain separate processes. The GPUI package and binary are still `ffxiv-native-launcher` with default feature `gui` and desktop ID `aethergate`. Its CLI parser and Windows resource build script stay in the app. Shared artwork, packaging templates, companion patches and vendored sources stayed in place.
+The core is an in-process library. There is no daemon or IPC between frontends. The existing companion and Steam bridge remain separate processes. The GPUI package and binary are still `ffxiv-native-launcher` with default feature `gui` and desktop ID `aethergate`. That program is also the entry point that opens the Qt one. Its CLI parser and Windows resource build script stay in the app. Shared artwork, packaging templates, companion patches and vendored sources stayed in place.
 
 ### Qt Quick architecture
 
@@ -42,16 +43,16 @@ One `Backend` QObject owns a Rust `Model`, which holds the shared controller, up
 | [`main.rs`](../apps/qml/src/main.rs) | CLI, `Model`, command routing, session log and window effects. |
 | [`bridge.rs`](../apps/qml/src/bridge.rs) | CXX-Qt `Backend` QObject, the `Sender` used by workers, and publishing. |
 | [`host.cpp`](../apps/qml/src/host.cpp), `host.h` | Qt application, unrounded display scaling, Basic control style, asynchronous image provider, clipboard and the one-second tick. |
-| [`play.rs`](../apps/qml/src/play.rs) | Play, Steam retry, external fallback, companion prompts and patch progress. |
+| [`play.rs`](../apps/qml/src/play.rs) | Play, Steam retry, external fallback, companion prompts, patch progress and signing out. |
 | [`settings.rs`](../apps/qml/src/settings.rs) | Ordered queue of checked saves, path validation and custom artwork. |
 | [`setup.rs`](../apps/qml/src/setup.rs), `setup/linux.rs` | First-run wizard, companion approval, installation diagnostics and file checks. |
 | [`updates.rs`](../apps/qml/src/updates.rs) | Launcher update state and actions. |
 | [`content.rs`](../apps/qml/src/content.rs), `content/` | News, patch notes, worlds, character search and profiles. |
 | [`images.rs`](../apps/qml/src/images.rs) | Decoded pixels behind opaque `image://artwork/<id>` handles, freed with the last view handle. |
 
-- **State out.** `state`, `settings`, `content`, `setup` and `updates` are read-only JSON string properties with change signals. All changed sections are stored before any signal fires, so a binding never sees half of a change. Bursts collapse into one refresh. The `effect(action, value)` signal carries one-shot actions: `navigate`, `close`, `minimize`, `restore` and `copied`.
+- **State out.** `state`, `settings`, `content`, `setup` and `updates` are read-only JSON string properties with change signals. All changed sections are stored before any signal fires, so a binding never sees half of a change. Bursts collapse into one refresh. The `effect(action, value)` signal carries one-shot actions: `navigate`, `revealWorld`, `close`, `exit`, `minimize`, `restore` and `copied`. `exit` carries the status that tells the entry point to open the standard interface.
 - **Commands in.** `send(action, value)` routes by name or by the `setup.`, `content.` and `update.` prefixes. Any other name is treated as a preference. `pick(action, url)` accepts local file URLs only.
-- **Credentials.** `submit(username, secret, otp, trial)` is the only path for account and OTP input. It copies the values into zeroizing buffers and never adds them to published state. Keep it that way.
+- **Credentials.** `submit(username, secret, otp, trial, save)` is the only path for account and OTP input. It copies the values into zeroizing buffers and never adds them to published state. Keep it that way.
 - **Threads.** `Model::work` runs a job on a worker and posts its result to the Qt thread. Setup, installation, sign-in, artwork and character work compare a revision or generation before applying a result. Give new background work the same guard.
 - **Resources.** [`build.rs`](../apps/qml/build.rs) embeds every `ui/*.qml` file, the `qmldir` and the artwork in `assets.qrc`. New components are picked up automatically. [`ui/qmldir`](../apps/qml/ui/qmldir) only registers the `App` singleton, which wraps the backend for the pages. Update [`backend.qmltypes`](../apps/qml/tooling/Aethergate/Native/backend.qmltypes) by hand when the QObject changes, or `qmllint` will check against the old interface.
 
@@ -64,8 +65,8 @@ Existing installs need no settings conversion. `config_path()` resolves `$XDG_CO
 | Steam edition | Launch the linked library entry, full game `39210` or Free Trial `312060`, including for XIVLauncher.Core. On Linux automatic selection prefers `steam` on `PATH`, then a confirmed `com.valvesoftware.Steam` Flatpak. Respect explicit client and custom runner choices. Select XLM in Steam. |
 | Windows edition on Linux | The official installer (`ffxivsetup*.exe`) and Play (`ffxivboot.exe` or `ffxivboot64.exe`) use Wine with the executable's parent as the working directory. Both use the configured prefix first, then `WINEPREFIX`, then `~/.wine`. Play can discover a standard installation. External XIVLauncher.Core tries `xivlauncher-core`, `xivlauncher`, then the installed `dev.goats.xivlauncher` Flatpak. |
 | Native Windows | Launch Steam, the selected Square Enix executable or XIVLauncher directly. Integrated sign-in is Linux-only. |
-| CLI | `--offline` pauses public requests and launcher checks while preserving cached content, game observation and explicit Play. Play may still need the network. `--layout-drafts` remains session-local and can run offline. `--launch` calls blocking `launch::quick_launch` without opening a window or fetching content, checks for a running game, waits for the external launcher and reports failure. It uses the external route even with integrated sign-in saved. |
-| Linux Steam bridge | Preserve `--steam-bridge <absolute-path>` and `steam_sign_in::hold_entry` in any binary installed as the bridge. Both frontends support it. Integrated Steam needs compatible native Steam, XLM, hook, bridge and companion. Flatpak and custom Steam runners use external Play. |
+| CLI | `--offline` pauses public requests and launcher checks while preserving cached content, game observation and explicit Play. Play may still need the network. `--interface standard` and `--interface qt` open that interface once and leave the saved choice alone. `--layout-drafts` remains session-local and can run offline. `--launch` calls blocking `launch::quick_launch` without opening a window or fetching content, checks for a running game, waits for the external launcher and reports failure. It uses the external route even with integrated sign-in saved. |
+| Linux Steam bridge | Preserve `--steam-bridge <absolute-path>` and `steam_sign_in::hold_entry` in any binary installed as the bridge. Both programs support it, and setup links it to `ffxiv-native-launcher`. Integrated Steam needs compatible native Steam, XLM, hook, bridge and companion. Flatpak and custom Steam runners use external Play. |
 
 ## Shared backend API
 
@@ -81,7 +82,7 @@ Run synchronous filesystem access, Flatpak probes, HTTP, process scans, child wa
 
 1. On a worker, call [`setup::startup`](../crates/aethergate-core/src/setup.rs) and construct the frontend's updater before opening the window. This gives the first frame its saved theme. `Startup` returns `config`, `first_run` and `has_config`. A missing file opens setup unless `setup::remember_skip` wrote the `setup-skipped` marker. After a skip both flags are false. Report read and parse errors separately. Use `LauncherConfig::try_load_existing` when reopening setup and `try_load` when only defaults for a missing file are needed.
 2. Keep the original snapshot and a draft. Use `LauncherConfig::trial` and `set_trial` for independent edition choices, and `setup::Engine::selected` and `apply` for runtime selection. Validate chooser results with `setup::PathField::validate` on a worker. Reuse returned artwork pixels. `set_in_draft` clears a stale boot path when the wizard changes a Wine prefix. Ordinary `set` preserves separately selected paths.
-3. On Linux await `setup::Detection::scan_async`. Use `apply_recommendation`, `WineInstallation::apply` and `ready`, rescanning after path changes. Show the source and target from `companion_request` for review before running `setup::companion::Request::install` (GPUI) or `install_for_qml` (Qt Quick) on a worker. Verification stops before sign-in. Windows uses `setup::detect_launcher`. For read-only diagnostics use `install::inspect` on a worker or await `install::check_installation` for the selected route or folder.
+3. On Linux await `setup::Detection::scan_async`. Use `apply_recommendation`, `WineInstallation::apply` and `ready`, rescanning after path changes. Show the source and target from `companion_request` for review before running `setup::companion::Request::install` on a worker. `replaces` means that a chosen folder updates an installed companion. Verification stops before sign-in. Windows uses `setup::detect_launcher`. For read-only diagnostics use `install::inspect` on a worker or await `install::check_installation` for the selected route or folder.
 4. Await `setup::save(original, draft)` for preferences and reviewed setup. Pass `None` only for a missing file, including after skip. Even an empty existing file needs `Some(config)`. Under `.config.lock` the [configuration writer](../crates/aethergate-core/src/config.rs) compares the known settings, rejects stale snapshots and malformed files, preserves unrelated comments and unknown fields including nested character keys, and publishes atomically. The lower-level `LauncherConfig::save` rewrites known settings without checking a prior snapshot. It can overwrite newer edits.
 5. Build each queued edit from the last successful save when it reaches the front. Run save-dependent actions such as changing artwork, navigating to a profile or deleting its cache only after success. On failure show the error, retain committed state and cancel any deferred close. Reopen setup to review a conflict. Hold Play, setup reopen and window closure while writes are pending. Use `route_changed` to refresh installation diagnostics and `Controller::settings_saved` to invalidate stale retries. A world pin alone leaves launch errors and fallback available.
 
@@ -89,7 +90,7 @@ Run synchronous filesystem access, Flatpak probes, HTTP, process scans, child wa
 
 Use one [`launch::Controller`](../crates/aethergate-core/src/launch/controller.rs) per launcher. It combines `session::Session`, `WindowPolicy`, the last diagnostic stage, Steam retry and fallback snapshots, and the companion response sender. The lower-level `launch::prepare` and `integrated::start` remain available. GPUI drives the following sequence from [`main.rs`](../apps/gpui/src/main.rs), Qt Quick from [`play.rs`](../apps/qml/src/play.rs).
 
-1. Guard Play against pending settings, wizard work and launcher replacement. `begin(&config, Intent::Play)` claims the attempt synchronously. If it returns a future, await it once and pass the result to the same controller's `accept`. Stop for `Start::AlreadyRunning` or `Start::Unconfirmed`. The core plans the route and checks for a running game before starting it. Keep `CommandSpec` program, arguments, environment and working directory separate. Each custom command names one executable.
+1. Guard Play against pending settings, wizard work and launcher replacement. `begin(&config, Intent::Play)` claims the attempt synchronously. If it returns a future, await it once and pass the result to the same controller's `accept`. Stop for `Start::AlreadyRunning`, `Start::StartingElsewhere` or `Start::Unconfirmed`. The core plans the route and checks for a running game before starting it. Keep `CommandSpec` program, arguments, environment and working directory separate. Each custom command names one executable.
 2. For `Start::External(launcher)` call `launcher.start()`. Feed each `LaunchEvent` to `apply_external` before display. Ignore rejected events, including late exits from older handoffs. A planning or spawn error produces `Failed`. A successful spawn produces `Started` and then `Exited`. The worker waits for the child even if the receiver drops. Launcher exit and game exit are separate events. Claim `begin_tool()` before using `External::setup` or `External::configure_companion` and drain the same events.
 3. After Steam handoff, Aethergate waits up to 120 seconds for game detection. `route(&config)` retains the attempted entry while waiting or unconfirmed. Retry checks for a late start and stays unconfirmed if process visibility is unavailable. `launch::open_steam` opens the library without starting another Play.
 4. On Linux, `Start::Integrated(events)` already has a worker. Pass each successful `SignInEvent` to `companion`. Present only accepted prompts. Validate input with `Response::valid_account` or `Response::valid_otp` and call `respond` with the original ID and zeroizing buffers. Offer `Response::Cancel` only while `can_cancel()` is true. Continue draining after cancellation so queued prompts stay dismissed and a game that started concurrently remains tracked.
@@ -113,24 +114,24 @@ Keep credentials, OTPs, raw upstream responses and command arguments out of sett
 
 ### Launcher updates and progress
 
-1. Construct [`update::Updater::for_gpui(offline)` or `for_qml(offline)`](../crates/aethergate-core/src/update/updater.rs) on a worker. Construction repairs that frontend's AppImage shortcut even when offline. Use `start_automatic_check(&config)` at startup and `start_check()` for a manual request. For every accepted check, download or install, drain the returned receiver into `Updater::apply` on its owning thread. Read `state()` and `release()` after each event.
+1. Construct [`update::Updater::new(offline)`](../crates/aethergate-core/src/update/updater.rs) on a worker. Construction repairs the AppImage shortcut even when offline. Use `start_automatic_check(&config)` at startup and `start_check()` for a manual request. For every accepted check, download or install, drain the returned receiver into `Updater::apply` on its owning thread. Read `state()` and `release()` after each event.
 2. `Release::action` returns the applicable `UpdateAction`. DEB, RPM, Windows and unsupported installations get manual actions or guidance. The launcher never executes package manager commands. An eligible AppImage can use `start_download`. Core checks the release origin, matching asset, size and SHA-256 before exposing `State::Ready`.
 3. Ask for confirmation and ensure Play is idle before `start_install`, or call `discard`. The installer exchanges files atomically, retains a backup and repairs the desktop shortcut on success. If saving the exchange fails, it attempts rollback and reports the backup path if recovery fails. Both transaction locks release explicitly, even when a child inherited a descriptor.
 4. `update::Progress::metrics` and `integrated::PatchProgress::new` share [`DownloadProgress`](../crates/aethergate-core/src/progress.rs). Fraction, bytes per second, remaining bytes and ETA can each be unavailable. Format units in the view and omit unknown values. A slow consumer can miss intermediate download samples. Always consume the final result.
 
-### Frontend identity
+### Interface switch and saved login
 
-Phase 3 added these APIs so each client selects and repairs only its own package. GPUI signatures and defaults are unchanged. The [identity contract](qml-identity.md) lists every QML file, desktop and asset name.
+Phase 6 gave both programs one identity. It removed the APIs that phase 3 had added for separate packages: `Updater::for_gpui` and `for_qml`, the `Installation::Qml*` variants, and `install_for_qml`.
 
 | API | Behavior |
 | --- | --- |
-| `Updater::for_qml(offline)` | QML counterpart of `for_gpui`. |
-| `Installation::{QmlAppImage, QmlNative, QmlOther}` | New public variants. **Exhaustive matches on `Installation` must handle them.** `QmlAppImage` and `QmlOther` are Unix-only. `Installation::detect()` still reports GPUI. |
-| `Release::action(installation)` | Returns `Missing` when the release was selected for the other frontend. Pass the installation from the same updater. |
-| `setup::companion::Request::install_for_qml()` | Installs a new Steam bridge using the QML executable or AppImage. An existing working bridge is shared. A native bridge now requires the frontend's expected executable name, for GPUI as well. |
-| `report::LaunchReport::new` | Unchanged call. The report takes its frontend from the supplied installation. |
+| `interface::{Interface, entry_point, run_qt, reopen}` | The saved choice and the [switch between the two programs](shared-core.md#switching-interfaces). |
+| `integrated::sign_out(&config)` | Asks the companion to forget the saved login. `SignOut::Unsupported` means that an older companion had to keep it. |
+| `Event::Account::can_save`, `Response::Account::save` | Let the form offer **Stay signed in**. |
+| `Controller::finish_tool()` | Ends a task claimed with `begin_tool()` that ran inside the launcher, such as signing out. |
+| `LauncherConfig::{interface, ask_for_account}` | New settings. They are written only while they differ from the default. |
 
-The selector itself, `update::Frontend`, is internal to the crate. A third client needs a new variant there with its own names and public constructors. QML never migrates GPUI or older shortcuts, and GPUI never touches QML ones.
+A new public event ends the sign-out session: **exhaustive matches on `integrated::Event` must handle `SignedOut`**. [Saved login](integrated-sign-in.md#saved-login) describes what the player sees, and the [protocol table](integrated-sign-in.md#local-protocol-version-2) lists the messages.
 
 ## Build and verification
 
@@ -208,9 +209,36 @@ cargo tree --locked -p ffxiv-native-launcher -e normal,build | grep -c cxx-qt
 
 ### Recorded results
 
+#### One package and sign-out
+
+These ran on x86-64 Linux on 2026-12-30 with phase 6. Every check passed.
+
+| Check | Result |
+| --- | --- |
+| `check.sh lint`, `core`, `gpui` and `qml`, workspace Clippy, ShellCheck and actionlint | Passed. actionlint reports the same informational note as before. |
+| `cargo test --locked` (core and GPUI) | **132 passed, 2 ignored** |
+| `cargo test --locked --no-default-features` | **118 passed, 2 ignored** |
+| `cargo test --locked -p aethergate-qml` | **12 passed, 1 ignored** |
+| Windows MSVC cross-target Clippy (core and GPUI) | Passed |
+| GPUI compared with `main` (`1e11bcb`) in 29 window captures | Settings gained the Interface and Login sections. The other pages, Setup, themes and layout drafts have no visible difference. |
+| AppImage, DEB and RPM with both interfaces | Built on Debian 12 and packaged there and on Fedora 44. The standard interface was built without Qt. |
+| `verify-linux.sh` on Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 | Passed for each format. It checks the fallback before Qt is available, then opens both interfaces. |
+| The packaged AppImage in an isolated desktop session | Switched in both directions, opened the saved interface again, and registered its shortcut. |
+| Signing out with real XIVLauncher.Core builds, in both interfaces | Used a private home and keyring. The 0.5.0 companion kept its login and Aethergate switched to asking each time. After the wizard updated it, the account, its password and auto-login were gone. |
+| **Stay signed in** with the new companion | Used a stand-in login service in a sandbox without network. A correct login was saved and used by the next launch, also with a one-time password or as a second account. A rejected password was not saved. |
+
+Existing defects found on the way are fixed as well.
+
+| Defect | Fix |
+| --- | --- |
+| Setup rejected a companion built as documented, because it looked for files that a single-file build does not contain. | Check for the executable and its native libraries. |
+| Setup could not update an installed companion. | A chosen folder replaces it after the startup check. |
+| Closing the GPUI window on X11 could panic. | Quit after GPUI has handled the close request. |
+| Long text in the GPUI wizard could run past the window edge. | Limit the width on a block instead of a flex container. |
+
 #### Integration review
 
-These ran on x86-64 Linux on 2026-12-30, on `test/multi-frontend`. Every check passed.
+These ran on x86-64 Linux on 2026-12-30, on `test/multi-frontend` at `9e586b9`. Every check passed. Each frontend still had its own packages, and phase 6 removed `verify-coexistence.sh` with them.
 
 | Check | Result |
 | --- | --- |
@@ -260,6 +288,7 @@ All of these ran on x86-64 Linux at `543d24e` on 2026-12-30 while preparing that
 | Frontend dependency separation | No GPUI crates in QML and no CXX-Qt crates in GPUI |
 
 The totals overlap. The workspace run contains 84 core unit, 22 backend integration, 8 GPUI unit, 4 GPUI CLI, 7 QML unit and UI, and 3 QML CLI tests. The ignored tests are the opt-in network checks. They were not run for this handoff. `live_appimage_download` has not run since the GPUI phase, and phase 3 changed the updater code it exercises.
+
 #### Phases 1 and 2
 
 These ran on Linux at `bd4f3c5`. The live and graphical results come from the GPUI implementation checks.
@@ -328,28 +357,29 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 ## Known limitations
 
-- **The new workflows have not run on GitHub.** Their scripts and all six Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
+- **The new workflows have not run on GitHub.** Their scripts and the Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
 - **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Qt's own `qml.exe` froze the same way with a small animated test window, so the fault is in that Wine and Qt setup, not in Aethergate's code. It does not show how the default renderer behaves on Windows, so check that on a real PC first. A native MSVC build is also untested.
+- **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
 - **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
 - **QML differs from GPUI in two ways.** It uses the desktop's own window frame rather than GPUI's title bar. Qt also cannot guarantee that every temporary credential string is erased from memory.
 - **Real systems still need verification for GPUI.** Cross-target linting does not exercise native Windows startup, resources, file dialogs, process tracking or launch routes. On Windows build with `cargo build --locked --release`. Run the [offline smoke script](../.github/scripts/test-windows.ps1) in a disposable PowerShell 7 session with `RUNNER_TEMP` set to a temporary directory. Pass `-Executable` with the absolute path to `target/release/ffxiv-native-launcher.exe`. Exercise Steam, Square Enix and XIVLauncher separately.
 - **The GPUI integration runs used stubs.** On disposable installations verify native Steam/XLM and Flatpak routes, Wine prefixes, the real keyring, sign-in and MFA, game patching, bridge transfer, game exit, close/minimize/restore and packaged AppImage replacement and rollback. The live download used a test target. Restricted process visibility can limit duplicate-game detection.
-- **A launcher holding older settings refuses to save** until it is reopened. Otherwise both frontends can be open together. [Coordination between launchers](shared-core.md#coordination-between-launchers) lists what protects each operation.
+- **A launcher holding older settings refuses to save** until it is reopened. Otherwise two launchers can be open together. [Coordination between launchers](shared-core.md#coordination-between-launchers) lists what protects each operation.
 - **Cargo reports a future incompatibility** in transitive `proc-macro-error2 2.0.1`. Clippy passed with warnings denied. Review this with the next GPUI dependency update.
 
 ## Remaining work
 
 1. **Integrate the branches.** Decide with the maintainer how to land `refactor/shared-core`, `refactor/gpui`, `feat/qml`, `ci/multi-frontend` and `test/multi-frontend`. Each contains the previous one, so merge in that order or merge the last one alone. Pushing requires explicit approval.
-2. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-qml).
+2. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-the-qt-interface).
 3. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
 4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
-5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list.
+5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list. Settings offers the choice as soon as both programs are installed.
 6. **Check accessibility** with a screen reader.
 
 ## Commit history
 
-The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. These are the commits preceding this handoff revision.
+The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. List the later phases with `git log --oneline 97a5cc8..test/multi-frontend`.
 
 | Phase | Commit | Change |
 | --- | --- | --- |
@@ -384,7 +414,7 @@ The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`
 
 ## Release and file inventory
 
-[Release preparation](../.github/scripts/release.py) reads `[workspace.package].version`, checks explicit member paths and inherited versions, and updates matching local lock entries. Preserve third-party resolutions. Linux and Windows package the same candidate. The [release workflow](../.github/workflows/publish-release.yml) requires validation and every package job. The [asset list](../packaging/release-assets.toml) covers both frontends since phase 4. Push, tagging and publication require separate authorization.
+[Release preparation](../.github/scripts/release.py) reads `[workspace.package].version`, checks explicit member paths and inherited versions, and updates matching local lock entries. Preserve third-party resolutions. Linux and Windows package the same candidate. The [release workflow](../.github/workflows/publish-release.yml) requires validation and every package job. The [asset list](../packaging/release-assets.toml) names one package per format, with both interfaces in the Linux ones. Push, tagging and publication require separate authorization.
 
 The extraction through `33014c0` changed 68 paths. `8f32a1d` added this handoff. The GPUI phase changed **29 paths** (3 additions and 26 edits). Across those two phases **72 paths** changed (15 additions, 8 edits in place, 48 moves and 1 deletion). The QML phase, including this revision, changed **79 paths** (66 additions and 13 edits). All three phases changed **138 paths** (81 additions, 8 edits in place, 48 moves and 1 deletion). A move counts once.
 
@@ -398,7 +428,7 @@ git diff --name-status --find-renames 1e11bcb feat/qml
 
 ### QML phase files
 
-This phase changed nothing in `apps/gpui`, `packaging`, `.github` or the settings schema.
+This phase changed nothing in `apps/gpui`, `packaging`, `.github` or the settings schema. Phase 6 later removed `docs/qml-identity.md` and renamed `identity.rs` to `packages.rs`.
 
 | Directory | Change | Files |
 | --- | --- | --- |

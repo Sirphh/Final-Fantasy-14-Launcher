@@ -2,9 +2,23 @@
 
 Choose **Settings → Integrated sign-in** after installing the compatible XIVLauncher.Core build. **Play** keeps the Square Enix account form, one-time password prompt, update progress and launch errors in Aethergate’s launch panel. **Open external launcher** retries through the same edition’s external route after an integrated failure. You can also select **External XIVLauncher.Core** or **Official** in Settings.
 
-**Settings → Setup wizard → Integrated sign-in** can install the compatible companion from the complete Linux publish folder built below. Choose the folder, review where the files will go, and select **Install components**. Aethergate checks the companion protocol before enabling it. With native Steam and XLCore [XLM] 0.4.0 installed, the wizard can also add the Steam bridge and pre-launch hook. Select XLCore [XLM] for the matching game entry in Steam. The steps below include manual installation if you already manage those files yourself.
+**Settings → Setup wizard → Integrated sign-in** can install the compatible companion, or update an installed one, from the complete Linux publish folder built below. Choose the folder, review where the files will go, and select **Install components**. Aethergate copies the folder and checks the companion protocol before enabling it. An update leaves a companion that you installed in XLM by hand beside the new one as `xlcore-previous`. With native Steam and XLCore [XLM] 0.4.0 installed, the wizard can also add the Steam bridge and pre-launch hook. Select XLCore [XLM] for the matching game entry in Steam. The steps below include manual installation if you already manage those files yourself.
 
-For auto-login, open XIVLauncher.Core once, select the account for your edition, and enable its saved password and auto-login settings. Use a Linux Secret Service keyring through XIVLauncher.Core’s normal keyring provider. The keyring must be unlocked for unattended sign-in. The companion uses only the selected matching account and prompts for its configured one-time password when needed. Entered accounts are used for that launch only. Use the external launcher to switch the saved account, update its password or configure the game and Wine paths.
+Use the external launcher to configure the game and Wine paths.
+
+## Saved login
+
+XIVLauncher.Core keeps the account in its own files and the password in your Secret Service keyring. Aethergate asks it to save, use or forget them and stores neither. The external XIVLauncher.Core window uses the same saved accounts.
+
+| What you want | What to do |
+| --- | --- |
+| **Stay signed in** | Press **Play**, enter your account and turn on **Stay signed in**. Once the login succeeds, XIVLauncher.Core saves it and later launches use it. Without this option, the account is used for that launch only. |
+| **Sign out or change accounts** | Choose **Sign out…** in the account menu or under **Settings → Login**. XIVLauncher.Core forgets the account it has selected, its password and its cached session. Any other account stays in its list. The next **Play** asks for an account and offers to keep it. |
+| **Enter an account each time** | Choose **Settings → Login → Ask every time**. A saved login stays where it is, and the form does not offer to save another one. |
+
+- Auto-login needs the keyring to be unlocked. The companion only uses a saved account that matches your edition, and asks for a one-time password if that account needs one.
+- **Stay signed in** appears only if XIVLauncher.Core can reach a keyring.
+- **Companions built for Aethergate 0.5.0 or earlier cannot sign out or save a login.** With one of these, **Sign out…** switches to **Ask every time** instead and says that the password is still saved. Build the companion again, update it in the setup wizard and sign out once more.
 
 ## Launch and packaging combinations
 
@@ -64,7 +78,7 @@ cp -a "$xlcore_src/publish/." "$xlm_dir/aethergate/xlcore/"
 
 Run Aethergate as the same desktop user as native Steam, with a private `XDG_RUNTIME_DIR`. The hook keeps the selected Steam entry active while Aethergate runs the companion. The bridge sends the library app ID and waits. When automatic closing is enabled, Aethergate passes a Linux process handle (pidfd) for the companion to the bridge after `game_started`. The bridge confirms receipt and waits for the companion to exit, keeping the Steam entry active after the window closes. With an older bridge or a kernel that cannot provide a pidfd, Aethergate stays open to maintain the connection. The sign-in form talks directly to the companion over its own inherited socket. Launching the game directly from Steam follows XLM’s regular startup.
 
-Both frontends use the same bridge, companion and hook. A working bridge is kept whichever frontend installed it. If that frontend is later moved or removed, the wizard reports the bridge as missing, and **Install components** links it to the frontend you are using. Any other file at that path is left for you to review.
+Both interfaces use the same bridge, companion and hook. A working bridge is kept. If the Aethergate it leads to is later moved or removed, the wizard reports the bridge as missing, and **Install components** links it to the one you are using. Any other file at that path is left for you to review.
 
 ## Local protocol, version 2
 
@@ -72,18 +86,20 @@ The frontend creates an anonymous Unix-domain socket pair and passes its peer en
 
 | Sender | Message type | Fields and behavior |
 | --- | --- | --- |
-| Companion | `hello` | `version: 2`, `capabilities: ["login", "patch", "cancel_prompt"]`, and `steam_app_id` for Steam accounts |
+| Companion | `hello` | `version: 2`, `capabilities: ["login", "patch", "cancel_prompt", "sign_out"]`, and `steam_app_id` for Steam accounts. Older companions lack `sign_out` and still work for Play. |
 | Aethergate | `start` | `version: 2`. Begin work after the frontend accepts the protocol version and capabilities. |
+| Aethergate | `sign_out` | `version: 2`. Sent instead of `start`, and only to a companion with that capability. It forgets the saved login without contacting Steam or the login service. |
 | Companion | `status` | `stage` is `preparing`, `checking`, `signing_in`, or `starting_game`. |
-| Companion → Aethergate → Companion | `account` | The companion sends an `id`. The response echoes it with `username`, `password`, `use_otp`, and `free_trial`. |
+| Companion → Aethergate → Companion | `account` | The companion sends an `id`, and `can_save: true` if it can keep the login. The response echoes the `id` with `username`, `password`, `use_otp`, `free_trial`, and `save`. |
 | Companion → Aethergate → Companion | `otp` | The companion sends an `id`. The response echoes it with a six-digit `code`. |
 | Companion | `patch` | Optional `progress` from 0 through 1, `remaining_bytes`, and `bytes_per_second`. Aethergate derives ETA when both byte counts and a positive speed are available. |
 | Aethergate → Companion | `cancel` | Available before the connection or while the companion is waiting for a prompt response. `cancelled` ends the session. |
-| Companion | `error` | An allowlisted `code` ends the session. The UI supplies the error text without displaying raw upstream responses. |
+| Companion | `signed_out` | The saved login is gone. This ends the session. |
+| Companion | `error` | An allowlisted `code` ends the session, such as `keyring` when the password could not be removed. The UI supplies the error text without displaying raw upstream responses. |
 | Companion | `game_started`, `finished` | The backend obtained a running game process, then the game session ended. A disconnect before game start is an error. |
 
-The companion keeps account responses in memory and uses the existing keyring only to read saved passwords. It avoids the upstream UID cache and launcher log sinks in companion mode. Aethergate stores its route preferences only. Closing Aethergate disconnects the session. The companion checks the connection before starting the game. An in-progress patch is allowed to finish, and a game already started continues running.
+The companion keeps account responses in memory. It writes a password to the keyring only after a successful login with `save`, and deletes one only for `sign_out`. **Ask every time** adds `--IsAutologin=false` to its command line, which overrides the saved setting for that launch. The companion avoids the upstream UID cache and launcher log sinks. Aethergate stores its route preferences only. Closing Aethergate disconnects the session. The companion checks the connection before starting the game. An in-progress patch is allowed to finish, and a game already started continues running.
 
 ## Verification
 
-Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, and `cargo test --locked --no-default-features` on Linux with local Unix sockets enabled. The fixtures cover the inherited socket, saved-login sequencing, account and OTP responses, optional patch data, game handoff, incompatible versions, cancellation, and disconnects. The CLI checks cover the external quick-launch fallback.
+Run `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, and `cargo test --locked --no-default-features` on Linux with local Unix sockets enabled. The fixtures cover the inherited socket, saved-login sequencing, account and OTP responses, saving a login, signing out, optional patch data, game handoff, incompatible versions, cancellation, and disconnects. The CLI checks cover the external quick-launch fallback.

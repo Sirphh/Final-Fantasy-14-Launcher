@@ -1,13 +1,13 @@
 # Aethergate
 
-Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher for Linux and Windows. The Rust 2024 workspace separates the backend from GPUI. See [README.md](README.md) for player setup and [the shared API guide](docs/shared-core.md) for event ownership and migration requirements.
+Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher for Linux and Windows. The Rust 2024 workspace separates the backend from its two interfaces, GPUI and Qt Quick. See [README.md](README.md) for player setup and [the shared API guide](docs/shared-core.md) for event ownership and migration requirements.
 
 ## Project map
 
 | Path | Responsibility |
 | --- | --- |
-| `crates/aethergate-core/src/lib.rs` | UI-independent API. `config.rs` stores preferences, `command.rs` plans commands, and `launch.rs` supervises external launches and headless Play. |
-| `crates/aethergate-core/src/` | Integrated sign-in, Steam bridge, game observation, sessions, installation checks, setup, launcher updates, diagnostics, custom image decoding, and public Lodestone clients. |
+| `crates/aethergate-core/src/lib.rs` | UI-independent API. `config.rs` stores preferences, `command.rs` plans commands, `launch.rs` supervises external launches and headless Play, and `interface.rs` switches between the two interfaces. |
+| `crates/aethergate-core/src/` | Integrated sign-in and sign-out, Steam bridge, game observation, sessions, installation checks, setup, launcher updates, diagnostics, custom image decoding, and public Lodestone clients. |
 | `apps/gpui/src/main.rs`, `apps/gpui/src/cli.rs` | CLI parsing, GPUI bootstrap, transient view state, file chooser and event consumption. |
 | `apps/gpui/src/ui.rs`, `apps/gpui/src/ui/` | GPUI rendering, responsive layouts, controls and keyboard navigation. |
 | `apps/qml/` | Experimental Qt Quick frontend with a CXX-Qt bridge. It is outside the default members and needs the Qt 6 SDK. See its [README](apps/qml/README.md). Keep UI dependencies out of the core and independent of GPUI. |
@@ -16,7 +16,7 @@ Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher
 
 ## Launch and settings behavior
 
-- Keep saved credentials, keyring access and game installation state with the selected external launcher. On Linux, use the [existing companion protocol](docs/integrated-sign-in.md) for integrated prompts, MFA, patch progress and error events. Keep secrets out of logs, arguments, reports and settings.
+- Keep saved credentials, keyring access and game installation state with the selected external launcher. Signing out and **Stay signed in** ask the companion to change them. On Linux, use the [existing companion protocol](docs/integrated-sign-in.md) for integrated prompts, MFA, patch progress and error events. Keep secrets out of logs, arguments, reports and settings.
 - Native Windows launches Steam, the selected Square Enix executable or XIVLauncher directly. The Wine, Flatpak and XLM behavior below applies to Linux.
 - **Steam edition** starts the linked Steam library entry (`39210` full game, `312060` free trial). The default runner prefers Steam on `PATH` and falls back to a confirmed `com.valvesoftware.Steam` Flatpak installation. XIVLauncher.Core mode for Steam uses the same library entry. XLCore [XLM] is set in Steam's compatibility settings.
 - **Windows edition, official engine** uses Wine for the selected `ffxivsetup*.exe` installer or the installed `ffxivboot.exe` / `ffxivboot64.exe`. Play can discover the boot executable in standard install directories. Installer and Play share the prefix selection order (explicit setting, `WINEPREFIX`, then `~/.wine`) and set the working directory to the executable's parent.
@@ -27,9 +27,10 @@ Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher
 
 ## Packages and releases
 
-- GPUI is stable and QML is experimental. They share one version and one GitHub release, have separate packages, and must stay installable together. See [docs/packaging.md](docs/packaging.md).
-- Keep [packaging/release-assets.toml](packaging/release-assets.toml) and the updater's asset names in step. Never rename a published GPUI file, because installed launchers look for the exact name.
-- Keep Qt out of the core and GPUI builds. Keep QML working on Qt 6.4.
+- GPUI is the standard interface and Qt is experimental. They share one version, one GitHub release and one package per format. Players switch between them in Settings. See [docs/packaging.md](docs/packaging.md).
+- `ffxiv-native-launcher` is the entry point for shortcuts, Steam and the command line. It starts `aethergate-qml` from the same folder and must keep working when Qt is missing or fails.
+- Keep [packaging/release-assets.toml](packaging/release-assets.toml) and the updater's asset names in step. Never rename a published file, because installed launchers look for the exact name.
+- Keep Qt out of the core and GPUI builds, and only recommend it in the DEB and RPM. Keep QML working on Qt 6.4.
 
 ## Build and verify
 

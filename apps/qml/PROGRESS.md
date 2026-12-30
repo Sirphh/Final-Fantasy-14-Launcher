@@ -53,6 +53,6 @@ defaults, config schema, packaging and CI intact.
   Steam, Wine or XIVLauncher is missing.
 
 See the [manual verification list](README.md#manual-verification-before-distribution)
-for physical desktops, live accounts, actual games, native Windows and
-QML release packages. The [shared identity contract](../../docs/qml-identity.md)
-describes the API extensions and packaging limitations.
+for physical desktops, live accounts, actual games and native Windows. The separate
+QML identity in this record was later replaced by
+[one package for both interfaces](../../docs/packaging.md).
