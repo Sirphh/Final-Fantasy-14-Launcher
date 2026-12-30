@@ -45,6 +45,37 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(20);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Frontend {
+    Gpui,
+    Qml,
+}
+
+impl Frontend {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Gpui => "Aethergate",
+            Self::Qml => "Aethergate QML",
+        }
+    }
+
+    #[cfg(unix)]
+    fn id(self) -> &'static str {
+        match self {
+            Self::Gpui => "aethergate",
+            Self::Qml => "aethergate-qml",
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn executable(self) -> &'static str {
+        match self {
+            Self::Gpui => "ffxiv-native-launcher",
+            Self::Qml => "aethergate-qml",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Package {
     #[cfg(windows)]
     Windows,
@@ -57,85 +88,155 @@ pub enum Package {
 }
 
 impl Package {
-    fn asset_name(self, version: &Version) -> String {
+    fn asset_name(self, frontend: Frontend, version: &Version) -> String {
+        let product = match frontend {
+            Frontend::Gpui => "Aethergate",
+            Frontend::Qml => "Aethergate-QML",
+        };
         match self {
             #[cfg(windows)]
-            Self::Windows => format!("Aethergate-{version}-windows-x86_64.exe"),
+            Self::Windows => format!("{product}-{version}-windows-x86_64.exe"),
             #[cfg(unix)]
-            Self::AppImage => format!("Aethergate-{version}-x86_64.AppImage"),
+            Self::AppImage => format!("{product}-{version}-x86_64.AppImage"),
             #[cfg(unix)]
-            Self::Deb => format!("aethergate_{version}-1_amd64.deb"),
+            Self::Deb => format!("{}_{version}-1_amd64.deb", frontend.id()),
             #[cfg(unix)]
-            Self::Rpm => format!("aethergate-{version}-1.x86_64.rpm"),
+            Self::Rpm => format!("{}-{version}-1.x86_64.rpm", frontend.id()),
         }
     }
 }
 
+/// Keep the frontend even for an unrecognized package or a read-only AppImage.
+/// The original variants and `detect()` describe GPUI.
 pub enum Installation {
     #[cfg(unix)]
     AppImage(Result<AppImage, String>),
     Native(Package),
     #[cfg(unix)]
     Other,
+    #[cfg(unix)]
+    QmlAppImage(Result<AppImage, String>),
+    QmlNative(Package),
+    #[cfg(unix)]
+    QmlOther,
 }
 
 impl Installation {
-    #[cfg(windows)]
     pub fn detect() -> Self {
-        Self::Native(Package::Windows)
+        Self::detect_for(Frontend::Gpui)
+    }
+
+    pub(crate) fn frontend(&self) -> Frontend {
+        match self {
+            Self::QmlNative(_) => Frontend::Qml,
+            #[cfg(unix)]
+            Self::QmlAppImage(_) | Self::QmlOther => Frontend::Qml,
+            _ => Frontend::Gpui,
+        }
+    }
+
+    #[cfg(windows)]
+    fn detect_for(frontend: Frontend) -> Self {
+        match frontend {
+            Frontend::Gpui => Self::Native(Package::Windows),
+            Frontend::Qml => Self::QmlNative(Package::Windows),
+        }
     }
 
     #[cfg(unix)]
-    pub fn detect() -> Self {
-        let executable = std::env::current_exe().ok();
-        if let Some(path) = appimage_path() {
-            return Self::AppImage(path.and_then(|path| {
-                AppImage::open(path)
+    fn detect_for(frontend: Frontend) -> Self {
+        if let Some(path) = frontend.appimage_path() {
+            let image = path.and_then(|path| {
+                AppImage::open(path, frontend)
                     .map_err(|error| format!("Cannot replace the original AppImage: {error}"))
-            }));
+            });
+            return match frontend {
+                Frontend::Gpui => Self::AppImage(image),
+                Frontend::Qml => Self::QmlAppImage(image),
+            };
         }
+        Self::native(frontend, std::env::current_exe().ok().as_deref())
+    }
+
+    #[cfg(unix)]
+    fn native(frontend: Frontend, executable: Option<&Path>) -> Self {
         let marker = executable
-            .as_deref()
+            .filter(|path| path.ends_with(Path::new("bin").join(frontend.executable())))
             .and_then(Path::parent)
             .and_then(Path::parent)
-            .and_then(|prefix| fs::read(prefix.join("share/aethergate/package-format")).ok());
-        match marker.as_deref() {
-            Some(b"deb\n") => Self::Native(Package::Deb),
-            Some(b"rpm\n") => Self::Native(Package::Rpm),
-            _ => Self::Other,
+            .and_then(|prefix| {
+                fs::read(
+                    prefix
+                        .join("share")
+                        .join(frontend.id())
+                        .join("package-format"),
+                )
+                .ok()
+            });
+        let package = match marker.as_deref() {
+            Some(b"deb\n") => Package::Deb,
+            Some(b"rpm\n") => Package::Rpm,
+            _ => {
+                return match frontend {
+                    Frontend::Gpui => Self::Other,
+                    Frontend::Qml => Self::QmlOther,
+                };
+            }
+        };
+        match frontend {
+            Frontend::Gpui => Self::Native(package),
+            Frontend::Qml => Self::QmlNative(package),
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn image(&self) -> Option<&Result<AppImage, String>> {
+        match self {
+            Self::AppImage(image) | Self::QmlAppImage(image) => Some(image),
+            _ => None,
         }
     }
 
     pub fn package(&self) -> Option<Package> {
         match self {
             #[cfg(unix)]
-            Self::AppImage(_) => Some(Package::AppImage),
-            Self::Native(package) => Some(*package),
+            Self::AppImage(_) | Self::QmlAppImage(_) => Some(Package::AppImage),
+            Self::Native(package) | Self::QmlNative(package) => Some(*package),
             #[cfg(unix)]
-            Self::Other => None,
+            Self::Other | Self::QmlOther => None,
         }
     }
 }
 
 #[cfg(unix)]
 pub fn appimage_path() -> Option<Result<PathBuf, String>> {
-    // AppRun can invoke the dynamic linker explicitly. In that case /proc/self/exe
-    // points to the linker, and argv[0] still identifies the binary in the AppDir.
-    let appdir = std::env::var_os("APPDIR")?;
-    let binary = Path::new(&appdir).join("usr/bin/ffxiv-native-launcher");
-    if std::env::current_exe().ok().as_deref() != Some(&binary)
-        && std::env::args_os().next().as_deref().map(Path::new) != Some(&binary)
-    {
-        return None;
+    Frontend::Gpui.appimage_path()
+}
+
+#[cfg(unix)]
+impl Frontend {
+    pub(crate) fn appimage_path(self) -> Option<Result<PathBuf, String>> {
+        // AppRun can invoke the dynamic linker explicitly. In that case /proc/self/exe
+        // points to the linker, and argv[0] still identifies the binary in the AppDir.
+        let appdir = std::env::var_os("APPDIR")?;
+        let binary = Path::new(&appdir).join("usr/bin").join(self.executable());
+        if !binary.is_absolute() {
+            return None;
+        }
+        if std::env::current_exe().ok().as_deref() != Some(&binary)
+            && std::env::args_os().next().as_deref().map(Path::new) != Some(&binary)
+        {
+            return None;
+        }
+        Some((|| {
+            let path = std::env::var_os("APPIMAGE")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .ok_or("Aethergate could not find the original AppImage.")?;
+            path.canonicalize()
+                .map_err(|error| format!("Could not locate the original AppImage: {error}"))
+        })())
     }
-    Some((|| {
-        let path = std::env::var_os("APPIMAGE")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or("Aethergate could not find the original AppImage.")?;
-        path.canonicalize()
-            .map_err(|error| format!("Could not locate the original AppImage: {error}"))
-    })())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -158,6 +259,7 @@ struct GitHubRelease {
 
 #[derive(Clone, Debug)]
 pub struct Release {
+    frontend: Frontend,
     pub version: Version,
     pub notes: String,
     pub page: Url,
@@ -191,26 +293,27 @@ impl Release {
     }
 
     pub fn action<'a>(&'a self, installation: &'a Installation) -> UpdateAction<'a> {
+        if self.frontend != installation.frontend() {
+            return UpdateAction::Missing;
+        }
         let Some(package) = installation.package() else {
             #[cfg(unix)]
             return UpdateAction::PackageSource;
             #[cfg(windows)]
             return UpdateAction::Missing;
         };
-        let Some(asset) = self
-            .package
-            .as_ref()
-            .filter(|asset| self.downloadable() && asset.name == package.asset_name(&self.version))
-        else {
+        let Some(asset) = self.package.as_ref().filter(|asset| {
+            self.downloadable() && asset.name == package.asset_name(self.frontend, &self.version)
+        }) else {
             return UpdateAction::Missing;
         };
         #[cfg(windows)]
         return UpdateAction::Windows(asset);
         #[cfg(unix)]
-        match installation {
-            Installation::AppImage(Ok(_)) => UpdateAction::DownloadAppImage,
-            Installation::AppImage(Err(error)) => UpdateAction::ManualAppImage(error),
-            Installation::Native(Package::Deb | Package::Rpm) => {
+        match installation.image() {
+            Some(Ok(image)) if image.frontend == self.frontend => UpdateAction::DownloadAppImage,
+            Some(Err(error)) => UpdateAction::ManualAppImage(error),
+            None if matches!(package, Package::Deb | Package::Rpm) => {
                 let name = &asset.name;
                 let command = if package == Package::Deb {
                     "sudo apt install"
@@ -223,7 +326,7 @@ impl Release {
                     install: format!("{command} './{name}'"),
                 }
             }
-            _ => UpdateAction::PackageSource,
+            _ => UpdateAction::Missing,
         }
     }
 }
@@ -299,6 +402,7 @@ fn stable_version(release: &GitHubRelease) -> Option<Version> {
 fn release_details(
     release: GitHubRelease,
     version: Version,
+    frontend: Frontend,
     package: Option<Package>,
 ) -> Result<Release, String> {
     let base = format!("{GITHUB}/{REPO}/releases");
@@ -321,9 +425,10 @@ fn release_details(
         Ok((asset.size > 0 && asset.state == "uploaded").then(|| asset.clone()))
     };
     Ok(Release {
+        frontend,
         package: if cfg!(target_arch = "x86_64") {
             package
-                .map(|format| asset(&format.asset_name(&version)))
+                .map(|format| asset(&format.asset_name(frontend, &version)))
                 .transpose()?
                 .flatten()
         } else {
@@ -336,12 +441,16 @@ fn release_details(
     })
 }
 
-fn check(package: Option<Package>) -> Result<Option<Release>, String> {
+fn check(frontend: Frontend, package: Option<Package>) -> Result<Option<Release>, String> {
     let installed = Version::parse(INSTALLED_VERSION).map_err(|error| error.to_string())?;
-    check_since(&installed, package)
+    check_since(&installed, frontend, package)
 }
 
-fn check_since(installed: &Version, package: Option<Package>) -> Result<Option<Release>, String> {
+fn check_since(
+    installed: &Version,
+    frontend: Frontend,
+    package: Option<Package>,
+) -> Result<Option<Release>, String> {
     let client = client()?;
     let mut latest: Option<(Version, GitHubRelease)> = None;
     for page in 1..=20 {
@@ -365,7 +474,7 @@ fn check_since(installed: &Version, package: Option<Package>) -> Result<Option<R
         if last_page {
             return match latest {
                 Some((version, release)) if version.cmp_precedence(installed).is_gt() => {
-                    release_details(release, version, package).map(Some)
+                    release_details(release, version, frontend, package).map(Some)
                 }
                 Some(_) => Ok(None),
                 None => Err("No stable Aethergate releases are currently available.".into()),
@@ -399,15 +508,16 @@ impl From<Metadata> for FileIdentity {
 }
 
 #[cfg(unix)]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AppImage {
     pub path: PathBuf,
+    frontend: Frontend,
     identity: FileIdentity,
 }
 
 #[cfg(unix)]
 impl AppImage {
-    fn open(path: PathBuf) -> io::Result<Self> {
+    fn open(path: PathBuf, frontend: Frontend) -> io::Result<Self> {
         let mut file = open_image(&path)?;
         let metadata = file.metadata()?;
         if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } {
@@ -418,6 +528,7 @@ impl AppImage {
         verify_image_type(&mut file)?;
         Ok(Self {
             path,
+            frontend,
             identity: metadata.into(),
         })
     }
@@ -536,7 +647,10 @@ fn download(
     let (Some(asset), Some(sums)) = (&release.package, &release.sums) else {
         return Err("The AppImage or SHA256SUMS is unavailable. Try again later.".into());
     };
-    if asset.name != Package::AppImage.asset_name(&release.version) || sums.size > SUMS_LIMIT {
+    if release.frontend != target.frontend
+        || asset.name != Package::AppImage.asset_name(target.frontend, &release.version)
+        || sums.size > SUMS_LIMIT
+    {
         return Err("The GitHub release has unexpected AppImage metadata.".into());
     }
     target
@@ -746,13 +860,14 @@ impl Staged {
 mod tests {
     #[cfg(unix)]
     mod desktop_integration;
+    mod identity;
 
     use super::*;
 
     #[cfg(unix)]
     const ORIGINAL: &[u8] = b"\x7fELF\0\0\0\0AI\x02original";
     #[cfg(unix)]
-    const UPDATED: &[u8] = b"\x7fELF\0\0\0\0AI\x02updated";
+    pub(super) const UPDATED: &[u8] = b"\x7fELF\0\0\0\0AI\x02updated";
 
     fn github_release(tag: &str) -> GitHubRelease {
         GitHubRelease {
@@ -797,7 +912,7 @@ mod tests {
         let package = Package::Windows;
         #[cfg(unix)]
         let package = Package::AppImage;
-        let name = package.asset_name(&version);
+        let name = package.asset_name(Frontend::Gpui, &version);
         let url = format!("{GITHUB}/{REPO}/releases/download/v1.10.0/{name}");
         let asset = |url: &str| Asset {
             name: name.clone(),
@@ -807,7 +922,8 @@ mod tests {
         };
         let mut release = github_release("v1.10.0");
         release.assets.push(asset(&url));
-        let result = release_details(release, version.clone(), Some(package)).unwrap();
+        let result =
+            release_details(release, version.clone(), Frontend::Gpui, Some(package)).unwrap();
         assert_eq!(result.package.as_ref().unwrap().size, 500);
         assert!(!result.downloadable());
 
@@ -815,12 +931,12 @@ mod tests {
         release
             .assets
             .push(asset(&url.replace("v1.10.0", "v1.9.0")));
-        assert!(release_details(release, version.clone(), Some(package)).is_err());
+        assert!(release_details(release, version.clone(), Frontend::Gpui, Some(package)).is_err());
 
         let mut release = github_release("v1.10.0");
         release.html_url =
             Url::parse("https://github.com/other/repo/releases/tag/v1.10.0").unwrap();
-        assert!(release_details(release, version, Some(package)).is_err());
+        assert!(release_details(release, version, Frontend::Gpui, Some(package)).is_err());
     }
 
     #[cfg(all(unix, target_arch = "x86_64"))]
@@ -831,7 +947,7 @@ mod tests {
             (Package::Rpm, "sudo dnf install"),
             (Package::Deb, "sudo apt install"),
         ] {
-            let name = package.asset_name(&version);
+            let name = package.asset_name(Frontend::Gpui, &version);
             let mut source = github_release("v1.10.0");
             for file in [name.as_str(), "SHA256SUMS"] {
                 source.assets.push(Asset {
@@ -844,7 +960,8 @@ mod tests {
                     state: "uploaded".into(),
                 });
             }
-            let release = release_details(source, version.clone(), Some(package)).unwrap();
+            let release =
+                release_details(source, version.clone(), Frontend::Gpui, Some(package)).unwrap();
             let installation = Installation::Native(package);
             let UpdateAction::NativePackage {
                 verify, install, ..
@@ -908,15 +1025,15 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn fake_image(root: &Path) -> AppImage {
+    pub(super) fn fake_image(root: &Path) -> AppImage {
         let path = root.join("Installed copy.AppImage");
         fs::write(&path, ORIGINAL).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
-        AppImage::open(path).unwrap()
+        AppImage::open(path, Frontend::Gpui).unwrap()
     }
 
     #[cfg(unix)]
-    fn stage(target: AppImage, bytes: &[u8]) -> Staged {
+    pub(super) fn stage(target: AppImage, bytes: &[u8]) -> Staged {
         let directory = tempfile::tempdir_in(target.path.parent().unwrap()).unwrap();
         fs::write(directory.path().join("previous.AppImage"), bytes).unwrap();
         Staged {
@@ -1003,7 +1120,7 @@ mod tests {
         let package = Package::AppImage;
         let mut release = github_release("v1.0.0");
         for (name, size) in [
-            (package.asset_name(&version), u64::MAX),
+            (package.asset_name(Frontend::Gpui, &version), u64::MAX),
             ("SHA256SUMS".into(), 250),
         ] {
             release.assets.push(Asset {
@@ -1016,7 +1133,7 @@ mod tests {
                 state: "uploaded".into(),
             });
         }
-        let release = release_details(release, version, Some(package)).unwrap();
+        let release = release_details(release, version, Frontend::Gpui, Some(package)).unwrap();
         let Err(error) = download(&release, target.clone(), |_| {}) else {
             panic!("download unexpectedly succeeded");
         };
@@ -1030,9 +1147,13 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[ignore = "downloads the latest official x86-64 AppImage from GitHub"]
     fn live_appimage_download() {
-        let release = check_since(&Version::new(0, 0, 0), Some(Package::AppImage))
-            .unwrap()
-            .unwrap();
+        let release = check_since(
+            &Version::new(0, 0, 0),
+            Frontend::Gpui,
+            Some(Package::AppImage),
+        )
+        .unwrap()
+        .unwrap();
         let root = tempfile::tempdir().unwrap();
         let target = fake_image(root.path());
         let mut bytes = 0;

@@ -7,7 +7,7 @@ use std::{
 
 use crate::{Edition, LauncherConfig, integrated};
 
-use crate::{install, update};
+use crate::{install, update::Frontend};
 
 const BINARY: &str = "XIVLauncher.Core";
 const HOOK: &[u8] = include_bytes!("../../../../packaging/xlm/aethergate.sh");
@@ -65,8 +65,18 @@ pub fn validate_source(directory: &Path) -> Result<(), String> {
 }
 
 impl Request {
-    /// The caller presents the source and destination and obtains approval before calling this.
+    /// Install after approval, using GPUI as the Steam bridge if needed.
     pub fn install(self) -> Result<Option<PathBuf>, String> {
+        self.install_for(Frontend::Gpui)
+    }
+
+    /// Install after approval, using the QML executable or its original AppImage
+    /// for a new Steam bridge. Existing working bridges are shared.
+    pub fn install_for_qml(self) -> Result<Option<PathBuf>, String> {
+        self.install_for(Frontend::Qml)
+    }
+
+    fn install_for(self, frontend: Frontend) -> Result<Option<PathBuf>, String> {
         if !cfg!(target_arch = "x86_64") {
             return Err("The supported companion build targets x86-64 Linux.".into());
         }
@@ -80,10 +90,7 @@ impl Request {
                 Ok(Some(directory.keep().join(BINARY)))
             }
             Target::Steam(tool) => {
-                let bridge = match update::appimage_path() {
-                    Some(path) => Bridge::AppImage(path?),
-                    None => Bridge::Native(env::current_exe().map_err(|error| error.to_string())?),
-                };
+                let bridge = Bridge::detect(frontend)?;
                 install_steam(
                     &tool,
                     self.source.as_deref(),
@@ -110,6 +117,23 @@ fn verify(path: &Path, edition: Edition, steam_trial: bool) -> Result<(), String
 enum Bridge {
     Native(PathBuf),
     AppImage(PathBuf),
+}
+
+impl Bridge {
+    fn detect(frontend: Frontend) -> Result<Self, String> {
+        if let Some(path) = frontend.appimage_path() {
+            return path.map(Self::AppImage);
+        }
+        let program = env::current_exe().map_err(|error| error.to_string())?;
+        // Do not pin another frontend or the dynamic linker as a native bridge.
+        if program.file_name() != Some(frontend.executable().as_ref()) {
+            return Err(format!(
+                "Could not identify the {} executable for the Steam bridge.",
+                frontend.name()
+            ));
+        }
+        Ok(Self::Native(program))
+    }
 }
 
 fn stage_publish(source: &Path, data: &Path) -> Result<tempfile::TempDir, String> {

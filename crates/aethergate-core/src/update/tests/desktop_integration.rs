@@ -6,7 +6,66 @@ const LINK: &str = "ffxiv-native-launcher/appimage/aethergate";
 const TEMPLATE: &str = include_str!("../../../../../packaging/aethergate.desktop");
 
 fn register(image: &Path, data: &Path) {
-    desktop::integrate(image, data, data.parent(), std::iter::empty()).unwrap();
+    desktop::integrate(
+        Frontend::Gpui,
+        image,
+        data,
+        data.parent(),
+        std::iter::empty(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn qml_and_gpui_keep_separate_visible_shortcuts_and_links() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("share");
+    let gpui = fake_image(root.path());
+    let qml = root.path().join("renamed.AppImage");
+    fs::copy(&gpui.path, &qml).unwrap();
+    let entry = data.join("applications/aethergate-qml.desktop");
+    let link = data.join("aethergate-qml/appimage/aethergate-qml");
+    let register_qml = |path: &Path| {
+        desktop::integrate(Frontend::Qml, path, &data, None, std::iter::empty()).unwrap()
+    };
+
+    register(&gpui.path, &data);
+    let original = fs::read_to_string(data.join(ENTRY)).unwrap();
+    register_qml(&qml);
+    let shortcut = fs::read_to_string(&entry).unwrap();
+    for key in [
+        "Name=Aethergate QML",
+        "Icon=aethergate-qml",
+        "StartupWMClass=aethergate-qml",
+        "X-Aethergate-QML-AppImage=true",
+    ] {
+        assert!(shortcut.lines().any(|line| line == key));
+    }
+    for suffix in ["", " --launch", " --offline"] {
+        assert!(shortcut.lines().any(|line| line.starts_with("Exec=")
+            && line.ends_with(&format!("\"{}\"{suffix}", link.display()))));
+    }
+    assert!(!shortcut.contains("NoDisplay"));
+    assert!(
+        data.join("icons/hicolor/scalable/apps/aethergate-qml.svg")
+            .is_file()
+    );
+    let moved = root.path().join("moved.AppImage");
+    fs::rename(&qml, &moved).unwrap();
+    register_qml(&moved);
+    register(&gpui.path, &data);
+    assert_eq!(fs::read_link(&link).unwrap(), moved);
+    assert_eq!(fs::read_link(data.join(LINK)).unwrap(), gpui.path);
+    assert_eq!(fs::read_to_string(&entry).unwrap(), shortcut);
+    assert_eq!(fs::read_to_string(data.join(ENTRY)).unwrap(), original);
+
+    // Neither frontend may claim the other one's marked file under its own ID.
+    fs::write(&entry, &original).unwrap();
+    fs::write(data.join(ENTRY), &shortcut).unwrap();
+    register_qml(&moved);
+    register(&gpui.path, &data);
+    assert_eq!(fs::read_to_string(&entry).unwrap(), original);
+    assert_eq!(fs::read_to_string(data.join(ENTRY)).unwrap(), shortcut);
 }
 
 #[test]
@@ -52,7 +111,7 @@ fn stable_shortcut_follows_repeated_replacements_and_survives_failed_updates() {
     assert_eq!(fs::read(&link).unwrap(), ORIGINAL);
 
     for _ in 0..2 {
-        let current = AppImage::open(image.path.clone()).unwrap();
+        let current = AppImage::open(image.path.clone(), Frontend::Gpui).unwrap();
         let backup = stage(current, UPDATED).install().unwrap();
         // The menu works even if we exit before post-install repair.
         assert_eq!(fs::read(&link).unwrap(), UPDATED);
@@ -144,7 +203,14 @@ fn leaves_native_managed_and_unrecognized_desktop_files_alone() {
     fs::create_dir_all(system.join("applications")).unwrap();
     fs::write(system.join(ENTRY), TEMPLATE).unwrap();
     let data = root.path().join("share");
-    desktop::integrate(&image.path, &data, None, std::iter::once(system.clone())).unwrap();
+    desktop::integrate(
+        Frontend::Gpui,
+        &image.path,
+        &data,
+        None,
+        std::iter::once(system.clone()),
+    )
+    .unwrap();
     assert!(!data.exists());
 
     fs::create_dir_all(data.join("applications")).unwrap();
@@ -194,7 +260,9 @@ fn failed_repair_leaves_existing_shortcut_and_regular_files_intact() {
     fs::write(data.join(ENTRY), TEMPLATE).unwrap();
     fs::create_dir_all(data.join(LINK).parent().unwrap()).unwrap();
     fs::write(data.join(LINK), "user file").unwrap();
-    assert!(desktop::integrate(&image.path, &data, None, std::iter::empty()).is_err());
+    assert!(
+        desktop::integrate(Frontend::Gpui, &image.path, &data, None, std::iter::empty()).is_err()
+    );
     assert_eq!(fs::read_to_string(data.join(ENTRY)).unwrap(), TEMPLATE);
     assert_eq!(fs::read_to_string(data.join(LINK)).unwrap(), "user file");
 }
