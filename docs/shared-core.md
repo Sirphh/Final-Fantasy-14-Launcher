@@ -1,6 +1,6 @@
 # Shared launcher backend
 
-Aethergate is a Rust 2024 workspace. The packaged [GPUI](../apps/gpui/) launcher and the independently buildable [Qt Quick application](../apps/qml/README.md) both link [aethergate-core](../crates/aethergate-core/) directly. The library has no windowing dependency, event loop, daemon, or frontend IPC protocol.
+Aethergate is a Rust 2024 workspace. The stable [GPUI](../apps/gpui/) launcher and the experimental [Qt Quick application](../apps/qml/README.md) have [separate packages](packaging.md) and both link [aethergate-core](../crates/aethergate-core/) directly. The library has no windowing dependency, event loop, daemon, or frontend IPC protocol.
 
 ## Build boundaries
 
@@ -25,7 +25,7 @@ Before extraction, the root library provided settings, command planning, and the
 
 At the pre-refactor revision `1e11bcb`, the default Linux test run passed 96 tests and skipped two opt-in live checks. The no-default-features run covered only 25 tests. Formatting, Clippy, both debug builds and seven release-tool tests passed. The standalone core suite now also exercises diagnostics, installation and setup, sessions, updater safety and public content without GPUI.
 
-CI tests Linux and Windows. Release preparation updates the shared version before the platform jobs build the same candidate. The Linux action stages the binary into AppImage, DEB and RPM layouts. The Windows action checks the executable resource and runs offline startup checks. Both actions use the root lockfile and target directory. Publication still depends on the check and both packaging jobs.
+CI tests the core, each frontend and Windows in independent jobs. Release preparation updates the shared version before the package jobs build the same candidate. The Linux action runs once per frontend and stages its binary into AppImage, DEB and RPM layouts. The Windows action checks the GPUI executable. Publication depends on every check and package job. See [packages and releases](packaging.md).
 
 Rust consumers should change their dependency to `aethergate-core.workspace = true`. Replace `ffxiv_native_launcher::core` imports with `aethergate_core` and use `aethergate_core::integrated` for the protocol. GPUI retains its executable, CLI flags, config directories, caches, desktop ID and release asset names.
 
@@ -90,10 +90,11 @@ Use the [frontend-specific identity APIs](qml-identity.md) for package selection
 ## Frontend migration checklist
 
 - [x] Extract backend services and fixtures, keep the GPUI binary and CLI, and validate the backend without GUI dependencies.
-- [x] Keep a single workspace version and update release validation for every member. Packaging continues to target the existing executable.
+- [x] Keep a single workspace version and update release validation for every member. GPUI packages keep the existing executable and names.
 - [x] Migrate GPUI to checked, ordered preference saves, worker startup, shared setup and installation checks, launch policy, update actions and public feed state.
 - [x] Add an explicit QML package with inherited version, local Qt dependencies, session and update handling, and isolated Qt tests.
 - [x] Separate package and desktop identities, binary paths, asset selection and shortcut repair. Test cross-frontend rejection.
-- [ ] Before QML distribution, complete the [manual platform and real-service checks](../apps/qml/README.md#manual-verification-before-distribution) and coordinate packaging. Concurrent external Play needs separate arbitration before simultaneous clients can be supported.
+- [x] Build separate, coexisting packages for both frontends and check their names against the updater.
+- [ ] Before promoting QML from experimental, complete the [manual platform and real-service checks](../apps/qml/README.md#manual-verification-before-distribution). Concurrent external Play needs separate arbitration before simultaneous clients can be supported.
 
 Run the [local checks](../README.md#local-checks) plus `python3 .github/scripts/release.py check` and `python3 -B -m unittest discover -s .github/scripts`. The release script expects explicit member directories, inherited versions and one matching local lock entry per member. Keep the vendored [xattr override](../vendor/README.md) at the workspace root.

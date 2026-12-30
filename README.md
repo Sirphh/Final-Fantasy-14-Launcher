@@ -2,6 +2,8 @@
 
 A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts expansion artwork, Lodestone headlines and featured events beside the launch panel. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
 
+**Aethergate** is the stable launcher. **Aethergate QML** is an experimental alternative built with Qt Quick for Linux. Both come with every release, use the same settings and can be installed together. Start with Aethergate unless you want to help test the Qt version.
+
 ![Aethergate Home on Linux with Dawntrail artwork and Lodestone news](docs/home.png)
 
 ## Start
@@ -22,9 +24,11 @@ Choose the edition linked to your account in the **Setup wizard**.
 
 Your selected launcher handles credentials, MFA, patching and game startup. Settings live in `%APPDATA%\ffxiv-native-launcher\config.toml` and caches under `%LOCALAPPDATA%\ffxiv-native-launcher`. Use **Settings → Aethergate updates** to check for a newer stable version. Download and verify the new executable, close Aethergate, then replace the previous file. Update any shortcuts if the filename changes.
 
+The experimental QML launcher has no Windows build yet.
+
 ### Linux x86-64
 
-Download the x86-64 package for your Linux distribution from [GitHub Releases](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases). In your download directory, replace `<version>` with the version in the filename.
+Download the x86-64 package for your Linux distribution from [GitHub Releases](https://github.com/Sirphh/Final-Fantasy-14-Launcher/releases). In your download directory, replace `<version>` with the version in the filename. The packages in this table have no `QML` in their names.
 
 | Format | Install or run |
 | --- | --- |
@@ -33,6 +37,18 @@ Download the x86-64 package for your Linux distribution from [GitHub Releases](h
 | **Fedora** | Run `sudo dnf install ./aethergate-<version>-1.x86_64.rpm`, then open **Aethergate** from the desktop menu. |
 
 The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configuration, and XKB keyboard layout data. The `SHA256SUMS` release asset contains the SHA-256 hash for each package.
+
+### Experimental QML launcher
+
+**Aethergate QML** needs Debian 12, Ubuntu 24.04, Fedora 44 or a newer release, and OpenGL. It has not been tested with a real account or game session.
+
+| Format | Install or run |
+| --- | --- |
+| **AppImage** | Run `chmod +x Aethergate-QML-<version>-x86_64.AppImage`, then `./Aethergate-QML-<version>-x86_64.AppImage`. Qt is included. |
+| **Debian / Ubuntu** | Run `sudo apt install ./aethergate-qml_<version>-1_amd64.deb`. Qt comes from your distribution. On Ubuntu, enable the **universe** repository. |
+| **Fedora** | Run `sudo dnf install ./aethergate-qml-<version>-1.x86_64.rpm`. Qt comes from your distribution. |
+
+Open **Aethergate QML** from the desktop menu, or run `aethergate-qml`. It has its own menu entry, updates and command, and takes the same `--launch` and `--offline` options. Installing, updating or removing it leaves Aethergate alone. The two share your settings and caches, so use one at a time to play, set up or update. If something goes wrong, go back to Aethergate with your settings intact. [Package details and limitations](docs/packaging.md)
 
 ### Linux updates and setup
 
@@ -45,11 +61,15 @@ The AppImage uses the host’s Vulkan, Wayland or X11, fonts and font configurat
 
 At window startup and after a successful replacement, Aethergate repairs the user’s `applications/aethergate.desktop` and its Play and Offline actions under `$XDG_DATA_HOME` (default `~/.local/share`). They use a stable symlink at `ffxiv-native-launcher/appimage/aethergate` under the same directory. Opening the updater’s backup leaves that link alone. Recognized older shortcuts remain available to pins by desktop ID but stay hidden from the menu. Aethergate leaves system packages and external managers’ entries alone. If a manager owns the visible shortcut, use that manager to move or repair its copy. A pin saved as a literal file path may need to be pinned again.
 
-To build from source, run:
+Aethergate QML does the same with its own `aethergate-qml.desktop` and link. Each launcher only offers its own packages and repairs its own shortcut.
+
+To build from source, install the [build requirements](#linux-requirements) and run:
 
 ```sh
-cargo build --locked --release
+cargo build --locked --release                    # Aethergate, no Qt needed
 ./target/release/ffxiv-native-launcher
+cargo build --locked --release -p aethergate-qml  # Aethergate QML, needs the Qt 6 SDK
+./target/release/aethergate-qml
 ```
 
 On first launch, the **Setup wizard** looks for Steam, Wine, Proton, XIVLauncher.Core, and the Aethergate companion. Choose your edition and account type, then review the recommended launcher and any installation steps. **Skip setup** takes you to Home. You can reopen the wizard from **Settings → Setup wizard**. Opening or closing it leaves existing settings intact. Apply reviewed launch changes to keep your other preferences.
@@ -124,7 +144,8 @@ Turn off automatic closing to choose **Stay open** or **Minimize**. **Restore on
 ### Linux requirements
 
 - Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for Lodestone news and world status. Character profiles use the launcher's built-in HTTPS client.
-- For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree.
+- For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree. Qt is not required.
+- Building Aethergate QML needs Rust, a C++17 compiler and Qt 6.4 or later instead of the headers above. On Debian/Ubuntu install `qt6-base-dev`, `qt6-declarative-dev`, `qt6-wayland` and the `qml6-module-*` packages listed in the [Qt build guide](apps/qml/README.md#build-and-run). On Fedora install `gcc-c++`, `qt6-qtbase-devel`, `qt6-qtdeclarative-devel` and `qt6-qtwayland`.
 - Steam + Proton, Wine, or XIVLauncher.Core/XLM is needed **only for the corresponding route**. Run the launcher and installer as your normal user.
 
 ### Optional desktop menu entry
@@ -135,6 +156,14 @@ With `~/.local/bin` on the desktop session's `PATH`, from the project root run:
 install -Dm755 target/release/ffxiv-native-launcher ~/.local/bin/ffxiv-native-launcher
 install -Dm644 assets/crystal.svg ~/.local/share/icons/hicolor/scalable/apps/aethergate.svg
 install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aethergate.desktop
+```
+
+For Aethergate QML, use the matching names.
+
+```sh
+install -Dm755 target/release/aethergate-qml ~/.local/bin/aethergate-qml
+install -Dm644 assets/crystal.svg ~/.local/share/icons/hicolor/scalable/apps/aethergate-qml.svg
+install -Dm644 packaging/aethergate-qml.desktop ~/.local/share/applications/aethergate-qml.desktop
 ```
 
 ## Preferences & troubleshooting
@@ -152,11 +181,11 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Development
 
-The workspace contains the shared Rust backend in `crates/aethergate-core` and the shipping GPUI frontend in `apps/gpui`. The [Qt Quick frontend](apps/qml/README.md) builds separately with `cargo build --locked -p aethergate-qml` and requires Qt 6. See the [shared API and frontend migration guide](docs/shared-core.md) for module ownership, event handling, configuration and packaging boundaries.
+The workspace contains the shared Rust backend in `crates/aethergate-core`, the stable GPUI frontend in `apps/gpui`, and the experimental [Qt Quick frontend](apps/qml/README.md) in `apps/qml`. Each frontend builds without the other’s toolkit. [Packages and releases](docs/packaging.md) covers package names, runtime dependencies, automation and the updater contract. See the [shared API and frontend migration guide](docs/shared-core.md) for module ownership, event handling, configuration and packaging boundaries.
 
 ### Version numbers
 
-The root `[workspace.package].version` in `Cargo.toml` is the source of truth. The release workflow updates every workspace member’s entry in `Cargo.lock` and builds all packages from that commit. The version appears in **Settings → Aethergate updates** and in `ffxiv-native-launcher --version`. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
+The root `[workspace.package].version` in `Cargo.toml` is the source of truth. The release workflow updates every workspace member’s entry in `Cargo.lock` and builds all packages from that commit. Both frontends always share it. The version appears in **Settings → Aethergate updates** and in the `--version` output of both launchers. DEB and RPM filenames use the Cargo version, while their package metadata uses `~beta.N` or `~rc.N` so the package manager sorts them before the final version.
 
 | Bump | From stable `0.2.1` | From pre-release `0.3.0-beta.2` |
 | --- | --- | --- |
@@ -170,12 +199,12 @@ Patch releases fix existing behavior, minor releases add compatible features, an
 
 1. Merge the changes you want to ship into the default `main` branch. Check that CI passes.
 2. Open **Actions → Publish Release → Run workflow**, select **main**, and choose a bump and channel. Optional notes accept Markdown.
-3. Leave **Dry run** checked for a rehearsal. It prepares a local candidate commit, runs the full check and packaging pipeline, and uploads run artifacts. Review the generated notes in the source artifact and test the packages in the Linux and Windows artifacts.
-4. Start a fresh run with **Dry run** unchecked to publish. If the `release` environment requires approval, review the run before approving it. The workflow pushes the verified commit and matching `v<version>` tag together, then creates a draft. It publishes after verifying the Windows executable, all three Linux packages and `SHA256SUMS` against GitHub's uploaded asset digests.
+3. Leave **Dry run** checked for a rehearsal. It prepares a local candidate commit, runs the full check and packaging pipeline, and uploads run artifacts. The **assemble** job fails unless every package of both frontends is present and matches its checksum. Review the generated notes in the source artifact and test the packages in the `aethergate-release` artifact.
+4. Start a fresh run with **Dry run** unchecked to publish. If the `release` environment requires approval, review the run before approving it. The workflow pushes the verified commit and matching `v<version>` tag together, then creates a draft. It publishes after verifying the Windows executable, all six Linux packages and `SHA256SUMS` against GitHub's uploaded asset digests. A failed build of either frontend stops the release.
 
 Conventional Commit subjects and descriptive commit subjects automatically populate Added, Changed, Fixed, Security, and Removed, while empty categories are omitted. Use `!` for a breaking change. Keep build, CI, tests, and routine dependency maintenance in internal commit types or scopes. Add public notes for additional release highlights. Pre-release notes cover changes since the previous version tag. Stable notes cover changes since the previous stable tag, including changes introduced during beta and RC builds.
 
-**CI** checks Linux and Windows on pushes and pull requests. **Linux release packages** and **Windows release executable** build the selected ref on demand and run on pull requests that change their packaging. They upload workflow artifacts only. To check a published Windows build, run **Windows release executable** with **Test the published executable** checked on a ref with the matching Cargo version. It verifies the checksum and opens and closes Setup and Home offline on a Windows runner. **Publish Release** builds both platforms in parallel from the same candidate commit and calls the same packaging actions directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
+**CI** runs independent lint, core, GPUI, QML and Windows jobs on pushes and pull requests. **Linux release packages** and **Windows release executable** build the selected ref on demand and run on pull requests that change their packaging. They upload workflow artifacts only. To check a published Windows build, run **Windows release executable** with **Test the published executable** checked on a ref with the matching Cargo version. It verifies the checksum and opens and closes Setup and Home offline on a Windows runner. **Publish Release** builds both frontends and platforms in parallel from the same candidate commit and calls the same packaging actions directly, so it works even when GitHub suppresses events from a release created with `GITHUB_TOKEN`.
 
 ### Repository settings
 
@@ -187,7 +216,7 @@ Conventional Commit subjects and descriptive commit subjects automatically popul
 ### Recover a failed release
 
 - If the push step failed, check whether `main` advanced or a branch or tag rule rejected the push. The Git update is atomic. Once the issue is resolved, start a fresh run from current `main` if the candidate tag is absent.
-- If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its Linux, Windows and source artifacts, place the four packages together, append `SHA256SUMS.windows` to the Linux `SHA256SUMS`, and run `sha256sum --check --strict SHA256SUMS` in the package directory. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload the Windows executable, AppImage, DEB, RPM, and `SHA256SUMS` from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
+- If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its `aethergate-release` and source artifacts, and check out the tag. Run `python3 .github/scripts/release.py verify <package directory>`, which requires exactly the seven packages and a matching `SHA256SUMS`. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload all eight files from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
 - If the artifact expired or the source or checksums cannot be verified, rebuild from the existing tag using **Linux release packages** and **Windows release executable** or leave the failed version unpublished and release a new version. Do not move or reuse a tag. If the release is already public, inspect its assets and channel flags before taking further action.
 
 ### Local checks
@@ -201,7 +230,10 @@ cargo test --locked                                  # no game, desktop, or acco
 cargo test --locked live_fetch -- --ignored          # optional; contacts the real public news service
 cargo test --locked live_appimage_download -- --ignored  # optional; downloads and verifies the official AppImage
 cargo test --locked --no-default-features             # backend only, without GPUI
+bash .github/scripts/check.sh qml                     # QML checks, needs the Qt 6 SDK
 ```
+
+`check.sh` also takes `lint`, `core` or `gpui` and runs the same suites as CI. `lint` needs `shellcheck` and `desktop-file-validate`.
 
 `cargo test --locked desktop_integration` covers shortcut migration, repeated replacements, interrupted updates, rollback and coexistence with native and managed entries. In an isolated desktop session, a patched 0.3.0 AppImage updated to the published 0.3.1 through Config. Direct launch and both desktop IDs opened 0.3.1, with one visible menu item. KDE and GIO resolved the shortcut, and KWin reported the Wayland app ID `aethergate`.
 

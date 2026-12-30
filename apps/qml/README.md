@@ -3,14 +3,16 @@
 This is the `aethergate-qml` desktop application. It links
 [`aethergate-core`](../../docs/shared-core.md) directly. Cargo builds its Rust
 adapter, CXX-Qt bindings, small C++ host, Qt Quick pages and bundled images
-together. GPUI remains the packaged launcher.
+together. This frontend is **experimental**. GPUI is the stable launcher.
+Releases include [separate packages](../../docs/packaging.md) for each.
 
 ## Build and run
 
 Use a current stable Rust toolchain with edition 2024 support, a C++17 compiler
-compatible with the Qt SDK, and Qt 6 development tools. Qt 6.5 or later is
-recommended. The tested combination was Rust 1.100.0, CXX-Qt 0.10.0 and Qt
-6.12.1 on x86-64 Linux.
+compatible with the Qt SDK, and Qt 6 development tools. Qt 6.4 is the oldest
+supported version. CI tests it and Fedora's current Qt. The verified range is
+Qt 6.4.2 to 6.12.1 with Rust 1.100.0 and CXX-Qt 0.10.0 on x86-64 Linux.
+Avoid newer QML APIs, such as calling `click()` on a button, which needs 6.8.
 
 Install Qt Base and Qt Declarative, including `qmake6`, `moc`, `rcc`, Quick,
 QML and Quick Controls 2. The runtime needs the QtQuick, Window, Layouts,
@@ -18,7 +20,18 @@ Controls (Basic), Templates and Dialogs QML modules, PNG and JPEG support,
 and a platform plugin. On Linux install the Wayland and XCB plugins for
 their respective sessions. Distributions that split QML imports into separate
 packages require those runtime packages even when the compiler finds Qt.
-A desktop portal and a platform theme can supply the native file chooser.
+On Debian and Ubuntu this covers the build, the application and its tests.
+
+```sh
+sudo apt install qt6-base-dev qt6-declarative-dev qt6-wayland \
+  qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-workerscript \
+  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+  qml6-module-qtquick-layouts qml6-module-qtquick-templates \
+  qml6-module-qtquick-window qml6-module-qttest
+```
+
+Without a portal or theme, Qt draws its own file chooser. That needs
+`Qt.labs.folderlistmodel`. A desktop portal and a platform theme can supply the native file chooser.
 Install `curl` on Linux for the public news, patch and world feeds. The core
 uses its own HTTPS client for character profiles and launcher updates.
 
@@ -86,7 +99,7 @@ cross-process lock.
 | Sign-in and patches | The [Linux companion](../../docs/integrated-sign-in.md) owns login, keyring access, patching and downloads. QML presents account and OTP prompts, cancellation, stage, rate, bytes remaining and ETA. External routes handle their own login and patch UI. |
 | Activity | The in-memory log keeps up to 100 fixed session and operation labels. Copy launch report uses the core's allowlisted diagnostics. Neither action uploads data. |
 | Home and public content | Existing artwork and eight themes are bundled. The core decodes custom pictures and public images. Qt receives local image handles. News, patch notes, worlds, pins and character profiles use the shared services and caches. |
-| Updates | The shared QML updater checks at startup when enabled and on request. It exposes release notes and package actions. AppImage replacement requires a verified download and explicit confirmation. Existing release jobs only produce GPUI packages. See [package identities](../../docs/qml-identity.md). |
+| Updates | The shared QML updater checks at startup when enabled and on request. It exposes release notes and package actions. AppImage replacement requires a verified download and explicit confirmation. See [package identities](../../docs/qml-identity.md). |
 
 The [CXX-Qt bridge](src/bridge.rs) publishes five read-only, independently
 notified JSON sections on one QObject. QML sends actions and local URLs
@@ -112,7 +125,8 @@ qmllint -W 0 -I apps/qml/tooling -i apps/qml/ui/qmldir apps/qml/ui/*.qml
 cargo test --locked --workspace
 ```
 
-Use the Qt SDK's `qmllint` if the tool is outside PATH. On Linux the UI tests
+`bash .github/scripts/check.sh qml` runs the QML suite used by CI. Use
+`qmllint` from Qt 6.8 or later. Use the Qt SDK's copy if the tool is outside PATH. On Linux the UI tests
 start isolated processes with temporary homes, cached fixtures, private
 sockets and stub launchers. The default offscreen tests use Qt's software
 renderer. To repeat them on an actual display, choose the platform and
@@ -150,6 +164,6 @@ cargo test --locked -p aethergate-qml live_public_content -- --ignored --nocaptu
   offline fallback with real cached data.
 - Build on native Windows and check Steam, Square Enix and XIVLauncher,
   window actions, file dialogs and the matching executable update flow.
-- When QML packages exist, verify a complete release check, download,
+- After the first release with QML packages, verify a complete check, download,
   checksum failure, discard, AppImage replacement, backup and shortcut
   repair on a disposable installation. Confirm that GPUI shortcuts stay intact.

@@ -15,14 +15,14 @@ selection and download reject the other frontend's package.
 | User desktop entry | `applications/aethergate-qml.desktop` |
 | Stable AppImage link under the user data root | `aethergate-qml/appimage/aethergate-qml` |
 | AppImage | `Aethergate-QML-{version}-x86_64.AppImage` |
-| Windows | `Aethergate-QML-{version}-windows-x86_64.exe` |
+| Windows (reserved, not published) | `Aethergate-QML-{version}-windows-x86_64.exe` |
 | Debian | `aethergate-qml_{version}-1_amd64.deb` |
 | RPM | `aethergate-qml-{version}-1.x86_64.rpm` |
 
 The existing GitHub releases and SHA256SUMS are the source for both clients.
 A source build can check stable releases and display notes. In-place updates
 require a recognized AppImage and a matching published asset with its checksum.
-Current release jobs only build GPUI. No QML package is published by this change.
+[Release jobs](packaging.md) build the Linux packages above beside the GPUI ones.
 
 On Linux use `setup::companion::Request::install_for_qml()` after reviewing
 the exact source and destination. The existing `install()` targets GPUI.

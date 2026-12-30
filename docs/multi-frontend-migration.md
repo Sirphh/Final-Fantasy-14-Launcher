@@ -1,15 +1,16 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** The work is on `feat/qml` through `543d24e`, in three stacked phases that exist only in the local repository. Nothing has been pushed, tagged or released, and the workspace version is still `0.5.0`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Each now has its own packages. The work is in four stacked phases that exist only in the local repository. Nothing has been pushed, tagged or released, and the workspace version is still `0.5.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
 | Baseline | `main` at `1e11bcb` | One GPUI application with a partial library. |
 | 1. Shared core | `refactor/shared-core` at `8f32a1d` | UI-independent `aethergate-core`. |
-| 2. GPUI | `refactor/gpui` at `82736d7` | GPUI uses the shared services. It remains the only packaged launcher. |
-| 3. Qt Quick | `feat/qml` at `543d24e` | `aethergate-qml` covers the GPUI pages and builds without GPUI. It is untested with real accounts and games, and on Windows, and has no packages. |
+| 2. GPUI | `refactor/gpui` at `82736d7` | GPUI uses the shared services. |
+| 3. Qt Quick | `feat/qml` at `543d24e` | `aethergate-qml` covers the GPUI pages and builds without GPUI. It is untested with real accounts and games, and on Windows. |
+| 4. Packaging | `ci/multi-frontend` | Separate AppImage, DEB and RPM packages, independent CI jobs and one verified release for both frontends. See [packages and releases](packaging.md). |
 
-**Start here.** Work from `feat/qml`, which contains all three phases. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The most valuable next step is a CI job that builds QML, because [current CI skips it](#known-limitations). The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `ci/multi-frontend`, which contains all four phases. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-qml). Sections below that describe phases 1 to 3 record their state at `543d24e`. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
 - [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates and [frontend identity](#frontend-identity).
@@ -291,9 +292,8 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 ## Known limitations
 
-- **CI does not cover QML.** The Linux and Windows jobs build and test default members only. A shared API change can break QML while CI passes. Run the workspace checks locally until a Qt job exists.
-- **QML has no packages.** Release jobs produce GPUI only. A QML build can check for updates and show release notes, but in-place updates need published QML assets. Qt libraries, plugins and QML modules must be present on the target system.
-- **QML has never been built on Windows.** Its Windows code paths have not been compiled. The cross-target lint covers default members only.
+- **The new workflows have not run on GitHub.** Their scripts passed locally. See [packaging limitations](packaging.md#known-limitations).
+- **QML has never been built on Windows** and has no Windows package. Its Windows code paths have not been compiled. The cross-target lint covers default members only.
 - **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some QML parity additions have no dedicated test.** These are the Home news retry, the Steam edition switch and patch link in Manage game, and the wizard's download links, companion guide and hook guidance.
 - **QML differs from GPUI in two ways.** It uses the desktop's own window frame rather than GPUI's title bar. Qt also cannot guarantee that every temporary credential string is erased from memory.
@@ -304,11 +304,11 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 ## Remaining work
 
-1. **Integrate the branches.** Decide with the maintainer how to land `refactor/shared-core`, `refactor/gpui` and `feat/qml`. Each contains the previous one, so merge in that order or merge `feat/qml` alone. Pushing requires explicit approval.
-2. **Add QML to CI.** Add a Linux job with the Qt 6 SDK that runs the [Qt checks](#qt-quick-build). Keep the default jobs free of Qt so they continue to prove that core and GPUI build without it.
+1. **Integrate the branches.** Decide with the maintainer how to land `refactor/shared-core`, `refactor/gpui`, `feat/qml` and `ci/multi-frontend`. Each contains the previous one, so merge in that order or merge the last one alone. Pushing requires explicit approval.
+2. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-qml).
 3. **Build QML on Windows.** Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
 4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
-5. **Package QML.** Add a desktop entry, icon, package marker, AppImage, DEB, RPM and Windows artifacts using the [agreed names](qml-identity.md). Bundle or depend on the Qt runtime. Extend the release asset list and checksums, then test update, rollback and shortcut repair beside an installed GPUI package.
+5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list.
 6. **Fill the test gaps.** Cover the untested parity additions and check accessibility with a screen reader.
 7. **Decide on simultaneous clients.** Running both frontends at once needs a cross-process policy for external Play, companion installation and updates. Test first creation and conflicting saves to the same settings file from both clients.
 
@@ -349,7 +349,7 @@ The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`
 
 ## Release and file inventory
 
-[Release preparation](../.github/scripts/release.py) reads `[workspace.package].version`, checks explicit member paths and inherited versions, and updates matching local lock entries. Preserve third-party resolutions. Linux and Windows package the same candidate. The [release workflow](../.github/workflows/publish-release.yml) requires validation and both platform jobs. The [asset list](../.github/scripts/publish.sh) still expects an AppImage, DEB, RPM, Windows executable and `SHA256SUMS`. The version check covers `apps/qml`, but there is no QML artifact. Push, tagging and publication require separate authorization.
+[Release preparation](../.github/scripts/release.py) reads `[workspace.package].version`, checks explicit member paths and inherited versions, and updates matching local lock entries. Preserve third-party resolutions. Linux and Windows package the same candidate. The [release workflow](../.github/workflows/publish-release.yml) requires validation and every package job. The [asset list](../packaging/release-assets.toml) covers both frontends since phase 4. Push, tagging and publication require separate authorization.
 
 The extraction through `33014c0` changed 68 paths. `8f32a1d` added this handoff. The GPUI phase changed **29 paths** (3 additions and 26 edits). Across those two phases **72 paths** changed (15 additions, 8 edits in place, 48 moves and 1 deletion). The QML phase, including this revision, changed **79 paths** (66 additions and 13 edits). All three phases changed **138 paths** (81 additions, 8 edits in place, 48 moves and 1 deletion). A move counts once.
 

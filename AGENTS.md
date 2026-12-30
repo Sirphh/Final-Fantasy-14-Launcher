@@ -10,9 +10,9 @@ Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher
 | `crates/aethergate-core/src/` | Integrated sign-in, Steam bridge, game observation, sessions, installation checks, setup, launcher updates, diagnostics, custom image decoding, and public Lodestone clients. |
 | `apps/gpui/src/main.rs`, `apps/gpui/src/cli.rs` | CLI parsing, GPUI bootstrap, transient view state, file chooser and event consumption. |
 | `apps/gpui/src/ui.rs`, `apps/gpui/src/ui/` | GPUI rendering, responsive layouts, controls and keyboard navigation. |
-| `apps/qml/` | Qt Quick frontend with a CXX-Qt bridge. It is outside the default members and needs the Qt 6 SDK. See its [README](apps/qml/README.md). Keep UI dependencies out of the core and independent of GPUI. |
+| `apps/qml/` | Experimental Qt Quick frontend with a CXX-Qt bridge. It is outside the default members and needs the Qt 6 SDK. See its [README](apps/qml/README.md). Keep UI dependencies out of the core and independent of GPUI. |
 | `crates/aethergate-core/tests/`, `apps/gpui/tests/` | Backend integration tests and fixtures, and display-free binary CLI checks. |
-| `assets/`, `docs/`, `packaging/` | Shared artwork, documentation, desktop and package metadata, Windows resources and Linux companion patches. |
+| `assets/`, `docs/`, `packaging/` | Shared artwork, documentation, desktop and package metadata, release asset list, Windows resources and Linux companion patches. |
 
 ## Launch and settings behavior
 
@@ -25,6 +25,12 @@ Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher
 - Config lives at `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` or `~/.config/ffxiv-native-launcher/config.toml` on Linux and `%APPDATA%\ffxiv-native-launcher\config.toml` on Windows. Preserve deserialization of older TOML files. Use `LauncherConfig::try_load` to surface read and parse errors. Saves atomically replace valid settings and protect malformed files from overwrite.
 - `--offline` opens the UI with public content requests and launcher update checks disabled. Feed failure leaves Play available. `--launch` uses the saved route without opening a window or fetching news, waits for the launcher process, and reports handoff failures.
 
+## Packages and releases
+
+- GPUI is stable and QML is experimental. They share one version and one GitHub release, have separate packages, and must stay installable together. See [docs/packaging.md](docs/packaging.md).
+- Keep [packaging/release-assets.toml](packaging/release-assets.toml) and the updater's asset names in step. Never rename a published GPUI file, because installed launchers look for the exact name.
+- Keep Qt out of the core and GPUI builds. Keep QML working on Qt 6.4.
+
 ## Build and verify
 
 ```sh
@@ -36,6 +42,7 @@ cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features
+bash .github/scripts/check.sh qml   # needs the Qt 6 SDK
 ```
 
 - The default `gui` feature builds the GPUI-dependent binary. `--no-default-features` checks the core library and backend integration tests. See [vendor/README.md](vendor/README.md) for the local `xattr` workaround when updating GPUI or its dependencies.
