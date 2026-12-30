@@ -46,7 +46,7 @@ Rectangle {
         }
         Repeater {
             model: App.wizard ? [] : [["Home","Home"],["News","News"],["Patches","Patch Notes"],["Worlds","Worlds"],["Character","Character"],["Settings","Settings"]]
-            AbstractButton {
+            PressButton {
                 id: tab
                 required property var modelData
                 property bool chosen: App.page === modelData[0] || (modelData[0] === "Settings" && ["Manage","GameSettings","Activity"].includes(App.page))

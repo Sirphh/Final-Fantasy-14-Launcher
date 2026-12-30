@@ -133,6 +133,7 @@ impl Wizard {
             "xiv": d.xivlauncher,
             "companion": d.companion,
             "canInstall": self.can_install(d),
+            "target": d.companion_target(draft).is_some(),
             "architecture": cfg!(target_arch = "x86_64"),
             "source": display(request.as_ref().and_then(|r| r.source.as_deref())),
             "bridgeOnly": request.as_ref().is_some_and(|r| r.source.is_none()),

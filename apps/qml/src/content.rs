@@ -197,6 +197,7 @@ impl Model {
             .map(|(index, _)| &worlds.regions[index].name);
         json!({
             "stories": stories, "newsNotice": c.news_notice(self.offline), "newsLoading": c.feed.loading,
+            "newsFailed": c.feed.failed && !c.feed.loading && !self.offline,
             "features": features, "patches": patches, "patchNotice": c.patch_notice(self.offline),
             "promotionsLoading": c.promotions_loading, "archiveUrl": lodestone::PATCHES,
             "worldsUrl": lodestone::WORLDS, "worldsLoading": worlds.loading, "stale": worlds.failed,

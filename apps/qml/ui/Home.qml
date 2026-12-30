@@ -70,7 +70,7 @@ PageScroll {
                 SetupText { visible: !!text; text: App.content.newsNotice; Layout.topMargin: 9 }
                 Repeater {
                     model: Math.min(page.stories.length, App.draft === 2 || App.draft === 3 ? 9 : page.count)
-                    AbstractButton {
+                    PressButton {
                         id: row
                         required property int index
                         readonly property var story: page.stories[index] || ({})
@@ -103,8 +103,14 @@ PageScroll {
                     }
                 }
                 RowLayout {
-                    visible: !page.stories.length
+                    visible: !page.stories.length || App.content.newsFailed
                     Layout.topMargin: 10
+                    ActionButton {
+                        visible: App.content.newsFailed
+                        text: "Retry"
+                        Accessible.name: "Retry news"
+                        onClicked: App.send("content.news")
+                    }
                     ActionButton { text: "The Lodestone  ↗"; onClicked: Qt.openUrlExternally("https://na.finalfantasyxiv.com/lodestone/news/") }
                     ActionButton { text: "Patch notes"; onClicked: App.go("Patches") }
                 }
@@ -123,7 +129,7 @@ PageScroll {
                 columnSpacing: 12; rowSpacing: 12
                 Repeater {
                     model: 2
-                    AbstractButton {
+                    PressButton {
                         id: tile
                         required property int index
                         readonly property var feature: page.events[index]

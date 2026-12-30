@@ -20,6 +20,7 @@ ColumnLayout {
                     required property var modelData
                     text: modelData[1]
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     horizontalPadding: 9
                     selected: view.draft.engine === modelData[0]
                     onClicked: App.send("setup.engine", modelData[0])
@@ -65,14 +66,25 @@ ColumnLayout {
         SetupText {
             visible: view.integrated
             text: !view.found.bridgeSupported ? "Integrated Steam sign-in needs native Steam and the supported XLCore [XLM] tool."
-                : view.found.bridge ? "Steam bridge detected." : "Install the Aethergate Steam bridge before using integrated sign-in."
+                : view.found.bridge ? "Steam bridge detected."
+                : !view.found.target ? "Install native XLCore [XLM] 0.4.0 with pre-launch hook support, then scan again to add the Aethergate bridge."
+                : "Install the Aethergate Steam bridge before using integrated sign-in."
         }
         SetupText {
             text: view.found.games?.length ? view.found.games.join("\n") : "No matching game folder found. Install the selected entry in Steam."
         }
-        ActionButton {
-            text: "Steam downloads  ↗"
-            onClicked: Qt.openUrlExternally("https://store.steampowered.com/about/")
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: !view.found.steam
+            ActionButton {
+                text: "Steam download  ↗"
+                onClicked: Qt.openUrlExternally("https://store.steampowered.com/about/")
+            }
+            ActionButton {
+                text: "Steam on Flathub  ↗"
+                onClicked: Qt.openUrlExternally("https://flathub.org/apps/com.valvesoftware.Steam")
+            }
         }
     }
     SetupPanel {
@@ -80,6 +92,11 @@ ColumnLayout {
         title: "Windows installation"
         SetupText {
             text: view.found.wine ? "Wine detected. The installer and Play use the same prefix." : "Wine was not found. Install Wine or set a custom Wine executable in Game settings."
+        }
+        ActionButton {
+            visible: !view.found.wine
+            text: "Wine installation instructions  ↗"
+            onClicked: Qt.openUrlExternally("https://www.winehq.org/download")
         }
         Repeater {
             model: view.found.prefixes || []
@@ -115,8 +132,11 @@ ColumnLayout {
                 onClicked: App.send("setup.run")
             }
             ActionButton {
-                text: "Official download  ↗"
-                onClicked: Qt.openUrlExternally("https://na.finalfantasyxiv.com/windows/download/")
+                objectName: "installerDownload"
+                readonly property string url: view.draft.trial ? "https://freetrial.finalfantasyxiv.com/na/download"
+                    : "https://na.finalfantasyxiv.com/windows/download/"
+                text: view.draft.trial ? "Free trial download  ↗" : "Official download  ↗"
+                onClicked: Qt.openUrlExternally(url)
             }
         }
     }
@@ -126,6 +146,11 @@ ColumnLayout {
         SetupText {
             visible: !view.steam
             text: view.integrated ? view.draft.command || "" : view.found.xiv || "Install XIVLauncher.Core before playing."
+        }
+        SetupText {
+            visible: !view.steam
+            text: view.integrated ? "Configure the game folder and Wine in XIVLauncher.Core first. Install aria2 and libsecret if needed. Saved accounts use your desktop’s Secret Service keyring."
+                : "Open XIVLauncher.Core once to choose the game folder, Wine setup and matching full-game or trial account."
         }
         SetupText {
             visible: view.integrated && !view.found.architecture
@@ -156,7 +181,18 @@ ColumnLayout {
                 onClicked: App.send("setup.configure")
             }
             ActionButton {
-                text: "Setup guide  ↗"
+                visible: !view.steam && !view.integrated && !view.found.xiv
+                text: "XIVLauncher on Flathub  ↗"
+                onClicked: Qt.openUrlExternally("https://flathub.org/apps/dev.goats.xivlauncher")
+            }
+            ActionButton {
+                visible: view.integrated
+                text: "Companion guide  ↗"
+                onClicked: Qt.openUrlExternally("https://github.com/Sirphh/Final-Fantasy-14-Launcher/blob/main/docs/integrated-sign-in.md")
+            }
+            ActionButton {
+                visible: view.steam || !view.integrated
+                text: "XIVLauncher guide  ↗"
                 onClicked: Qt.openUrlExternally("https://goatcorp.github.io/faq/steamdeck.html")
             }
         }

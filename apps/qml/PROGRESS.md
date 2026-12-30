@@ -13,6 +13,7 @@ defaults, config schema, packaging and CI intact.
 - [x] Integrate public content, pinned worlds, character manager and offline caches.
 - [x] Verify QML and backend builds, formatting, Clippy, tests and release validation.
 - [x] Exercise Qt rendering and interactions in isolated native sessions at multiple scales.
+- [x] Audit each GPUI page against its QML counterpart and close the gaps found.
 - [x] Record results and the remaining real-account, installation and platform checks.
 
 ## Verification record
@@ -25,7 +26,7 @@ defaults, config schema, packaging and CI intact.
   executable reported the shared version and loaded its embedded setup
   and layout-draft pages offscreen at 150% from an empty working directory.
 - The default tests passed 118 cases and the no-default-features run passed 106. Explicit
-  workspace testing passed 127, including 9 QML tests, with three opt-in
+  workspace testing passed 128, including 10 QML tests, with three opt-in
   network tests skipped. These totals overlap.
 - The live headline and QML public-service tests passed separately. The
   Qt view received 14 headlines, four regions, six patch notes and a
@@ -34,7 +35,7 @@ defaults, config schema, packaging and CI intact.
 - Formatting, Clippy with warnings denied, zero-warning QML lint, release
   version validation and eight release-tool tests passed. Cargo reports
   an existing future compatibility notice for `proc-macro-error2` 2.0.1.
-- Four UI scenarios passed offscreen at 100% and in virtual KWin on
+- Five UI scenarios passed offscreen at 100% and in virtual KWin on
   Wayland and X11 via XWayland at 125%. Native runs used the Qt OpenGL
   scene graph with Mesa llvmpipe. The isolated desktop lacked a registered
   portal entry and accessibility service. The tests supplied file URLs
@@ -44,6 +45,12 @@ defaults, config schema, packaging and CI intact.
   automatic close, minimize and restore, failed sign-in and external fallback,
   Wine installer paths, file checks, checked saves and offline content.
   CLI tests exercised both Steam entries and a private bridge socket.
+- The page audit added Enter activation, return to a maximized window,
+  whole portrait artwork, GPUI's expansion framing, a news retry on Home,
+  the trial installer, setup downloads, the companion guide, XLM hook
+  guidance, and the Steam edition switch and latest patch in Manage game.
+  Scenarios cover Enter, maximized restore, the trial installer and
+  portrait framing. The other additions have no dedicated test.
 
 See the [manual verification list](README.md#manual-verification-before-distribution)
 for physical desktops, live accounts, actual games, native Windows and

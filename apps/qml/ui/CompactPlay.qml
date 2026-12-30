@@ -19,6 +19,7 @@ Rectangle {
             }
             ActionButton {
                 visible: App.state.cancel || App.state.fallback
+                enabled: App.state.cancel || !App.blocked
                 text: App.state.cancel ? "Cancel" : "Open external"
                 onClicked: App.send(App.state.cancel ? "cancel" : "fallback")
             }

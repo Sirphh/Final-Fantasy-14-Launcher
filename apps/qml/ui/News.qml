@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 PageScroll {
@@ -61,7 +60,7 @@ PageScroll {
                 Repeater {
                     model: page.articles.length
 
-                    AbstractButton {
+                    PressButton {
                         id: article
                         required property int index
                         readonly property var entry: page.articles[index] || {}

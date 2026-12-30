@@ -58,7 +58,7 @@ ColumnLayout {
         RowLayout {
             visible: profile.directory.discovering
             ActionButton {
-                text: "Save character"
+                text: (profile.directory.saved || []).some(entry => entry.id === profile.person.id) ? "View saved profile" : "Save character"
                 primary: true
                 enabled: App.canEdit && !App.offline && !profile.directory.loading
                 onClicked: App.send("content.save", profile.person.id)

@@ -38,6 +38,15 @@ fn installer_and_preferences() {
 }
 
 #[test]
+fn trial_setup_and_portrait_artwork() {
+    scenario(
+        "trial_setup_and_portrait_artwork",
+        include_str!("../tests/Trial.qml"),
+        true,
+    );
+}
+
+#[test]
 #[ignore = "contacts the public Lodestone and GitHub release services"]
 fn live_public_content() {
     scenario(

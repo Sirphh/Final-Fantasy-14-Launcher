@@ -46,7 +46,7 @@ QT_QPA_PLATFORM=xcb target/debug/aethergate-qml --offline
 
 Qt uses logical pixels and passes fractional display scales through unchanged.
 The launch panel moves below the page in narrow windows. Tab and Shift+Tab
-move focus. `Ctrl+Return` starts Play, `Ctrl+,` opens Settings, and `Ctrl+Q` closes
+move focus, and Space or Enter activates the focused control. `Ctrl+Return` starts Play, `Ctrl+,` opens Settings, and `Ctrl+Q` closes
 the launcher. Escape backs out of a page or dismisses the active prompt
 when cancellation is available.
 

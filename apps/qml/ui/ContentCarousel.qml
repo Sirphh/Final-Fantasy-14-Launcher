@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Card {
@@ -63,7 +62,7 @@ Card {
         }
     }
 
-    AbstractButton {
+    PressButton {
         id: feature
         anchors.fill: parent
         hoverEnabled: true

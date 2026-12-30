@@ -23,7 +23,7 @@ ColumnLayout {
             if (!r) return ""
             const pieces = []
             if (r.fraction !== null) pieces.push(Math.round(r.fraction * 100) + "%")
-            if (r.remaining !== null) pieces.push(App.bytes(r.remaining) + " remaining")
+            if (r.remaining) pieces.push(App.bytes(r.remaining) + " remaining")
             if (r.speed) pieces.push(App.bytes(r.speed) + "/s")
             if (r.eta) pieces.push("ETA " + App.eta(r.eta))
             return pieces.join("  ·  ")

@@ -110,7 +110,7 @@ PageScroll {
                                     Layout.preferredWidth: 1
                                     spacing: 4
 
-                                    AbstractButton {
+                                    PressButton {
                                         id: select
                                         Layout.fillWidth: true
                                         implicitHeight: Math.max(56, contentItem.implicitHeight + padding * 2)

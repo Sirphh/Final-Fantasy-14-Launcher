@@ -46,15 +46,37 @@ Rectangle {
     }
     component Layer: Image {
         required property int number
+        objectName: hero.front === number ? "artwork" : ""
+        readonly property string file: source.toString()
+        // Show tall custom pictures whole beside the title. Favor faces near
+        // the top when a wide window crops the expansion artwork.
+        readonly property bool portrait: file.startsWith("image:") && implicitHeight >= implicitWidth
+        readonly property bool cropped: file.endsWith("Endwalker.jpg") || file.endsWith("Shadowbringers.jpg")
+        readonly property real area: hero.width * (portrait ? 0.55 : cropped ? 0.65 : 1)
+        readonly property real faceLine: file.startsWith("image:") ? 0.5 : file.endsWith("Dawntrail.jpg") ? 0.22 : 0.09
+        readonly property real factor: implicitWidth <= 0 || implicitHeight <= 0 ? 0
+            : portrait ? Math.min(area / implicitWidth, hero.height / implicitHeight)
+            : Math.max(area / implicitWidth, hero.height / implicitHeight)
         asynchronous: true
-        fillMode: Image.PreserveAspectCrop
-        horizontalAlignment: Image.AlignRight
-        anchors.fill: parent
+        width: implicitWidth * factor
+        height: implicitHeight * factor
+        x: portrait ? hero.width - (area + width) / 2 : hero.width - width
+        y: (hero.height - height) * faceLine
         opacity: hero.front === number ? 1 : 0
         sourceClipRect: source.toString().endsWith("Endwalker.jpg") ? Qt.rect(1088,0,1472,1440) :
              source.toString().endsWith("Shadowbringers.jpg") ? Qt.rect(1040,0,1520,1440) : Qt.rect(0,0,0,0)
         onStatusChanged: if (status === Image.Ready && source.toString() === hero.picture) hero.front = number
         Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.InOutQuad } }
+        Rectangle {
+            visible: parent.cropped
+            width: parent.width * 0.4
+            height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: hero.color }
+                GradientStop { position: 1; color: "#000b111e" }
+            }
+        }
     }
     Layer { id: first; number: 0 }
     Layer { id: back; number: 1 }
@@ -96,7 +118,7 @@ Rectangle {
             color: "#f5d6a1"
             visible: !hero.custom
         }
-        Button {
+        PressButton {
             id: more
             anchors.horizontalCenter: parent.horizontalCenter
             text: hero.titles[hero.slide][0] + "   ↗"
@@ -125,7 +147,7 @@ Rectangle {
         spacing: 2
         Repeater {
             model: hero.slides
-            AbstractButton {
+            PressButton {
                 id: dot
                 required property string modelData
                 width: 30
@@ -162,7 +184,7 @@ Rectangle {
         spacing: 5
         Repeater {
             model: ["‹", "›"]
-            Button {
+            PressButton {
                 id: arrow
                 required property string modelData
                 required property int index

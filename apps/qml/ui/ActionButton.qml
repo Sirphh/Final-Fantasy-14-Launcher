@@ -8,6 +8,8 @@ Button {
     property bool quiet: false
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) control.click() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) control.click() }
     font.pixelSize: 14
     font.weight: primary || selected ? Font.DemiBold : Font.Medium
     padding: 9

@@ -26,6 +26,18 @@ ApplicationWindow {
     palette.highlightedText: App.theme.ink
     property bool allowClose: false
     property string pickerAction
+    // The state to return to after the launcher minimizes itself for a game.
+    property int restingState: Window.Windowed
+    onVisibilityChanged: state => {
+        if (state === Window.Windowed || state === Window.Maximized || state === Window.FullScreen)
+            restingState = state
+    }
+    function restore() {
+        if (visibility === Window.Minimized)
+            visibility = restingState
+        raise()
+        requestActivate()
+    }
     readonly property bool rail: !App.wizard && (width >= 920 || (App.page === "Home" && width >= App.homeRailWidth))
     readonly property bool prompt: !!App.state.play.prompt
     onClosing: event => {
@@ -40,7 +52,7 @@ ApplicationWindow {
             switch (action) {
             case "navigate": App.go(value); break
             case "minimize": window.showMinimized(); break
-            case "restore": window.showNormal(); window.requestActivate(); break
+            case "restore": window.restore(); break
             case "close": window.allowClose = true; window.close(); break
             case "copied": copied.restart(); break
             }

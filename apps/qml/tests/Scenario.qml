@@ -1,4 +1,5 @@
 import QtQuick
+import QtTest
 import Aethergate.Native 1.0
 
 Main {
@@ -18,6 +19,16 @@ Main {
             if (action === "minimize") win.minimizedByLauncher = true
             if (action === "restore") win.restoredByLauncher = true
         }
+    }
+    TestCase { id: keyboard; when: false }
+    function find(item, name) {
+        if (!item.visible) return null
+        if (item.objectName === name) return item
+        for (const child of item.children) {
+            const match = find(child, name)
+            if (match) return match
+        }
+        return null
     }
     function capture(name) {
         capturing = true
@@ -121,9 +132,18 @@ Main {
                 break
             case 17:
                 App.go("Home")
-                App.send("play")
+                win.showMaximized()
                 break
-            case 18:
+            case 18: {
+                // Play from the keyboard. The launcher minimizes from maximized.
+                if (win.visibility !== Window.Maximized) return
+                const play = win.find(win.shell, "play")
+                if (!play || !play.enabled) return
+                play.forceActiveFocus(Qt.TabFocusReason)
+                keyboard.keyClick(Qt.Key_Return)
+                break
+            }
+            case 19:
                 if (App.state.play.prompt !== "account") return
                 if (win.activeFocusItem?.objectName !== "username") return
                 win.activeFocusItem.text = "fixture-user"
@@ -132,22 +152,23 @@ Main {
                 win.activeFocusItem.text = "fixture-password"
                 win.activeFocusItem.accepted()
                 break
-            case 19:
+            case 20:
                 if (App.state.play.prompt !== "otp") return
                 if (Backend.submit("","123",false,false)) { Qt.exit(3); return }
                 if (win.activeFocusItem?.objectName !== "secret" || win.activeFocusItem.text) { Qt.exit(6); return }
                 win.activeFocusItem.text = "123456"
                 win.activeFocusItem.accepted()
                 break
-            case 20:
+            case 21:
                 if (App.state.play.patch?.eta !== 2 || App.state.play.patch?.fraction !== 0.5) return
                 break
-            case 21:
+            case 22:
                 if (!App.state.running) return
                 break
-            case 22:
+            case 23:
                 if (App.state.play.active || App.state.running || App.error) return
                 if (!win.minimizedByLauncher || !win.restoredByLauncher) { Qt.exit(7); return }
+                if (win.visibility !== Window.Maximized) { Qt.exit(8); return }
                 console.info("scenario passed")
                 win.close()
                 break
