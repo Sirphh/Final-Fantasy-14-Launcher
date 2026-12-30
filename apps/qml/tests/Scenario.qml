@@ -10,6 +10,15 @@ Main {
     property var destinations: ["News","Patches","Worlds","Character","Settings","GameSettings","Manage","Activity","Home"]
     property bool capturing: false
     property int themeChangedAt: 0
+    property bool minimizedByLauncher: false
+    property bool restoredByLauncher: false
+    Connections {
+        target: Backend
+        function onEffect(action, value) {
+            if (action === "minimize") win.minimizedByLauncher = true
+            if (action === "restore") win.restoredByLauncher = true
+        }
+    }
     function capture(name) {
         capturing = true
         shell.grabToImage(result => {
@@ -44,23 +53,48 @@ Main {
                 break
             case 3:
                 App.send("setup.engine","Integrated")
-                App.send("setup.next")
                 break
             case 4:
+                if (!App.setup.wizard.detected?.architecture) {
+                    win.step = 8
+                    return
+                }
+                if (!App.setup.wizard.detected.canInstall) return
+                Backend.pick("setup.source." + App.setup.wizard.revision, "file://" + @ROOT@ + "/Publish")
+                break
+            case 5:
+                if (!App.setup.wizard.detected?.source) return
+                App.send("setup.reviewInstall")
+                break
+            case 6:
+                if (!App.setup.wizard.approval?.destination) return
+                App.send("setup.dismiss")
+                break
+            case 7:
+                if (App.setup.wizard.approval || App.setup.wizard.ready) { Qt.exit(4); return }
+                App.send("setup.reviewInstall")
+                App.send("setup.install")
+                break
+            case 8:
+                if (!App.setup.wizard.ready || App.setup.wizard.scanning) return
+                App.send("setup.next")
+                break
+            case 9:
                 if (App.setup.wizard.step !== "Review") return
                 App.send("setup.save")
                 break
-            case 5:
+            case 10:
                 if (App.wizard || !win.currentPage || App.cfg.engine !== "Integrated") return
                 App.send("close","false")
+                App.send("minimize","true")
                 App.send("restore","true")
                 break
-            case 6:
-                if (App.cfg.close || !App.cfg.restore) return
+            case 11:
+                if (App.cfg.close || !App.cfg.minimize || !App.cfg.restore) return
                 if (!App.content.stories.length || win.elapsed < 12) return
                 win.capture("home")
                 break
-            case 7:
+            case 12:
                 if (!win.currentPage) return
                 if (win.destinations.length) {
                     App.go(win.destinations.shift())
@@ -71,41 +105,49 @@ Main {
                 win.themeChangedAt = win.elapsed
                 App.send("theme","Light")
                 break
-            case 8:
+            case 13:
                 if (App.cfg.theme !== "Light" || win.elapsed - win.themeChangedAt < 7) return
                 win.capture("small")
                 break
-            case 9:
+            case 14:
                 Backend.pick("path.art","file://" + @ROOT@ + "/art.png")
                 break
-            case 10:
+            case 15:
                 if (!App.cfg.custom.startsWith("image://artwork/")) return
                 App.go("Settings")
                 break
-            case 11:
+            case 16:
                 win.capture("settings")
                 break
-            case 12:
+            case 17:
                 App.go("Home")
                 App.send("play")
                 break
-            case 13:
+            case 18:
                 if (App.state.play.prompt !== "account") return
-                Backend.submit("fixture-user","fixture-password",true,false)
+                if (win.activeFocusItem?.objectName !== "username") return
+                win.activeFocusItem.text = "fixture-user"
+                win.activeFocusItem.accepted()
+                if (win.activeFocusItem?.objectName !== "secret") { Qt.exit(5); return }
+                win.activeFocusItem.text = "fixture-password"
+                win.activeFocusItem.accepted()
                 break
-            case 14:
+            case 19:
                 if (App.state.play.prompt !== "otp") return
                 if (Backend.submit("","123",false,false)) { Qt.exit(3); return }
-                Backend.submit("","123456",false,false)
+                if (win.activeFocusItem?.objectName !== "secret" || win.activeFocusItem.text) { Qt.exit(6); return }
+                win.activeFocusItem.text = "123456"
+                win.activeFocusItem.accepted()
                 break
-            case 15:
+            case 20:
                 if (App.state.play.patch?.eta !== 2 || App.state.play.patch?.fraction !== 0.5) return
                 break
-            case 16:
+            case 21:
                 if (!App.state.running) return
                 break
-            case 17:
+            case 22:
                 if (App.state.play.active || App.state.running || App.error) return
+                if (!win.minimizedByLauncher || !win.restoredByLauncher) { Qt.exit(7); return }
                 console.info("scenario passed")
                 win.close()
                 break

@@ -64,7 +64,15 @@ fn scenario(name: &str, script: &str, saved: bool) {
     }
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
-    let companion = home.join("xivlauncher-core-aethergate");
+    let companion = if name == "offline_window" && cfg!(target_arch = "x86_64") {
+        let publish = home.join("Publish");
+        fs::create_dir(&publish).unwrap();
+        fs::write(publish.join("XIVLauncher.Core.dll"), []).unwrap();
+        fs::write(publish.join("XIVLauncher.Core.runtimeconfig.json"), b"{}").unwrap();
+        publish.join("XIVLauncher.Core")
+    } else {
+        home.join("xivlauncher-core-aethergate")
+    };
     fs::write(&companion, include_str!("../tests/companion.sh")).unwrap();
     fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
     let external = home.join("xivlauncher-core");
@@ -195,6 +203,9 @@ printf ok > "$HOME/installer"
         assert!(settings.contains("art.png") && !settings.contains("bad.png"));
     } else {
         assert!(settings.contains("integrated_login = true"));
+    }
+    if name == "offline_window" && cfg!(target_arch = "x86_64") {
+        assert!(settings.contains("/ffxiv-native-launcher/companions/xlcore-"));
     }
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
 }
