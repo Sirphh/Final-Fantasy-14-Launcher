@@ -47,6 +47,15 @@ fn trial_setup_and_portrait_artwork() {
 }
 
 #[test]
+fn steam_setup_and_news_recovery() {
+    scenario(
+        "steam_setup_and_news_recovery",
+        include_str!("../tests/Steam.qml"),
+        true,
+    );
+}
+
+#[test]
 #[ignore = "contacts the public Lodestone and GitHub release services"]
 fn live_public_content() {
     scenario(
@@ -57,7 +66,9 @@ fn live_public_content() {
 }
 
 fn scenario(name: &str, script: &str, saved: bool) {
-    let offline = name != "live_public_content";
+    let live = name == "live_public_content";
+    let steam = name == "steam_setup_and_news_recovery";
+    let offline = !live && !steam;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
         let root = script.replace(
@@ -93,7 +104,9 @@ fn scenario(name: &str, script: &str, saved: bool) {
     fs::set_permissions(&external, fs::Permissions::from_mode(0o700)).unwrap();
     let dir = home.join("ffxiv-native-launcher");
     fs::create_dir_all(dir.join("news")).unwrap();
-    if offline {
+    if steam {
+        steam_fixture(home, &dir);
+    } else if offline {
         fs::write(
             dir.join("news/headlines.json"),
             r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#,
@@ -107,7 +120,7 @@ fn scenario(name: &str, script: &str, saved: bool) {
             .expect("live_public_content requires curl");
         std::os::unix::fs::symlink(curl.canonicalize().unwrap(), home.join("curl")).unwrap();
     }
-    if saved {
+    if saved && !steam {
         fs::write(
             dir.join("config.toml"),
             r#"edition = "Windows"
@@ -210,6 +223,9 @@ printf ok > "$HOME/installer"
         assert_eq!(fs::read(home.join("installer")).unwrap(), b"ok");
         assert!(settings.contains("theme = \"Amethyst\""));
         assert!(settings.contains("art.png") && !settings.contains("bad.png"));
+    } else if steam {
+        assert!(settings.contains("steam_trial = true"));
+        assert!(!settings.contains("integrated_login = true"));
     } else {
         assert!(settings.contains("integrated_login = true"));
     }
@@ -217,4 +233,51 @@ printf ok > "$HOME/installer"
         assert!(settings.contains("/ffxiv-native-launcher/companions/xlcore-"));
     }
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
+}
+
+/// The free trial is installed while the full game is selected, XLM lacks hook support,
+/// and the first headline request fails. The stub answers for the public services.
+fn steam_fixture(home: &std::path::Path, config: &std::path::Path) {
+    let script = |name: &str, body: &str| {
+        fs::write(home.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(home.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    script("steam", "exit 0");
+    script(
+        "curl",
+        r#"case "$*" in *frontier.ffxiv.com/news/headline.json*) ;; *) exit 22 ;; esac
+if [ ! -e "$HOME/first-request" ]; then : > "$HOME/first-request"; exit 22; fi
+printf '%s' '{"news":[{"id":"1111111111111111111111111111111111111111","title":"Recovered headline"}]}'"#,
+    );
+    let root = home.join(".steam/root");
+    let library = root.join("steamapps");
+    let game = library.join("common/FINAL FANTASY XIV - Free Trial/game");
+    let xlm = root.join("compatibilitytools.d/XLM");
+    for path in [&game, &xlm, &config.join("news")] {
+        fs::create_dir_all(path).unwrap();
+    }
+    fs::write(game.join("ffxiv_dx11.exe"), b"MZ").unwrap();
+    fs::write(
+        library.join("libraryfolders.vdf"),
+        r#""libraryfolders" { }"#,
+    )
+    .unwrap();
+    fs::write(
+        library.join("appmanifest_312060.acf"),
+        r#""AppState" { "appid" "312060" "installdir" "FINAL FANTASY XIV - Free Trial" }"#,
+    )
+    .unwrap();
+    for file in ["xlm", "xlm.sh"] {
+        fs::write(xlm.join(file), "# No pre-launch hooks").unwrap();
+    }
+    fs::write(
+        config.join("news/patches.html"),
+        r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#,
+    )
+    .unwrap();
+    fs::write(
+        config.join("config.toml"),
+        "edition = \"Steam\"\nautomatic_update_checks = false\n",
+    )
+    .unwrap();
 }
