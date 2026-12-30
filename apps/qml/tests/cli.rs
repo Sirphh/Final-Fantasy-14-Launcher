@@ -22,6 +22,7 @@ fn cli_never_needs_a_window() {
     for args in [
         ["--offline", "--launch"],
         ["--offline", "--offline"],
+        ["--offline", "--supervised"],
         ["--unsupported", "--help"],
     ] {
         assert_eq!(
@@ -29,6 +30,12 @@ fn cli_never_needs_a_window() {
             Some(2)
         );
     }
+    let supervised = launcher()
+        .args(["--supervised", "--offline"])
+        .output()
+        .unwrap();
+    assert_eq!(supervised.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&supervised.stderr).contains("No graphical session"));
 }
 
 #[cfg(unix)]

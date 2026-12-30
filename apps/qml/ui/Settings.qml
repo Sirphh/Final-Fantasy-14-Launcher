@@ -97,6 +97,30 @@ PageScroll {
                 PathRow { field: "art"; title: "Custom artwork"; hint: "PNG or JPEG up to 64 MiB" }
                 SetupText { visible: !!App.cfg.art; text: "Custom artwork takes priority and pauses rotation. Reset it to use the expansion artwork." }
                 SetupText { visible: !!App.cfg.artError; color: App.theme.alert; text: App.cfg.artError }
+                ColumnLayout {
+                    visible: App.state.standard
+                    spacing: 12
+                    LabelText { text: "Interface"; size: 16; font.weight: Font.Medium; Layout.topMargin: 7 }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: [["Standard","Standard (GPUI)"],["Qt","Qt (experimental)"]]
+                            ActionButton {
+                                required property var modelData
+                                objectName: "interface" + modelData[0]
+                                enabled: App.state.canSwitch
+                                selected: App.cfg.interface === modelData[0]
+                                text: modelData[1]
+                                onClicked: App.send("interface", modelData[0])
+                            }
+                        }
+                    }
+                    SetupText {
+                        text: App.state.canSwitch ? "Aethergate reopens when you switch. Both interfaces use the same settings and login."
+                            : "Finish the active game, launcher or update before switching."
+                    }
+                }
             }
             SetupPanel {
                 title: "Play options"

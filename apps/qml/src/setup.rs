@@ -245,7 +245,7 @@ impl Model {
                         }
                     }
                     Err(error) => {
-                        model.close_requested = false;
+                        model.closing = None;
                         if let Some(wizard) = &mut model.setup.wizard {
                             wizard.error = format!("Settings were not saved. {error}");
                         }

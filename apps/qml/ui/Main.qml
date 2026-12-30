@@ -54,6 +54,7 @@ ApplicationWindow {
             case "minimize": window.showMinimized(); break
             case "restore": window.restore(); break
             case "close": window.allowClose = true; window.close(); break
+            case "exit": Qt.exit(Number(value)); break
             case "copied": copied.restart(); break
             }
         }

@@ -1,3 +1,4 @@
+use crate::interface::Interface;
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::env;
@@ -97,6 +98,8 @@ impl Characters {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
+    #[serde(skip_serializing_if = "Interface::is_standard")]
+    pub interface: Interface,
     pub theme: Theme,
     pub automatic_update_checks: bool,
     #[serde(skip_serializing_if = "is_true")]
@@ -146,6 +149,7 @@ fn default_companion_command(path: &Path) -> bool {
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
+            interface: Interface::Standard,
             theme: Theme::default(),
             automatic_update_checks: true,
             close_on_game_start: true,
@@ -406,12 +410,13 @@ pub fn config_path() -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpansionArtwork, LauncherConfig, Theme};
+    use super::{ExpansionArtwork, Interface, LauncherConfig, Theme};
     use std::path::PathBuf;
 
     #[test]
     fn launcher_settings_round_trip_as_toml() {
         let config = LauncherConfig {
+            interface: Interface::Qt,
             theme: Theme::EmeraldGreen,
             artwork: Some(ExpansionArtwork::Shadowbringers),
             custom_artwork: Some(PathBuf::from("/home/player/Wallpapers/FFXIV.png")),

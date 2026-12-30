@@ -1,6 +1,15 @@
 //! Keep one foreground consumer for edits and their GPUI follow-up actions.
 //! Only the shared core reads, checks or publishes the file.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// GPUI runs once per process. `main` starts over in the other interface when the
+/// window closes with this set.
+static SWITCHING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn switching() -> bool {
+    SWITCHING.load(Ordering::Relaxed)
+}
 
 type AfterSave = Box<dyn FnOnce(&mut Launcher, &mut Context<Launcher>)>;
 
@@ -22,6 +31,7 @@ impl Settings {
     pub fn new(has_config: bool, window: &Window, cx: &mut Context<Launcher>) -> Self {
         let view = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
+            SWITCHING.store(false, Ordering::Relaxed);
             view.update(cx, |view, _| view.settings.request_close())
                 .unwrap_or(true)
         });
@@ -113,6 +123,29 @@ impl Launcher {
         }
     }
 
+    pub(super) fn can_switch_interface(&self) -> bool {
+        !self.launch.blocks_play() && !self.updates.in_progress()
+    }
+
+    pub(super) fn choose_interface(&mut self, interface: Interface, cx: &mut Context<Self>) {
+        if !self.can_switch_interface() {
+            return;
+        }
+        self.set_cfg_then(
+            move |cfg| cfg.interface = interface,
+            None,
+            move |s, cx| {
+                if interface == Interface::Qt {
+                    SWITCHING.store(true, Ordering::Relaxed);
+                    if s.settings.request_close() {
+                        cx.quit();
+                    }
+                }
+            },
+            cx,
+        );
+    }
+
     pub(super) fn begin_write(&mut self, cx: &mut Context<Self>) {
         self.settings.pending += 1;
         cx.notify();
@@ -122,6 +155,7 @@ impl Launcher {
         self.settings.pending -= 1;
         if !success {
             self.settings.closing = false;
+            SWITCHING.store(false, Ordering::Relaxed);
         }
         if self.settings.closing && !self.settings.writing() {
             cx.quit();

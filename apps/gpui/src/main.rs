@@ -14,6 +14,7 @@ use aethergate_core::integrated::{self, Event};
 use aethergate_core::steam_sign_in;
 use aethergate_core::{
     Edition, LaunchMode, LauncherConfig,
+    interface::{self, Closed, Interface},
     launch::{self, External, Intent, LaunchEvent, Start},
     setup::{Engine, PathField as Field},
 };
@@ -24,6 +25,7 @@ use gpui::{prelude::*, *};
 use session::Session;
 use std::{
     collections::HashMap,
+    ffi::OsString,
     path::PathBuf,
     process::ExitCode,
     sync::Arc,
@@ -31,7 +33,7 @@ use std::{
 };
 
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
-const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
+const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --interface NAME Open the standard or qt interface once, whatever Settings say\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const GAME_LOGO: &[u8] = include_bytes!("../../../assets/artwork/ffxiv-online.png");
 
@@ -55,6 +57,16 @@ enum HomeLayout {
     CompactConsole,
 }
 
+/// How this window was started.
+#[derive(Clone, Copy)]
+struct Opening {
+    offline: bool,
+    layout_drafts: bool,
+    /// The Qt interface is installed beside this one.
+    qt: bool,
+    qt_failed: bool,
+}
+
 struct Launcher {
     cfg: LauncherConfig,
     settings: settings::Settings,
@@ -66,6 +78,7 @@ struct Launcher {
     layout_draft: Option<HomeLayout>,
     menu: Option<ui::OpenMenu>,
     offline: bool,
+    qt: bool,
     feed: bulletin::Feed,
     thumbnails: HashMap<String, Arc<RenderImage>>,
     promotions: lodestone::Promotions<Arc<RenderImage>>,
@@ -134,19 +147,31 @@ fn embedded(bytes: &[u8]) -> Arc<Image> {
 
 impl Launcher {
     fn new(
-        offline: bool,
-        layout_drafts: bool,
+        opening: Opening,
         startup: Result<setup::Startup, String>,
         updates: update::Updater,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let Opening {
+            offline,
+            layout_drafts,
+            qt,
+            qt_failed,
+        } = opening;
         let (cfg, first_run, has_config, message, alert) = match startup {
             Ok(setup::Startup {
                 config,
                 first_run,
                 has_config,
-            }) => (config, first_run, has_config, String::new(), false),
+            }) => {
+                let message = if qt_failed {
+                    "The Qt interface closed unexpectedly, so Aethergate opened the standard one. Start Aethergate from a terminal to see the cause."
+                } else {
+                    ""
+                };
+                (config, first_run, has_config, message.into(), qt_failed)
+            }
             Err(e) => (
                 LauncherConfig::default(),
                 false,
@@ -179,6 +204,7 @@ impl Launcher {
             layout_draft: layout_drafts.then_some(HomeLayout::Current),
             menu: None,
             offline,
+            qt,
             feed: bulletin::Feed::default(),
             thumbnails: HashMap::new(),
             promotions: lodestone::Promotions::default(),
@@ -886,7 +912,28 @@ fn main() -> ExitCode {
         cli::Start::Window {
             offline,
             layout_drafts,
+            interface,
         } => {
+            let mut arguments: Vec<OsString> = Vec::new();
+            if offline {
+                arguments.push("--offline".into());
+            }
+            if layout_drafts {
+                arguments.push("--layout-drafts".into());
+            }
+            // Find both before a window opens. A package update can replace them later.
+            let entry = interface::entry_point();
+            let qt = Interface::Qt.program();
+            let mut qt_failed = false;
+            if interface.unwrap_or_else(Interface::saved) == Interface::Qt
+                && let Some(program) = &qt
+            {
+                match interface::run_qt(program, &arguments) {
+                    Closed::Finished => return ExitCode::SUCCESS,
+                    Closed::Switched => {}
+                    Closed::Failed => qt_failed = true,
+                }
+            }
             #[cfg(unix)]
             if std::env::var_os("DISPLAY").is_none()
                 && std::env::var_os("WAYLAND_DISPLAY").is_none()
@@ -908,6 +955,12 @@ fn main() -> ExitCode {
                 let startup = cx
                     .background_executor()
                     .spawn(async move { (setup::startup(), update::Updater::for_gpui(offline)) });
+                let opening = Opening {
+                    offline,
+                    layout_drafts,
+                    qt: qt.is_some(),
+                    qt_failed,
+                };
                 cx.spawn(async move |cx| {
                     let (startup, updates) = startup.await;
                     let _ = cx.update(|cx| {
@@ -933,9 +986,7 @@ fn main() -> ExitCode {
                             ..Default::default()
                         };
                         if let Err(e) = cx.open_window(opts, |win, cx| {
-                            cx.new(|cx| {
-                                Launcher::new(offline, layout_drafts, startup, updates, win, cx)
-                            })
+                            cx.new(|cx| Launcher::new(opening, startup, updates, win, cx))
                         }) {
                             eprintln!("Could not open Aethergate: {e}");
                             std::process::exit(1);
@@ -945,6 +996,13 @@ fn main() -> ExitCode {
                 })
                 .detach();
             });
+            if settings::switching()
+                && let Some(entry) = entry
+                && let Err(error) = interface::reopen(&entry, &arguments)
+            {
+                eprintln!("Could not reopen {}: {error}", entry.display());
+                return ExitCode::FAILURE;
+            }
         }
     }
     ExitCode::SUCCESS

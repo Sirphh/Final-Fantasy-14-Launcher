@@ -11,7 +11,7 @@ mod ui_test;
 mod updates;
 
 use aethergate_core::{
-    LauncherConfig, launch,
+    LauncherConfig, interface, launch,
     report::LaunchReport,
     session::{Session, WindowAction},
     update,
@@ -29,7 +29,11 @@ Usage: aethergate-qml [OPTION]
   --help           Show this help";
 
 fn main() -> ExitCode {
-    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let supervised = args.first().is_some_and(|arg| arg == interface::SUPERVISED);
+    if supervised {
+        args.remove(0);
+    }
     #[cfg(unix)]
     if let [flag, path] = &args[..]
         && flag == "--steam-bridge"
@@ -66,12 +70,20 @@ fn main() -> ExitCode {
                 eprintln!("No graphical session. Set DISPLAY or WAYLAND_DISPLAY, or use --launch.");
                 return ExitCode::FAILURE;
             }
+            let entry = interface::entry_point();
             cxx_qt::init_crate!(aethergate_qml);
-            return ExitCode::from(bridge::ffi::run(
-                offline,
-                drafts,
-                &"import QtQuick\nMain {}".into(),
-            ) as u8);
+            let status = bridge::ffi::run(offline, drafts, &"import QtQuick\nMain {}".into()) as u8;
+            // A supervisor opens the standard interface itself.
+            if status == interface::SWITCHED
+                && !supervised
+                && let Some(entry) = entry
+            {
+                return result(
+                    interface::reopen(&entry, &args)
+                        .map_err(|e| format!("Could not reopen {}: {e}", entry.display())),
+                );
+            }
+            return ExitCode::from(status);
         }
     }
     ExitCode::SUCCESS
@@ -87,6 +99,14 @@ fn result(r: Result<(), String>) -> ExitCode {
     }
 }
 
+/// What happens after the window closes.
+#[derive(Clone, Copy, PartialEq)]
+enum Closing {
+    Quit,
+    /// Open the standard interface.
+    Switch,
+}
+
 /// The QObject's Rust state. Only the Qt owner thread mutates this model.
 /// Workers own snapshots and return their results via Sender::post.
 pub(crate) struct Model {
@@ -94,6 +114,8 @@ pub(crate) struct Model {
     cfg: LauncherConfig,
     offline: bool,
     drafts: bool,
+    /// The standard interface is installed beside this one.
+    standard: bool,
     settings: settings::Settings,
     setup: setup::Setup,
     content: content::Content,
@@ -106,7 +128,7 @@ pub(crate) struct Model {
     history: VecDeque<String>,
     last_stage: &'static str,
     started: Instant,
-    close_requested: bool,
+    closing: Option<Closing>,
 }
 
 impl Model {
@@ -121,6 +143,7 @@ impl Model {
             sender,
             offline,
             drafts,
+            standard: interface::entry_point().is_some(),
             updates,
             cfg: Default::default(),
             settings: Default::default(),
@@ -134,7 +157,7 @@ impl Model {
             history: VecDeque::new(),
             last_stage: "",
             started: Instant::now(),
-            close_requested: false,
+            closing: None,
         };
         match startup {
             Ok(start) => {
@@ -180,7 +203,7 @@ impl Model {
         self.message = message.into();
         self.error = error;
         if error {
-            self.close_requested = false;
+            self.closing = None;
         }
     }
 
@@ -206,7 +229,7 @@ impl Model {
 
     fn command(&mut self, action: &str, value: &str) {
         match action {
-            "requestClose" => self.close_requested = true,
+            "requestClose" => self.closing = Some(Closing::Quit),
             "report" => {
                 let report = LaunchReport::new(
                     &self.cfg,
@@ -223,6 +246,7 @@ impl Model {
                 );
             }
             "dismiss" => self.status("", false),
+            "interface" => self.choose_interface(value),
             _ if action.starts_with("setup.") => self.setup_command(action, value),
             _ if action.starts_with("content.") => self.content_command(action, value),
             _ if action.starts_with("update.") => self.update_command(action),
@@ -245,8 +269,13 @@ impl Model {
             self.record(stage);
         }
         let safe = !self.writing() && !self.setup_busy() && !self.updates.installing();
-        if self.close_requested && safe {
-            self.effects.push(("close", String::new()));
+        if let Some(closing) = self.closing
+            && safe
+        {
+            self.effects.push(match closing {
+                Closing::Quit => ("close", String::new()),
+                Closing::Switch => ("exit", interface::SWITCHED.to_string()),
+            });
             return;
         }
         let auto_close = safe && !self.wizard_open() && !self.updates.in_progress();
@@ -269,8 +298,9 @@ impl Model {
             "stage":session.label(),"running":session.running(),"retry":session == Session::SteamUnconfirmed,
             "fallback": self.launch.can_fallback(),"waiting":matches!(session, Session::WaitingForFfxiv(_)),
             "cancel":self.launch.can_cancel(),"play":self.play.view(),"route":self.route_label(),
-            "wizard":self.wizard_open(),"closing":self.close_requested,
+            "wizard":self.wizard_open(),"closing":self.closing.is_some(),
             "busy":self.launch.blocks_play(),
+            "standard":self.standard,"canSwitch":self.can_switch_interface(),
         })
     }
 }

@@ -11,6 +11,7 @@ pub mod integrated;
 #[cfg(windows)]
 #[path = "integrated/protocol.rs"]
 pub mod integrated;
+pub mod interface;
 pub mod launch;
 pub mod lodestone;
 mod progress;

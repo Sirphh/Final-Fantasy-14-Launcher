@@ -41,6 +41,11 @@ enum PlayPlacement {
     Bottom,
 }
 
+/// Keep an unavailable control in place, but dim it and skip it with Tab.
+fn inactive(control: Stateful<Div>) -> Stateful<Div> {
+    control.opacity(0.55).cursor_default().tab_stop(false)
+}
+
 /// Centre the content of a wide window. A flex container must not carry the limit itself:
 /// inside a block, GPUI can lay out its children as wide as the window.
 fn centered(max_width: f32, content: Div) -> Div {
@@ -1749,6 +1754,39 @@ impl Launcher {
         cards.child(left).child(right)
     }
 
+    fn interface_options(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        let available = self.can_switch_interface();
+        let choice = |label, interface| {
+            palette
+                .pair(label, self.cfg.interface == interface)
+                .when(!available, inactive)
+                .on_click(cx.listener(move |s, _, _, cx| s.choose_interface(interface, cx)))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(palette.line())
+            .child(palette.cap("INTERFACE"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(choice("Standard (GPUI)", Interface::Standard))
+                    .child(choice("Qt (experimental)", Interface::Qt)),
+            )
+            .child(text(
+                if available {
+                    "Aethergate reopens when you switch. Both interfaces use the same settings and login."
+                } else {
+                    "Finish the active game, launcher or update before switching."
+                },
+                13.,
+                palette.muted,
+            ))
+    }
+
     fn settings(
         &self,
         width: f32,
@@ -1855,7 +1893,10 @@ impl Launcher {
                                 s.set_cfg(move |c| c.theme = theme, cx)
                             }))
                     })),
-            );
+            )
+            .when(self.qt, |card| {
+                card.child(self.interface_options(palette, cx))
+            });
         div()
             .flex()
             .flex_col()

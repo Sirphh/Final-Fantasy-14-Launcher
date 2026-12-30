@@ -1,3 +1,4 @@
+use aethergate_core::interface::Interface;
 use std::ffi::OsString;
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
@@ -7,6 +8,8 @@ pub enum Start {
     Window {
         offline: bool,
         layout_drafts: bool,
+        /// Overrides the saved interface once.
+        interface: Option<Interface>,
     },
     Quick,
     #[cfg(unix)]
@@ -16,49 +19,47 @@ pub enum Start {
 }
 
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Start, String> {
-    let mut args = args.into_iter();
-    let first = args.next();
-    let second = args.next();
-    if args.next().is_some() {
-        return Err("Only --offline and --layout-drafts can be combined. See --help.".into());
-    }
+    let args: Vec<_> = args.into_iter().collect();
     #[cfg(unix)]
-    if first.as_deref().is_some_and(|arg| arg == "--steam-bridge")
-        && let Some(path) = second
-            .as_deref()
-            .map(Path::new)
-            .filter(|path| path.is_absolute())
+    if let [flag, path] = &args[..]
+        && flag == "--steam-bridge"
+        && Path::new(path).is_absolute()
     {
-        return Ok(Start::SteamBridge(path.to_owned()));
+        return Ok(Start::SteamBridge(path.into()));
     }
-    let first = first.as_deref().map(|s| s.to_string_lossy());
-    let second = second.as_deref().map(|s| s.to_string_lossy());
-    match (first.as_deref(), second.as_deref()) {
-        (None, None) => Ok(Start::Window {
-            offline: false,
-            layout_drafts: false,
-        }),
-        (Some("--offline"), None) => Ok(Start::Window {
-            offline: true,
-            layout_drafts: false,
-        }),
-        (Some("--layout-drafts"), None) => Ok(Start::Window {
-            offline: false,
-            layout_drafts: true,
-        }),
-        (Some("--offline"), Some("--layout-drafts"))
-        | (Some("--layout-drafts"), Some("--offline")) => Ok(Start::Window {
-            offline: true,
-            layout_drafts: true,
-        }),
-        (_, Some(_)) => {
-            Err("Only --offline and --layout-drafts can be combined. See --help.".into())
+    let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+    let mut args = args.iter().map(AsRef::as_ref);
+    let (mut offline, mut layout_drafts, mut interface) = (false, false, None);
+    let alone = args.len() == 1;
+    while let Some(arg) = args.next() {
+        match arg {
+            "--launch" if alone => return Ok(Start::Quick),
+            "-h" | "--help" if alone => return Ok(Start::Help),
+            "-V" | "--version" if alone => return Ok(Start::Version),
+            "--offline" if !offline => offline = true,
+            "--layout-drafts" if !layout_drafts => layout_drafts = true,
+            "--interface" if interface.is_none() => {
+                interface = Some(match args.next() {
+                    Some("standard") => Interface::Standard,
+                    Some("qt") => Interface::Qt,
+                    _ => return Err("Use --interface standard or --interface qt.".into()),
+                });
+            }
+            "--launch" | "-h" | "--help" | "-V" | "--version" | "--offline" | "--layout-drafts"
+            | "--interface" => {
+                return Err(
+                    "Only --offline, --interface and --layout-drafts can be combined. See --help."
+                        .into(),
+                );
+            }
+            _ => return Err(format!("Unknown option: {arg}. See --help.")),
         }
-        (Some("--launch"), None) => Ok(Start::Quick),
-        (Some("-h" | "--help"), None) => Ok(Start::Help),
-        (Some("-V" | "--version"), None) => Ok(Start::Version),
-        (Some(s), None) => Err(format!("Unknown option: {s}. See --help.")),
     }
+    Ok(Start::Window {
+        offline,
+        layout_drafts,
+        interface,
+    })
 }
 
 #[cfg(test)]
@@ -67,36 +68,51 @@ mod tests {
     fn parse_str(args: &[&str]) -> Result<Start, String> {
         parse(args.iter().map(OsString::from))
     }
+    fn window(offline: bool, layout_drafts: bool, interface: Option<Interface>) -> Start {
+        Start::Window {
+            offline,
+            layout_drafts,
+            interface,
+        }
+    }
     #[test]
     fn offline_does_not_fetch_news() {
+        assert_eq!(parse_str(&[]).unwrap(), window(false, false, None));
         assert_eq!(
             parse_str(&["--offline"]).unwrap(),
-            Start::Window {
-                offline: true,
-                layout_drafts: false,
-            }
+            window(true, false, None)
         );
     }
     #[test]
     fn layout_drafts_can_run_offline() {
         assert_eq!(
             parse_str(&["--layout-drafts"]).unwrap(),
-            Start::Window {
-                offline: false,
-                layout_drafts: true,
-            }
+            window(false, true, None)
         );
         for args in [
             ["--layout-drafts", "--offline"],
             ["--offline", "--layout-drafts"],
         ] {
-            assert_eq!(
-                parse_str(&args).unwrap(),
-                Start::Window {
-                    offline: true,
-                    layout_drafts: true,
-                }
-            );
+            assert_eq!(parse_str(&args).unwrap(), window(true, true, None));
+        }
+    }
+    #[test]
+    fn an_interface_can_be_chosen_for_one_start() {
+        assert_eq!(
+            parse_str(&["--interface", "standard"]).unwrap(),
+            window(false, false, Some(Interface::Standard))
+        );
+        assert_eq!(
+            parse_str(&["--offline", "--interface", "qt"]).unwrap(),
+            window(true, false, Some(Interface::Qt))
+        );
+        for args in [
+            &["--interface"][..],
+            &["--interface", "--offline"],
+            &["--interface", "qt", "--interface", "qt"],
+            &["--launch", "--interface", "qt"],
+        ] {
+            assert!(parse_str(args).is_err(), "{args:?}");
         }
     }
     #[test]
@@ -107,8 +123,10 @@ mod tests {
     fn reject_unknown_or_conflicting_flags() {
         assert!(parse_str(&["--playyy"]).is_err());
         assert!(parse_str(&["--launch", "--offline"]).is_err());
+        assert!(parse_str(&["--offline", "--launch"]).is_err());
         assert!(parse_str(&["--launch", "--layout-drafts"]).is_err());
         assert!(parse_str(&["--layout-drafts", "--layout-drafts"]).is_err());
+        assert!(parse_str(&["--steam-bridge", "relative"]).is_err());
     }
     #[test]
     fn discoverable_without_display() {

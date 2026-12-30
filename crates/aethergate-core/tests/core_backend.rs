@@ -4,7 +4,9 @@ use std::{env, fs, path::Path, process::Command};
 #[cfg(unix)]
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
-use aethergate_core::{Edition, LaunchMode, LauncherConfig, Theme, build_command, config_path};
+use aethergate_core::{
+    Edition, LaunchMode, LauncherConfig, Theme, build_command, config_path, interface::Interface,
+};
 
 // Each scenario gets a fresh process: no unsafe HOME/PATH changes or host launches,
 // even when libtest runs in parallel.
@@ -532,6 +534,7 @@ wine_prefix = '/my/prefix'
     assert!(config.close_on_game_start);
     assert!(!config.minimize_on_game_start);
     assert!(config.restore_on_game_exit);
+    assert_eq!(config.interface, Interface::Standard);
     let saved = toml::Value::try_from(&config).unwrap();
     let old: toml::Table = toml::from_str(legacy).unwrap();
     for (key, value) in old {

@@ -396,7 +396,7 @@ impl Model {
                         model.scan_setup();
                     }
                     Err(error) => {
-                        model.close_requested = false;
+                        model.closing = None;
                         wizard.error = error;
                     }
                 }

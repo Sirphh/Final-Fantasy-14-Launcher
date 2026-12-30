@@ -1,6 +1,7 @@
-use crate::{Model, images};
+use crate::{Closing, Model, images};
 use aethergate_core::{
     Edition, LauncherConfig, SteamClient, artwork,
+    interface::Interface,
     session::Session,
     setup::{self, Engine, PathField},
 };
@@ -31,7 +32,7 @@ impl Model {
             && !self.wizard_open()
             && !self.play.integrated
             && self.launch.session() != Session::StartingLauncher
-            && !self.close_requested
+            && self.closing.is_none()
     }
 
     pub(crate) fn edit(
@@ -174,6 +175,29 @@ impl Model {
         );
     }
 
+    pub(super) fn can_switch_interface(&self) -> bool {
+        !self.launch.blocks_play() && !self.updates.in_progress()
+    }
+
+    pub(super) fn choose_interface(&mut self, name: &str) {
+        let interface = match name {
+            "Standard" => Interface::Standard,
+            "Qt" => Interface::Qt,
+            _ => return,
+        };
+        if !self.can_switch_interface() {
+            return;
+        }
+        self.edit(
+            move |cfg| cfg.interface = interface,
+            move |m| {
+                if interface == Interface::Standard {
+                    m.closing = Some(Closing::Switch);
+                }
+            },
+        );
+    }
+
     pub(super) fn settings_view(&self) -> Value {
         let c = &self.cfg;
         let path = |field: PathField| {
@@ -183,6 +207,7 @@ impl Model {
                 .unwrap_or_default()
         };
         json!({
+            "interface":c.interface,
             "theme":c.theme, "artwork":c.artwork, "rotate":c.rotate_artwork,
             "custom":self.settings.art.as_ref().map(images::Image::url).unwrap_or_default(),
             "artError":self.settings.art_error,

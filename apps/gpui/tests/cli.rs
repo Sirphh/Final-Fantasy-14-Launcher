@@ -13,6 +13,70 @@ fn help_works_without_a_display_or_network() {
     let help = String::from_utf8(out.stdout).unwrap();
     assert!(help.contains("--offline"));
     assert!(help.contains("--layout-drafts"));
+    assert!(help.contains("--interface"));
+}
+
+/// The Qt interface is a stub. Without a display, the standard one only prints a message.
+#[cfg(unix)]
+#[test]
+fn opens_the_saved_interface_and_falls_back_to_the_standard_one() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let temp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let root = temp.path();
+    let program = env!("CARGO_BIN_EXE_ffxiv-native-launcher");
+    let launcher = root.join("ffxiv-native-launcher");
+    if fs::hard_link(program, &launcher).is_err() {
+        fs::copy(program, &launcher).unwrap();
+    }
+    let config = root.join("config/ffxiv-native-launcher");
+    fs::create_dir_all(&config).unwrap();
+    let qt = root.join("aethergate-qml");
+    let log = root.join("started");
+    let run = |saved: &str, args: &[&str]| {
+        fs::write(config.join("config.toml"), saved).unwrap();
+        let _ = fs::remove_file(&log);
+        let out = Command::new(&launcher)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .env_remove("APPDIR")
+            .env("XDG_CONFIG_HOME", root.join("config"))
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        let standard = stderr.contains("No graphical session");
+        assert_eq!(out.status.code(), Some(standard.into()), "{stderr}");
+        (standard, fs::read_to_string(&log).ok(), stderr)
+    };
+    const QT: &str = "interface = \"Qt\"\n";
+
+    let (standard, started, stderr) = run(QT, &["--offline"]);
+    assert!(standard && started.is_none() && !stderr.contains("aethergate-qml"));
+    for (status, returns, failed) in [(0, false, false), (75, true, false), (3, true, true)] {
+        fs::write(
+            &qt,
+            format!(
+                "#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\nexit {status}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&qt, fs::Permissions::from_mode(0o700)).unwrap();
+        let (standard, started, stderr) = run(QT, &["--offline", "--layout-drafts"]);
+        assert_eq!(standard, returns);
+        assert_eq!(
+            started.as_deref(),
+            Some("--supervised --offline --layout-drafts ")
+        );
+        assert_eq!(stderr.contains("aethergate-qml stopped"), failed);
+    }
+    let (standard, started, _) = run("", &[]);
+    assert!(standard && started.is_none());
+    let (standard, started, _) = run(QT, &["--interface", "standard"]);
+    assert!(standard && started.is_none());
+    let (_, started, _) = run("", &["--interface", "qt"]);
+    assert_eq!(started.as_deref(), Some("--supervised "));
 }
 
 #[test]
