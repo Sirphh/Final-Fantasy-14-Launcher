@@ -1,6 +1,6 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work is in six stacked phases that exist only in the local repository. Nothing has been pushed, tagged or released, and the workspace version is still `0.5.0`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md). It is all on `main`. None of it has been released, and the workspace version is still `0.5.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
@@ -10,9 +10,10 @@
 | 3. Qt Quick | `feat/qml` at `543d24e` | `aethergate-qml` covers the GPUI pages and builds without GPUI. It is untested with real accounts and games, and on Windows. |
 | 4. Packaging | `ci/multi-frontend` at `f755b7c` | Independent CI jobs, one verified release, and separate AppImage, DEB and RPM packages. Phase 6 combined the packages. |
 | 5. Integration review | `test/multi-frontend` at `9e586b9` | Fixes and regression tests from a [review of the earlier phases](#integration-review). |
-| 6. One package | `test/multi-frontend` | Both interfaces in [one package](packaging.md), a choice between them in Settings, sign-out and saved logins. See the [new APIs](#interface-switch-and-saved-login) and [results](#one-package-and-sign-out). |
+| 6. One package | `test/multi-frontend` at `61e65dc` | Both interfaces in [one package](packaging.md), a choice between them in Settings, sign-out and saved logins. See the [new APIs](#interface-switch-and-saved-login) and [results](#one-package-and-sign-out). |
+| 7. New look | `new-ui` at `7ae7c82`, merged into `main` | A new Home, one header for all pages, slimmer News and Settings, and an interface size setting. Only GPUI has them so far. See the [merge and its results](#merge-with-the-new-look). |
 
-**Start here.** Work from `test/multi-frontend`, which contains all six phases. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `main`, which contains every phase. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
 - [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates, and the [interface switch and saved login](#interface-switch-and-saved-login).
@@ -209,6 +210,30 @@ cargo tree --locked -p ffxiv-native-launcher -e normal,build | grep -c cxx-qt
 
 ### Recorded results
 
+#### Merge with the new look
+
+`new-ui` started from `1e11bcb`, before the workspace was split. The merge moved its changes into `apps/gpui` and `aethergate-core`. These parts needed more than a move.
+
+| Part | Result |
+| --- | --- |
+| Settings | The new cards have the [interface choice](shared-core.md#switching-interfaces), and the Login section with **Sign out…**. |
+| Home and the account menu | The sign-out question replaces the version picker, Play and links, like the sign-in form. |
+| `interface_size` | Saved through the ordered queue of checked edits. The size bar keeps its position during a slow save. |
+| Artwork and news | The new pictures use the core's decoding, promotions and headline state. |
+| Window buttons | Closing waits for a pending save. |
+
+These ran on x86-64 Linux on 2026-12-30 with the merged code. Every check passed.
+
+| Check | Result |
+| --- | --- |
+| `check.sh lint`, `core`, `gpui` and `qml`, workspace Clippy, core rustdoc and actionlint | Passed. actionlint reports the same informational note as before. |
+| `cargo test --locked` (core and GPUI) | **138 passed, 2 ignored** |
+| `cargo test --locked --no-default-features` | **119 passed, 2 ignored** |
+| `cargo test --locked -p aethergate-qml` | **12 passed, 1 ignored** |
+| Windows MSVC cross-target Clippy (core and GPUI) | Passed. On `new-ui` it failed because of a method that only Linux uses. |
+| GPUI compared with `new-ui` (`7ae7c82`) in 56 window captures | Settings and Game Settings gained the parts above. The other pages have no visible difference at four window sizes, at 80% interface size and in three themes. |
+| Signing out, the sign-in form, setup, the size bar and switching interfaces | Tried in both Home arrangements on X11, and with GPUI's own title bar on Wayland. Companions and accounts were stand-ins. |
+
 #### One package and sign-out
 
 These ran on x86-64 Linux on 2026-12-30 with phase 6. Every check passed.
@@ -362,7 +387,8 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 - **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
 - **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
-- **QML differs from GPUI in two ways.** It uses the desktop's own window frame rather than GPUI's title bar. Qt also cannot guarantee that every temporary credential string is erased from memory.
+- **QML does not have the new look.** It keeps the saved `interface_size` and does not apply it. It also uses the desktop's own window frame rather than GPUI's title bar, and Qt cannot guarantee that every temporary credential string is erased from memory.
+- **GPUI 0.2.2 does not notice when an X11 server goes away.** The standard interface then keeps running at full CPU use until it is stopped. On Wayland it exits. `1e11bcb` does the same.
 - **Real systems still need verification for GPUI.** Cross-target linting does not exercise native Windows startup, resources, file dialogs, process tracking or launch routes. On Windows build with `cargo build --locked --release`. Run the [offline smoke script](../.github/scripts/test-windows.ps1) in a disposable PowerShell 7 session with `RUNNER_TEMP` set to a temporary directory. Pass `-Executable` with the absolute path to `target/release/ffxiv-native-launcher.exe`. Exercise Steam, Square Enix and XIVLauncher separately.
 - **The GPUI integration runs used stubs.** On disposable installations verify native Steam/XLM and Flatpak routes, Wine prefixes, the real keyring, sign-in and MFA, game patching, bridge transfer, game exit, close/minimize/restore and packaged AppImage replacement and rollback. The live download used a test target. Restricted process visibility can limit duplicate-game detection.
 - **A launcher holding older settings refuses to save** until it is reopened. Otherwise two launchers can be open together. [Coordination between launchers](shared-core.md#coordination-between-launchers) lists what protects each operation.
@@ -370,8 +396,8 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 ## Remaining work
 
-1. **Integrate the branches.** Decide with the maintainer how to land `refactor/shared-core`, `refactor/gpui`, `feat/qml`, `ci/multi-frontend` and `test/multi-frontend`. Each contains the previous one, so merge in that order or merge the last one alone. Pushing requires explicit approval.
-2. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-the-qt-interface).
+1. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-the-qt-interface).
+2. **Bring the new look to Qt.** [Home screen design](home-design.md) has the sizes, colors and interface size rules.
 3. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
 4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
 5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list. Settings offers the choice as soon as both programs are installed.
@@ -379,7 +405,7 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 ## Commit history
 
-The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. List the later phases with `git log --oneline 97a5cc8..test/multi-frontend`.
+The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. List the later phases with `git log --oneline 97a5cc8..61e65dc`, and the new look with `git log --oneline 1e11bcb..7ae7c82`.
 
 | Phase | Commit | Change |
 | --- | --- | --- |
@@ -422,8 +448,8 @@ The extraction through `33014c0` changed 68 paths. `8f32a1d` added this handoff.
 git diff --name-status --find-renames 1e11bcb 33014c0
 git diff --name-status --find-renames 8f32a1d bd4f3c5
 git diff --name-status --find-renames 1e11bcb bd4f3c5
-git diff --name-status --find-renames 82736d7 feat/qml
-git diff --name-status --find-renames 1e11bcb feat/qml
+git diff --name-status --find-renames 82736d7 97a5cc8
+git diff --name-status --find-renames 1e11bcb 97a5cc8
 ```
 
 ### QML phase files

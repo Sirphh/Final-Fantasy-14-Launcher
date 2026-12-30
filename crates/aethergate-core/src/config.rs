@@ -114,6 +114,9 @@ pub struct LauncherConfig {
     pub custom_artwork: Option<PathBuf>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rotate_artwork: bool,
+    /// Size of the interface in percent.
+    #[serde(skip_serializing_if = "is_full_size")]
+    pub interface_size: u16,
     pub edition: Edition,
     pub steam_trial: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -145,6 +148,10 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+fn is_full_size(percent: &u16) -> bool {
+    *percent == 100
+}
+
 fn default_companion_command(path: &Path) -> bool {
     path == Path::new(COMPANION_COMMAND)
 }
@@ -161,6 +168,7 @@ impl Default for LauncherConfig {
             artwork: None,
             custom_artwork: None,
             rotate_artwork: false,
+            interface_size: 100,
             edition: Edition::Steam,
             steam_trial: false,
             windows_trial: false,

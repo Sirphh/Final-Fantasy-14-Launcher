@@ -1,7 +1,7 @@
 # Aethergate Qt Quick implementation
 
-Work is on `feat/qml`, based on `82736d7`. Keep the shipping GPUI, updater
-defaults, config schema, packaging and CI intact.
+This is the record of the work on `feat/qml`, based on `82736d7`. It left the
+shipping GPUI, updater defaults, config schema, packaging and CI intact.
 
 - [x] Audit shared API ownership and GPUI flows. Check CXX-Qt 0.10 on Qt 6.12
   with a Rust 2024 probe including a QObject property, threading and QML engine.

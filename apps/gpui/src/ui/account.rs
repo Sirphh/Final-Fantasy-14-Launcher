@@ -47,9 +47,12 @@ impl Launcher {
             ))
             .child(
                 div().flex().child(
-                    p.button("sign-out", "Sign out…")
-                        .when(self.launch.blocks_play() || self.sign_out.is_some(), inactive)
-                        .on_click(cx.listener(|s, _, _, cx| s.request_sign_out(cx))),
+                    p.button_if(
+                        !self.launch.blocks_play() && self.sign_out.is_none(),
+                        "sign-out",
+                        "Sign out…",
+                        cx.listener(|s, _, _, cx| s.request_sign_out(cx)),
+                    ),
                 ),
             )
     }

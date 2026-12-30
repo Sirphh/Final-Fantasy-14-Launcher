@@ -7,6 +7,10 @@ together. It comes [in the same package](../../docs/packaging.md) as the standar
 GPUI interface, and the player
 [switches between them](../../docs/shared-core.md#switching-interfaces) in Settings.
 
+The standard interface has a newer look and an **Interface size** setting. This one
+still needs both. [Home screen design](../../docs/home-design.md) has the sizes and
+colors for building them.
+
 ## Build and run
 
 Use a current stable Rust toolchain with edition 2024 support, a C++17 compiler

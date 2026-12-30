@@ -157,8 +157,11 @@ impl Launcher {
             self.settings.closing = false;
             SWITCHING.store(false, Ordering::Relaxed);
         }
-        if self.settings.closing && !self.settings.writing() {
-            cx.quit();
+        if !self.settings.writing() {
+            self.saving_size = None;
+            if self.settings.closing {
+                cx.quit();
+            }
         }
         cx.notify();
     }

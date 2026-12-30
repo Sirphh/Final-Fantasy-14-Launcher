@@ -435,7 +435,6 @@ impl Launcher {
             .gap_3()
             .border_r_1()
             .border_color(translucent(palette.muted, 0.29))
-            .bg(rgb(palette.canvas))
             .when(self.layout_draft.is_some(), |sidebar| {
                 sidebar
                     .child(
@@ -541,14 +540,13 @@ impl Launcher {
 
     pub(super) fn character_page(
         &self,
-        size: Size<Pixels>,
+        size: Size<f32>,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let width = f32::from(size.width);
-        let rail = (width * 0.217).max(250.);
+        let Size { width, height } = size;
+        let rail = (width * zoom::zoom() * 0.217).max(250.);
         let stage = width - rail;
-        let height = f32::from(size.height);
         let state = &self.characters;
         let mut content = div()
             .relative()
@@ -556,7 +554,9 @@ impl Launcher {
             .min_h(px(height))
             .flex()
             .flex_col();
-        if let Some(image) = self.backdrop.read(cx).expansion_image() {
+        // The layout drafts have no artwork behind the whole page.
+        let banner = self.backdrop.read(cx).expansion_image();
+        if let Some(image) = banner.filter(|_| self.layout_draft.is_some()) {
             let opacity = if self.cfg.theme == Theme::Light {
                 0.37
             } else {
@@ -740,11 +740,15 @@ pub(super) fn hint(
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
+        // Only a definite width leaves room for the second row of a long line.
+        let long = |line: &String| line.chars().count() > 38;
+        let wraps = long(&self.title) || self.lines.iter().any(long);
         palette
             .card()
             .p_3()
             .gap_1()
             .max_w(px(340.))
+            .when(wraps, |card| card.w(px(340.)))
             .rounded(px(5.))
             .child(text(self.title.clone(), 14., palette.link).font_weight(FontWeight::SEMIBOLD))
             .children(

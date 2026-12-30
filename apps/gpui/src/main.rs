@@ -6,6 +6,7 @@ mod settings;
 mod sign_in;
 mod theme;
 mod ui;
+mod zoom;
 
 use aethergate_core::integrated::Response;
 #[cfg(unix)]
@@ -35,7 +36,6 @@ use std::{
 const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
 const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --interface NAME Open the standard or qt interface once, whatever Settings say\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
-const GAME_LOGO: &[u8] = include_bytes!("../../../assets/artwork/ffxiv-online.png");
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Page {
@@ -80,8 +80,10 @@ struct Launcher {
     offline: bool,
     qt: bool,
     feed: bulletin::Feed,
-    thumbnails: HashMap<String, Arc<RenderImage>>,
+    thumbnails: HashMap<String, artwork::Picture>,
+    loading_thumbnails: bool,
     promotions: lodestone::Promotions<Arc<RenderImage>>,
+    events: Vec<artwork::Event>,
     promotions_loading: bool,
     feature: usize,
     feature_revision: usize,
@@ -92,6 +94,10 @@ struct Launcher {
     world_scroll: ScrollHandle,
     pinned_anchor: ScrollAnchor,
     reveal_pin: bool,
+    /// Where the interface size bar is held, from 0 to 1.
+    size_drag: Option<f32>,
+    /// An interface size on its way to the settings file.
+    saving_size: Option<u16>,
     installation: Option<install::Installation>,
     installation_revision: usize,
     integrity: Option<ui::Integrity>,
@@ -102,8 +108,7 @@ struct Launcher {
     sign_in: Option<SignIn>,
     sign_out: Option<SignOut>,
     emblem: Arc<Image>,
-    game_logo: Arc<Image>,
-    artwork: artwork::HomeArt,
+    home_fonts: ui::HomeFonts,
     backdrop: Entity<artwork::Backdrop>,
     artwork_pick: Option<Task<()>>,
     root_focus: FocusHandle,
@@ -217,7 +222,9 @@ impl Launcher {
             qt,
             feed: bulletin::Feed::default(),
             thumbnails: HashMap::new(),
+            loading_thumbnails: false,
             promotions: lodestone::Promotions::default(),
+            events: vec![],
             promotions_loading: false,
             feature: 0,
             feature_revision: 0,
@@ -228,6 +235,8 @@ impl Launcher {
             pinned_anchor: ScrollAnchor::for_handle(world_scroll.clone()),
             world_scroll,
             reveal_pin: false,
+            size_drag: None,
+            saving_size: None,
             installation: None,
             installation_revision: 0,
             integrity: None,
@@ -238,8 +247,7 @@ impl Launcher {
             sign_in: None,
             sign_out: None,
             emblem: embedded(include_bytes!("../../../assets/crystal.png")),
-            game_logo: embedded(GAME_LOGO),
-            artwork: artwork::HomeArt::new(),
+            home_fonts: ui::HomeFonts::new(cx),
             backdrop,
             artwork_pick: None,
             root_focus,
@@ -327,13 +335,18 @@ impl Launcher {
         self.promotions_loading = true;
         let offline = self.offline;
         cx.notify();
-        let job = cx
-            .background_executor()
-            .spawn(async move { lodestone::promotions(offline).map_art(artwork::render_image) });
+        let job = cx.background_executor().spawn(async move {
+            let promotions = lodestone::promotions(offline).map_art(artwork::render_image);
+            let events = artwork::events(&promotions.features);
+            (promotions, events)
+        });
         cx.spawn(async move |view, cx| {
-            let result = job.await;
+            let (result, events) = job.await;
             let _ = view.update(cx, |s, cx| {
                 s.promotions_loading = false;
+                for event in std::mem::replace(&mut s.events, events) {
+                    event.art.release(cx);
+                }
                 for image in s.promotions.features.iter().filter_map(|f| f.art.as_ref()) {
                     cx.drop_image(image.clone(), None);
                 }
@@ -440,6 +453,7 @@ impl Launcher {
             return;
         }
         let offline = self.offline;
+        self.loading_thumbnails = !offline;
         let job = cx
             .background_executor()
             .spawn(async move { bulletin::fetch(offline) });
@@ -447,6 +461,7 @@ impl Launcher {
             let result = job.await;
             let fresh = view.update(cx, |s, cx| {
                 let fresh = s.feed.finish(result, offline);
+                s.loading_thumbnails = fresh.is_some();
                 cx.notify();
                 fresh
             });
@@ -454,9 +469,10 @@ impl Launcher {
                 let art = cx
                     .background_executor()
                     .spawn(async move {
-                        lodestone::thumbnails(&stories)
-                            .into_iter()
-                            .map(|(url, pixels)| (url, artwork::render_image(pixels)))
+                        let banners = lodestone::thumbnails(&stories).into_iter();
+                        banners
+                            .map(|(url, banner)| (url, artwork::render_image(banner)))
+                            .map(|(url, banner)| (url, artwork::Picture::new(banner)))
                             .collect()
                     })
                     .await;
@@ -464,10 +480,10 @@ impl Launcher {
                     if !s.feed.is_current(revision) {
                         return;
                     }
-                    for image in s.thumbnails.values() {
-                        cx.drop_image(image.clone(), None);
+                    s.loading_thumbnails = false;
+                    for (_, banner) in std::mem::replace(&mut s.thumbnails, art) {
+                        banner.release(cx);
                     }
-                    s.thumbnails = art;
                     cx.notify();
                 });
             }

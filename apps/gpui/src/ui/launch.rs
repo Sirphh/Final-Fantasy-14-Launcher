@@ -1,4 +1,4 @@
-use super::header::icon;
+use super::header::{Bare, icon};
 use super::*;
 
 pub(crate) enum Integrity {
@@ -50,7 +50,7 @@ impl Launcher {
                             text("Game Version", 14. * factor, p.link)
                                 .font_weight(FontWeight::MEDIUM),
                         )
-                        .child(self.selector(Menu::Game, factor, p, cx)),
+                        .child(self.selector(factor, p, cx)),
                 )
                 .child(
                     self.play_button(scale, p, cx)
@@ -105,15 +105,201 @@ impl Launcher {
                     .hover(|s| s.bg(rgb(p.hover)))
                     .child(icon(path, 18. * factor, p.muted))
                     .child(text(label, 14. * factor, p.ink))
-                    .on_click(cx.listener(move |s, _, _, cx| {
-                        s.navigate(page.unwrap_or(Page::Manage), cx);
-                        if page.is_none() {
-                            s.check_integrity(None, cx);
-                        }
-                    })),
+                    .on_click(cx.listener(move |s, _, _, cx| s.open_tool(page, cx))),
             );
         }
         panel.child(actions)
+    }
+
+    /// Open Manage Game or Game Settings. Integrity Check has no page of its
+    /// own: it runs on Manage Game.
+    fn open_tool(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
+        self.navigate(page.unwrap_or(Page::Manage), cx);
+        if page.is_none() {
+            self.check_integrity(None, cx);
+        }
+    }
+
+    /// Home's launch block: notices, version picker, Play and three links. The
+    /// picker is bare in the wide arrangement and backed in the tall one, where
+    /// it covers brighter artwork. Signing in or out replaces all but the errors.
+    pub(super) fn home_launch(
+        &self,
+        s: f32,
+        wide: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let prompt = self
+            .sign_in
+            .as_ref()
+            .and_then(|state| state.prompt.as_ref());
+        let form = prompt.is_some() || self.sign_out.is_some();
+        // Notices and the forms don't grow with the window. In return a
+        // smaller interface only shrinks them once Home is below its own size.
+        let small = (zoom::zoom() * s).min(1.);
+        let corner = px(8. * s);
+        let notices = zoom::at(small, || {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .when(!form, |notices| {
+                    notices
+                        .children(self.primary_preview(p, cx))
+                        .children(self.world_badge(p, cx))
+                        .children(self.home_status(p, cx))
+                })
+                .when(self.alert, |notices| {
+                    notices.child(
+                        self.launch_error(true, p, cx)
+                            .rounded(corner)
+                            .overflow_hidden(),
+                    )
+                })
+        });
+        let block = div().flex().flex_col().justify_end().child(notices);
+        if form {
+            return block.child(zoom::at(small, || {
+                div()
+                    .mt(px(8.))
+                    .w_full()
+                    .max_w(px(352.))
+                    .ml_auto()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .rounded(corner)
+                    .bg(p.plate())
+                    .text_size(px(14.))
+                    .children(prompt.map(|prompt| self.sign_in_prompt(prompt, true, p, cx)))
+                    .children(
+                        self.sign_out
+                            .map(|step| self.sign_out_prompt(step, true, p, cx)),
+                    )
+                    .children(self.cancel_button(p, cx))
+            }));
+        }
+        let ready = !self.play_blocked();
+        let plate = (!wide).then(|| p.plate());
+        block
+            .child(
+                self.bare_selector(
+                    Menu::Game,
+                    Bare {
+                        scale: s,
+                        height: s * if wide { 30. } else { 44. },
+                        color: p.ink,
+                        plate,
+                        above: wide,
+                    },
+                    p,
+                    cx,
+                )
+                .mt(px(8.)),
+            )
+            .child(
+                self.play_button(s, p, cx)
+                    .flex_none()
+                    .mt(px(s * if wide { 8. } else { 6. }))
+                    .h(px(88. * s))
+                    .rounded(px(8. * s))
+                    .text_size(px(18. * s))
+                    .when(ready, |play| {
+                        play.bg(rgb(p.play))
+                            .border_color(rgb(p.play_edge))
+                            .text_size(px(34. * s))
+                            .pt(px(3. * s))
+                            .font_weight(FontWeight::BOLD)
+                    }),
+            )
+            .child(self.home_tools(s, wide, p, cx))
+    }
+
+    fn home_tools(&self, s: f32, wide: bool, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let plated = p.is_light() && !wide;
+        let row = div()
+            .flex_none()
+            .h(px(s * if wide { 44. } else { 46. }))
+            // Line the text up with Play. Controls carry a border of 1.
+            .mx(px(-1.))
+            .flex()
+            .items_center()
+            .justify_between();
+        // Settings are read-only during integrated sign-in. Hold the row's
+        // place so Play doesn't move.
+        if self.sign_in.is_some() {
+            return row;
+        }
+        row.children(
+            [
+                ("Manage Game", Some(Page::Manage)),
+                ("Integrity Check", None),
+                ("Game Settings", Some(Page::GameSettings)),
+            ]
+            .map(|(label, page)| {
+                p.text_link(label, label, 13. * s, mix(p.ink, p.muted, 0.4))
+                    .h(px(28. * s))
+                    .flex()
+                    .items_center()
+                    .on_click(cx.listener(move |s, _, _, cx| s.open_tool(page, cx)))
+            }),
+        )
+        .when(plated, |row| {
+            row.mt(px(6. * s))
+                .h(px(40. * s))
+                .px(px(8. * s))
+                .rounded(px(8. * s))
+                .bg(p.plate())
+        })
+    }
+
+    /// Launch progress, and whatever needs attention before Play. The mockups
+    /// show nothing here, which is how it looks once the game is ready.
+    fn home_status(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let active = self.launch.busy()
+            || self.sign_in.is_some()
+            || !matches!(self.launch.session(), Session::Ready | Session::Detecting);
+        let files = self
+            .steam_files()
+            .filter(|files| *files != SteamFiles::Found);
+        // The official Windows launcher still has to be installed or patched.
+        let missing = self.installation.as_ref().filter(|game| {
+            !active
+                && !self.cfg.native_backend
+                && self.cfg.edition == Edition::Windows
+                && game.root.is_none()
+        });
+        let message = (!active
+            && !self.alert
+            && !self.message.is_empty()
+            && self.message != "Settings saved.")
+            .then(|| self.message.clone());
+        if !active && files.is_none() && missing.is_none() && message.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .px_3()
+                .py_2()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .rounded(px(8.))
+                .bg(p.plate())
+                .when(active, |status| status.child(self.launch_status(p, cx)))
+                .when_some(files, |status, files| {
+                    status.child(self.steam_hint(files, p, cx))
+                })
+                .when_some(missing, |status, game| {
+                    status.child(text(game.state, 13., p.caution))
+                })
+                .when_some(message, |status, message| {
+                    status.child(text(message, 13., p.ink))
+                })
+                .children(self.cancel_button(p, cx).map(|cancel| cancel.mt_1())),
+        )
     }
 
     fn installation_status(&self, factor: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -281,7 +467,8 @@ impl Launcher {
                     .items_center()
                     .gap_2()
                     .flex_wrap()
-                    .child(serif("Manage Game", 26., p.ink).mr_auto())
+                    .child(serif("Manage Game", 26., p.ink))
+                    .child(div().flex_1())
                     .when(!self.launch.busy() && !self.updates.installing(), |s| {
                         s.child(
                             p.button("manage-setup", "Setup wizard")

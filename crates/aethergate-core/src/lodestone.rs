@@ -225,11 +225,11 @@ pub fn thumbnails(stories: &[Story]) -> HashMap<String, Artwork> {
     thread::scope(|scope| {
         let jobs: Vec<_> = stories
             .iter()
-            .take(10)
             .filter_map(|story| {
                 let url = urls.get(&story.url)?;
-                Some(scope.spawn(move || Some((story.url.clone(), artwork(url, 320)?))))
+                Some(scope.spawn(move || Some((story.url.clone(), artwork(url, 720)?))))
             })
+            .take(10)
             .collect();
         jobs.into_iter()
             .filter_map(|job| job.join().ok().flatten())
