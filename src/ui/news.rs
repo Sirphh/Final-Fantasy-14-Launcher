@@ -3,6 +3,19 @@ use crate::artwork::{Bundled, TileArt};
 use bulletin::Story;
 use chrono::NaiveDate;
 
+/// Widest that the News page gets.
+pub(super) const WIDTH: f32 = 1200.;
+/// Narrowest that one of its cards gets, and the space between them.
+const CARD: f32 = 280.;
+const GAP: f32 = 14.;
+/// Height of a topic's banner on the Lodestone for each pixel of its width.
+const BANNER: f32 = 188. / 720.;
+
+/// How many cards of at least `card` fit side by side, up to `most`.
+fn columns(width: f32, card: f32, most: u16) -> u16 {
+    (((width + GAP) / (card + GAP)) as u16).clamp(1, most)
+}
+
 fn category(story: &Story) -> &'static str {
     let title = story.title.to_ascii_lowercase();
     match story.category.as_str() {
@@ -45,6 +58,25 @@ fn category_label(story: &Story, scale: f32) -> Div {
         .text_center()
         .rounded(px(4. * scale))
         .bg(rgb(bg))
+}
+
+/// Break a title into lines that fit `room`, between words only. GPUI would
+/// also break before "!" and ")", which many headlines end with.
+fn lines(title: &str, room: f32, width: impl Fn(char) -> f32) -> String {
+    let mut lines = String::new();
+    let mut used = 0.;
+    for word in title.split_whitespace() {
+        let word_width: f32 = word.chars().map(&width).sum();
+        if !lines.is_empty() {
+            let after_space = used + width(' ');
+            let fits = after_space + word_width <= room;
+            lines.push(if fits { ' ' } else { '\n' });
+            used = if fits { after_space } else { 0. };
+        }
+        lines.push_str(word);
+        used += word_width;
+    }
+    lines
 }
 
 struct Tile<'a> {
@@ -209,51 +241,137 @@ impl Launcher {
     }
 
     pub(super) fn news_page(&self, width: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut body = p
-            .card()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(text("News & Topics", 21., p.ink).font_weight(FontWeight::SEMIBOLD))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .items_center()
-                            .when(!self.offline && !self.loading, |row| {
-                                row.child(p.button("refresh-news", "Refresh").on_click(
-                                    cx.listener(|s, _, _, cx| {
-                                        s.refresh(cx);
-                                        s.refresh_promotions(cx);
-                                    }),
-                                ))
-                            })
-                            .child(p.link("news-site", "The Lodestone ↗", NEWS)),
-                    ),
-            )
-            .when_some(self.feed_notice(), |list, message| {
-                list.child(text(message, 13., p.muted))
+        let across = columns(width, CARD, 3);
+        let card = (width + GAP) / f32::from(across) - GAP;
+        // Topics keep a place for their banners while those load.
+        let (topics, notices): (Vec<_>, Vec<_>) =
+            self.stories.iter().enumerate().partition(|(_, story)| {
+                self.thumbnails.contains_key(&story.url)
+                    || self.loading_thumbnails && story.category == "Topics"
             });
-        for (i, story) in self.stories.iter().enumerate() {
-            body = body.child(p.line()).child(
-                self.news_entry(story, i, true, p)
-                    .flex_none()
-                    .min_h(px(54.)),
-            );
-        }
+        let split = !topics.is_empty() && !notices.is_empty();
+        let grid = |stories: Vec<(usize, &Story)>, banner: bool, cx: &App| {
+            let cards = stories
+                .into_iter()
+                .map(|(index, story)| self.story_card(index, story, card, banner, p, cx));
+            div().grid().grid_cols(across).gap(px(GAP)).children(cards)
+        };
+        let heading = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_3()
+            .child(text("News & Topics", 21., p.ink).font_weight(FontWeight::SEMIBOLD))
+            .children(
+                self.feed_notice()
+                    .map(|message| text(message, 13., p.muted)),
+            )
+            .child(div().flex_1())
+            .when(!self.offline && !self.loading, |row| {
+                row.child(p.button("refresh-news", "Refresh").on_click(cx.listener(
+                    |s, _, _, cx| {
+                        s.refresh(cx);
+                        s.refresh_promotions(cx);
+                    },
+                )))
+            })
+            .child(p.link("news-site", "The Lodestone ↗", NEWS));
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(GAP))
             .when(!self.promotions.features.is_empty(), |page| {
-                page.child(self.hero((width * 0.29).clamp(224., 315.), p, cx))
+                page.child(self.hero((width * 0.25).clamp(224., 300.), p, cx))
             })
-            .child(body)
-            .child(self.resource_links(p))
-            .child(self.worlds_summary(p, cx))
+            .child(heading)
+            .when(!topics.is_empty(), |page| {
+                page.child(grid(topics, true, cx))
+            })
+            .when(split, |page| {
+                page.child(
+                    text("Notices", 17., p.ink)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .mt_2(),
+                )
+            })
+            .when(!notices.is_empty(), |page| {
+                page.child(grid(notices, false, cx))
+            })
+            .child(self.worlds_summary(columns(width, 210., 4), p, cx).mt_2())
+            .child(self.resource_links(p).justify_start().gap_3())
+    }
+
+    /// A headline on the News page, in a card of the given width.
+    fn story_card(
+        &self,
+        index: usize,
+        story: &Story,
+        width: f32,
+        banner: bool,
+        p: &Palette,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let url = story.url.clone();
+        let date = NaiveDate::parse_from_str(&story.date, "%Y-%m-%d")
+            .map(|date| date.format("%b %-d, %Y").to_string())
+            .unwrap_or_default();
+        let (size, pad) = (px(14.), px(12.));
+        let fonts = cx.text_system();
+        let sans = fonts.resolve_font(&font(SANS));
+        let room = px(width) - (pad + px(1.)) * 2.;
+        let title = lines(&story.title, room.into(), |letter| {
+            let advance = fonts.advance(sans, size, letter);
+            advance.map_or(size, |advance| advance.width).into()
+        });
+        p.control(("headline", index))
+            .min_w(px(0.))
+            .flex()
+            .flex_col()
+            .rounded(px(8.))
+            .border_color(rgb(p.rule))
+            .bg(rgb(p.surface))
+            .hover(|s| s.bg(rgb(p.hover)))
+            .when(banner, |card| {
+                let height = width * BANNER;
+                // Inside the card's border.
+                let corner = px(7.);
+                card.child(match self.thumbnails.get(&story.url) {
+                    Some(picture) => picture
+                        .image(width, height)
+                        .w_full()
+                        .object_fit(ObjectFit::Cover)
+                        .overflow_hidden()
+                        .rounded_t(corner)
+                        .into_any_element(),
+                    None => div()
+                        .h(px(height))
+                        .rounded_t(corner)
+                        .bg(rgb(p.raised))
+                        .into_any_element(),
+                })
+            })
+            .child(
+                div()
+                    .p(pad)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(category_label(story, 1.))
+                            .child(text(date, 12., p.muted)),
+                    )
+                    .child(
+                        text(title, 14., p.ink)
+                            .line_height(px(20.))
+                            .whitespace_nowrap(),
+                    ),
+            )
+            .on_click(move |_, _, cx| cx.open_url(&url))
     }
 
     pub(super) fn patch_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -384,5 +502,30 @@ impl Launcher {
                     ))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lines;
+
+    #[test]
+    fn titles_break_between_words_only() {
+        let monospace = |title, room| lines(title, room, |_| 1.);
+        assert_eq!(
+            monospace("Begins on  December 31!", 13.),
+            "Begins on\nDecember 31!"
+        );
+        assert_eq!(
+            monospace("Begins on December 31!", 12.),
+            "Begins on\nDecember 31!"
+        );
+        assert_eq!(
+            monospace("Begins on December 31!", 11.),
+            "Begins on\nDecember\n31!"
+        );
+        assert_eq!(monospace("(New Sales Added!)", 17.), "(New Sales\nAdded!)");
+        assert_eq!(monospace("Heavensturn Begins", 5.), "Heavensturn\nBegins");
+        assert_eq!(monospace("", 5.), "");
     }
 }

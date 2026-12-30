@@ -44,6 +44,17 @@ impl Picture {
         copy.clone()
     }
 
+    /// The picture in a box of the given size.
+    pub fn image(&self, width: f32, height: f32) -> Img {
+        let picture = self.clone();
+        let shown = px(width);
+        img(move |window: &mut Window, _: &mut App| {
+            Some(Ok(picture.at(f32::from(shown) * window.scale_factor())))
+        })
+        .w(shown)
+        .h(px(height))
+    }
+
     pub fn release(self, cx: &mut App) {
         for copy in self.0 {
             cx.drop_image(copy, None);

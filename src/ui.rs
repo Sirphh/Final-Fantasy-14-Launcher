@@ -418,8 +418,6 @@ impl Launcher {
             } else {
                 gradient(108., palette.canvas, palette.surface)
             })
-            .border_b_1()
-            .border_color(rgb(palette.rule))
             .on_hover(cx.listener(|s, over: &bool, _, _| {
                 s.feature_hovered = *over;
                 s.feature_changed = Instant::now();
@@ -621,9 +619,7 @@ impl Launcher {
             .items_center()
             .justify_center()
             .map(|body| match art {
-                Some(image) => {
-                    body.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
-                }
+                Some(banner) => body.child(banner.image(84., 39.).object_fit(ObjectFit::Cover)),
                 None => body.child(text(
                     if story.category == "Maintenance" {
                         "!"
@@ -767,7 +763,7 @@ impl Launcher {
         }
     }
 
-    fn worlds_summary(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+    fn worlds_summary(&self, columns: u16, palette: &Palette, cx: &mut Context<Self>) -> Div {
         let mut body = palette
             .card()
             .gap_2()
@@ -789,19 +785,25 @@ impl Launcher {
             .child(text(self.world_notice(), 11., palette.muted));
         if let Some(region) = self.worlds.regions.get(self.worlds.selected) {
             body = body.child(palette.cap(region.name.clone()).mt_2());
-            for center in &region.centers {
+            let centers = region.centers.iter().map(|center| {
                 let (label, color) = center_status(center, palette);
-                body = body.child(
-                    div()
-                        .py_1()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(palette.dot(color))
-                        .child(text(center.name.clone(), 14., palette.ink).flex_1())
-                        .child(text(label, 12., palette.muted)),
-                );
-            }
+                div()
+                    .py_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(palette.dot(color))
+                    .child(text(center.name.clone(), 14., palette.ink).flex_1())
+                    .child(text(label, 12., palette.muted))
+            });
+            body = body.child(
+                div()
+                    .grid()
+                    .grid_cols(columns)
+                    .gap_x_6()
+                    .gap_y_2()
+                    .children(centers),
+            );
         }
         body
     }
@@ -881,7 +883,7 @@ impl Launcher {
             .gap_4()
             .when(!stacked, |s| s.flex_col().flex_none().w(px(324.)))
             .child(
-                self.worlds_summary(palette, cx)
+                self.worlds_summary(1, palette, cx)
                     .when(stacked, |s| s.flex_1()),
             )
             .child(self.installation(palette, cx).when(stacked, |s| s.flex_1()));
@@ -910,7 +912,7 @@ impl Launcher {
         let stacked = width < 980.;
         let side_rail = !console && !stacked;
         let installation = self.installation(palette, cx);
-        let worlds = self.worlds_summary(palette, cx);
+        let worlds = self.worlds_summary(1, palette, cx);
         let status = div()
             .flex()
             .gap_4()

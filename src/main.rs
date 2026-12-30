@@ -108,7 +108,8 @@ struct Launcher {
     offline: bool,
     loading: bool,
     stories: Vec<bulletin::Story>,
-    thumbnails: HashMap<String, lodestone::Artwork>,
+    thumbnails: HashMap<String, artwork::Picture>,
+    loading_thumbnails: bool,
     feed_error: Option<String>,
     promotions: lodestone::Promotions,
     events: Vec<artwork::Event>,
@@ -242,6 +243,7 @@ impl Launcher {
             loading: false,
             stories: vec![],
             thumbnails: HashMap::new(),
+            loading_thumbnails: false,
             feed_error: None,
             promotions: lodestone::Promotions::default(),
             events: vec![],
@@ -495,6 +497,7 @@ impl Launcher {
         }
         self.loading = true;
         let offline = self.offline;
+        self.loading_thumbnails = !offline;
         let job = cx
             .background_executor()
             .spawn(async move { bulletin::fetch(offline) });
@@ -505,8 +508,10 @@ impl Launcher {
                 .ok()
                 .filter(|(_, cached)| !*cached)
                 .map(|(rows, _)| rows.clone());
+            let fresh = stories.is_some();
             let _ = view.update(cx, |s, cx| {
                 s.loading = false;
+                s.loading_thumbnails = fresh;
                 match result {
                     Ok((rows, cached)) => {
                         s.stories = rows;
@@ -519,13 +524,18 @@ impl Launcher {
             if let Some(stories) = stories {
                 let art = cx
                     .background_executor()
-                    .spawn(async move { lodestone::thumbnails(&stories) })
+                    .spawn(async move {
+                        let banners = lodestone::thumbnails(&stories).into_iter();
+                        banners
+                            .map(|(url, banner)| (url, artwork::Picture::new(banner)))
+                            .collect()
+                    })
                     .await;
                 let _ = view.update(cx, |s, cx| {
-                    for image in s.thumbnails.values() {
-                        cx.drop_image(image.clone(), None);
+                    s.loading_thumbnails = false;
+                    for (_, banner) in std::mem::replace(&mut s.thumbnails, art) {
+                        banner.release(cx);
                     }
-                    s.thumbnails = art;
                     cx.notify();
                 });
             }

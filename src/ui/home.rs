@@ -224,8 +224,14 @@ impl Launcher {
         }
         let settings_locked =
             self.sign_in.is_some() && matches!(self.page, Page::Settings | Page::GameSettings);
+        // Rows that stretch across a wide window are hard to follow.
+        let width = if self.page == Page::News {
+            l.content.min(news::WIDTH)
+        } else {
+            l.content
+        };
         let page = match self.page {
-            Page::News => self.news_page(l.content, p, cx),
+            Page::News => self.news_page(width, p, cx),
             Page::Patches => self.patch_page(p, cx),
             Page::Manage => self.manage_game(p, cx),
             Page::GameSettings => self.game_options(l.content < 870., p, cx),
@@ -252,6 +258,7 @@ impl Launcher {
                         .child(
                             div()
                                 .py(px(l.gap))
+                                .when(width < l.content, |body| body.w(px(width)).mx_auto())
                                 .when(settings_locked, |body| {
                                     body.child(
                                         text(
