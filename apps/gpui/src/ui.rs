@@ -41,6 +41,12 @@ enum PlayPlacement {
     Bottom,
 }
 
+/// Centre the content of a wide window. A flex container must not carry the limit itself:
+/// inside a block, GPUI can lay out its children as wide as the window.
+fn centered(max_width: f32, content: Div) -> Div {
+    div().w_full().max_w(px(max_width)).mx_auto().child(content)
+}
+
 fn text(s: impl Into<SharedString>, size: f32, color: u32) -> Div {
     div()
         .text_size(px(size))

@@ -369,11 +369,9 @@ impl Launcher {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scroll()
-                    .child(
+                    .child(centered(
+                        880.,
                         div()
-                            .w_full()
-                            .max_w(px(880.))
-                            .mx_auto()
                             .p_5()
                             .flex()
                             .flex_col()
@@ -381,7 +379,7 @@ impl Launcher {
                             .child(palette.cap(step))
                             .child(serif(title, 30., palette.ink))
                             .child(body),
-                    ),
+                    )),
             )
             .child(
                 div()
@@ -389,11 +387,9 @@ impl Launcher {
                     .border_t_1()
                     .border_color(rgb(palette.rule))
                     .bg(rgb(palette.surface))
-                    .child(
+                    .child(centered(
+                        880.,
                         div()
-                            .w_full()
-                            .max_w(px(880.))
-                            .mx_auto()
                             .px_5()
                             .py_3()
                             .flex()
@@ -481,7 +477,7 @@ impl Launcher {
                                             .cursor_default()
                                     }),
                             ),
-                    ),
+                    )),
             )
     }
 
