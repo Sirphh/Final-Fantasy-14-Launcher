@@ -897,7 +897,9 @@ fn main() -> ExitCode {
             Application::new().run(move |cx| {
                 cx.on_window_closed(|cx| {
                     if cx.windows().is_empty() {
-                        cx.quit()
+                        // GPUI's X11 client panics if the app quits while it still
+                        // handles the close request.
+                        cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
                     }
                 })
                 .detach();
