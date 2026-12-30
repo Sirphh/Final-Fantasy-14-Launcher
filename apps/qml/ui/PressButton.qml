@@ -6,6 +6,6 @@ AbstractButton {
     id: control
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
-    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) control.click() }
-    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) control.click() }
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) control.clicked() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) control.clicked() }
 }

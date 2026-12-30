@@ -197,7 +197,7 @@ Item {
                         visible: active
                         active: root.section === "Launcher" && !!root.draft.detected && !root.draft.installing
                         enabled: !root.busy
-                        sourceComponent: Component { SetupLauncher {} }
+                        source: "SetupLauncher.qml"
                     }
 
                     SetupPanel {

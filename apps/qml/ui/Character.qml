@@ -301,7 +301,7 @@ PageScroll {
                         Layout.fillWidth: true
                         active: !!page.directory.profile
                         visible: active
-                        sourceComponent: ContentProfile {}
+                        source: "ContentProfile.qml"
                     }
 
                     LabelText {

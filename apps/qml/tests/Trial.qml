@@ -10,7 +10,7 @@ Main {
     function find(item, name) {
         if (!item.visible) return null
         if (item.objectName === name) return item
-        for (const child of item.children) {
+        for (const child of Array.from(item.children)) {
             const match = find(child, name)
             if (match) return match
         }
