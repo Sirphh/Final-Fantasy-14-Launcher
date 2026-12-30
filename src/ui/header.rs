@@ -12,6 +12,23 @@ pub(crate) struct OpenMenu {
     items: Vec<FocusHandle>,
 }
 
+/// Where a selector's menu opens, measured from the far edge of its button.
+struct Drop {
+    offset: f32,
+    scale: f32,
+    above: bool,
+}
+
+/// Tab metrics. Home has its own, the other pages follow the window width.
+struct Tabs {
+    height: f32,
+    inset: f32,
+    gap: f32,
+    size: f32,
+    underline: f32,
+    weights: [FontWeight; 2],
+}
+
 impl OpenMenu {
     pub(super) fn step(&self, backwards: bool, window: &mut Window) {
         let len = self.items.len();
@@ -106,9 +123,20 @@ pub(super) fn icon(path: &str, size: f32, color: u32) -> impl IntoElement {
 
 impl Launcher {
     pub(super) fn window_controls(&self, color: u32, p: &Palette) -> Div {
+        self.window_buttons(34., 18., "M4 12h16", color, p)
+    }
+
+    fn window_buttons(
+        &self,
+        cell: f32,
+        glyph: f32,
+        minimize: &'static str,
+        color: u32,
+        p: &Palette,
+    ) -> Div {
         div().flex().items_center().children(
             [
-                ("Minimize", "M4 12h16"),
+                ("Minimize", minimize),
                 ("Maximize or restore", "M5 5h14v14H5z"),
                 ("Close", "M5 5l14 14M19 5L5 19"),
             ]
@@ -116,7 +144,7 @@ impl Launcher {
             .enumerate()
             .map(|(i, (name, path))| {
                 p.control(name)
-                    .size(px(34.))
+                    .size(px(cell))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -127,7 +155,7 @@ impl Launcher {
                             translucent(color, 0.14)
                         })
                     })
-                    .child(icon(path, 18., color))
+                    .child(icon(path, glyph, color))
                     .tooltip(character::hint(self.cfg.theme, name, vec![]))
                     .on_click(move |_, w, _| match i {
                         0 => w.minimize_window(),
@@ -155,6 +183,18 @@ impl Launcher {
         }
     }
 
+    fn selector_label(&self, menu: Menu) -> &'static str {
+        match (menu, self.cfg.edition) {
+            (Menu::Account, Edition::Steam) => "Steam Account",
+            (Menu::Account, Edition::Windows) => "Square Enix Account",
+            (Menu::Game, _) => self.game_label(),
+        }
+    }
+
+    fn selector_locked(&self) -> bool {
+        self.busy || self.sign_in.is_some() || self.session.blocks_play()
+    }
+
     pub(super) fn selector(
         &self,
         menu: Menu,
@@ -163,21 +203,8 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let account = menu == Menu::Account;
-        let options = menu.options(self.cfg.uses_integrated_sign_in());
-        let popup = self.menu.as_ref().filter(|m| m.kind == menu);
-        let open = popup.is_some();
-        let steam = self.cfg.edition == Edition::Steam;
-        let locked = self.busy || self.sign_in.is_some() || self.session.blocks_play();
         let color = if account { 0xf5f7ff } else { p.ink };
-        let label = if account {
-            if steam {
-                "Steam Account"
-            } else {
-                "Square Enix Account"
-            }
-        } else {
-            self.game_label()
-        };
+        let label = self.selector_label(menu);
         let trigger = p
             .control(if account { "accounts" } else { "game-version" })
             .h(px(38. * scale))
@@ -196,10 +223,36 @@ impl Launcher {
                 ))
             })
             .child(text(label, scale * if account { 14. } else { 15. }, color).whitespace_nowrap())
-            .when(!locked, |b| {
+            .when(!self.selector_locked(), |b| {
                 b.child(div().ml_auto().child(icon("M5 9l7 7 7-7", 16., color)))
                     .hover(|s| s.bg(translucent(color, 0.11)))
-                    .when(open, |s| s.border_color(rgb(p.accent)))
+            });
+        let drop = Drop {
+            offset: 38. * scale + 4.,
+            scale,
+            above: false,
+        };
+        self.with_menu(menu, trigger, drop, p, cx)
+    }
+
+    /// Add a selector's menu to the button that opens it.
+    fn with_menu(
+        &self,
+        menu: Menu,
+        trigger: Stateful<Div>,
+        drop: Drop,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let account = menu == Menu::Account;
+        let options = menu.options(self.cfg.uses_integrated_sign_in());
+        let popup = self.menu.as_ref().filter(|m| m.kind == menu);
+        let open = popup.is_some();
+        let steam = self.cfg.edition == Edition::Steam;
+        let locked = self.selector_locked();
+        let trigger = trigger
+            .when(!locked, |b| {
+                b.when(open, |s| s.border_color(rgb(p.accent)))
                     .on_click(cx.listener(move |s, _, window, cx| {
                         if open {
                             s.dismiss_menu(window, cx);
@@ -229,9 +282,9 @@ impl Launcher {
                 let bounds = div()
                     .absolute()
                     .right_0()
-                    .top_0()
-                    .pt(px(38. * scale + 4.))
-                    .w(px(228. * scale))
+                    .when(drop.above, |s| s.bottom_0().pb(px(drop.offset)))
+                    .when(!drop.above, |s| s.top_0().pt(px(drop.offset)))
+                    .w(px(228. * drop.scale))
                     .when(!account, |s| s.w_full())
                     .on_mouse_down_out(cx.listener(|s, _, _, cx| {
                         s.menu = None;
@@ -293,24 +346,8 @@ impl Launcher {
             })
     }
 
-    pub(super) fn masthead(
-        &self,
-        width: f32,
-        height: f32,
-        client: bool,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let small = width < 1050.;
-        let nav_height = (height * 0.33).clamp(35., 56.);
-        let logo_height = ((height - nav_height) * 0.78).min(width * 0.069);
-        let pad = (width * 0.036).clamp(18., 68.);
-        let mut tabs =
-            div()
-                .flex()
-                .items_center()
-                .pl(px(pad))
-                .gap(px(if small { 4. } else { 10. }));
+    fn tabs(&self, style: Tabs, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let mut tabs = div().flex().items_center().gap(px(style.gap));
         for (name, page) in [
             ("Home", Page::Home),
             ("News", Page::News),
@@ -328,15 +365,11 @@ impl Launcher {
                     .relative()
                     .flex()
                     .items_center()
-                    .px(px((width * 0.014).clamp(9., 27.)))
-                    .h(px(nav_height))
+                    .px(px(style.inset))
+                    .h(px(style.height))
                     .whitespace_nowrap()
-                    .text_size(px((width * 0.013).clamp(14., 21.)))
-                    .font_weight(if selected {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
+                    .text_size(px(style.size))
+                    .font_weight(style.weights[usize::from(selected)])
                     .text_color(rgb(if selected { 0xffffff } else { 0xd3d6e3 }))
                     .child(name)
                     .when(selected, |b| {
@@ -347,7 +380,7 @@ impl Launcher {
                                 .left_0()
                                 .right_0()
                                 .rounded_t(px(2.))
-                                .h(px(2.5))
+                                .h(px(style.underline))
                                 .bg(rgb(p.primary_top))
                                 .when(
                                     matches!(
@@ -373,6 +406,35 @@ impl Launcher {
                     }),
             );
         }
+        tabs
+    }
+
+    pub(super) fn masthead(
+        &self,
+        width: f32,
+        height: f32,
+        client: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let small = width < 1050.;
+        let nav_height = (height * 0.33).clamp(35., 56.);
+        let logo_height = ((height - nav_height) * 0.78).min(width * 0.069);
+        let pad = (width * 0.036).clamp(18., 68.);
+        let tabs = self
+            .tabs(
+                Tabs {
+                    height: nav_height,
+                    inset: (width * 0.014).clamp(9., 27.),
+                    gap: if small { 4. } else { 10. },
+                    size: (width * 0.013).clamp(14., 21.),
+                    underline: 2.5,
+                    weights: [FontWeight::MEDIUM, FontWeight::SEMIBOLD],
+                },
+                p,
+                cx,
+            )
+            .pl(px(pad));
         let control_scale = (nav_height / 51.).clamp(1., 1.2);
         // On compact pages the account and window controls sit over the
         // draggable artwork. Keep pointer presses out of the drag handler.
