@@ -9,12 +9,19 @@ use std::{
 };
 
 const ENTRY_LIMIT: u64 = 128 * 1024;
-const TEMPLATE: &str = include_str!("../../../../packaging/aethergate.desktop");
 const ICON: &[u8] = include_bytes!("../../../../assets/crystal.svg");
 
 impl Frontend {
     fn desktop_file(self) -> String {
         format!("{}.desktop", self.id())
+    }
+
+    /// The entry installed by this frontend's native packages.
+    fn template(self) -> &'static str {
+        match self {
+            Self::Gpui => include_str!("../../../../packaging/aethergate.desktop"),
+            Self::Qml => include_str!("../../../../packaging/aethergate-qml.desktop"),
+        }
     }
 
     fn marker(self) -> &'static str {
@@ -213,18 +220,16 @@ pub(super) fn integrate(
     let entry = |hidden| {
         let display = if hidden { "\nNoDisplay=true" } else { "" };
         let marker = frontend.marker();
-        TEMPLATE
+        frontend
+            .template()
             .replace(
                 "[Desktop Entry]",
                 &format!("[Desktop Entry]\n{marker}{display}"),
             )
-            .replace("Name=Aethergate", &format!("Name={}", frontend.name()))
-            .replace("Icon=aethergate", &format!("Icon={}", frontend.id()))
             .replace(
-                "StartupWMClass=aethergate",
-                &format!("StartupWMClass={}", frontend.id()),
+                &format!("Exec={}", frontend.executable()),
+                &format!("Exec={command}"),
             )
-            .replace("Exec=ffxiv-native-launcher", &format!("Exec={command}"))
     };
     write_atomic(
         &applications.join(id),
@@ -344,7 +349,7 @@ fn can_migrate(frontend: Frontend, entry: &str, primary: bool, home: Option<&Pat
         && entry
             .replace(exec, "ffxiv-native-launcher")
             .replace("Play using external launcher", "Play using saved settings")
-            == TEMPLATE
+            == frontend.template()
 }
 
 fn exec_path(path: &Path, extract: bool) -> io::Result<String> {

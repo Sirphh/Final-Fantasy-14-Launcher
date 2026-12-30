@@ -88,6 +88,54 @@ fn mixed_releases_select_only_the_matching_frontend_and_format() {
     }
 }
 
+/// The release tooling publishes this list, and nothing else.
+#[test]
+fn updater_names_match_the_published_release_assets() {
+    let manifest: toml::Table = include_str!("../../../../../packaging/release-assets.toml")
+        .parse()
+        .unwrap();
+    assert_eq!(manifest.keys().collect::<Vec<_>>(), ["gpui", "qml"]);
+    // QML has no Windows package, so its updater must find nothing to offer.
+    #[cfg(windows)]
+    let (platform, cases) = (
+        "windows",
+        [
+            (Frontend::Gpui, "gpui", vec![Package::Windows]),
+            (Frontend::Qml, "qml", vec![]),
+        ],
+    );
+    #[cfg(unix)]
+    let (platform, cases) = {
+        let packages = vec![Package::AppImage, Package::Deb, Package::Rpm];
+        (
+            "linux",
+            [
+                (Frontend::Gpui, "gpui", packages.clone()),
+                (Frontend::Qml, "qml", packages),
+            ],
+        )
+    };
+    for version in ["1.2.3", "1.2.3-beta.4"] {
+        let parsed = Version::parse(version).unwrap();
+        for (frontend, key, packages) in &cases {
+            let table = &manifest[*key];
+            assert_eq!(table["title"].as_str(), Some(frontend.name()));
+            let published: Vec<_> = table
+                .get(platform)
+                .and_then(|names| names.as_array())
+                .into_iter()
+                .flatten()
+                .map(|name| name.as_str().unwrap().replace("{version}", version))
+                .collect();
+            let expected: Vec<_> = packages
+                .iter()
+                .map(|package| package.asset_name(*frontend, &parsed))
+                .collect();
+            assert_eq!(published, expected);
+        }
+    }
+}
+
 #[test]
 #[cfg(unix)]
 fn native_detection_pairs_the_binary_with_its_own_marker() {
