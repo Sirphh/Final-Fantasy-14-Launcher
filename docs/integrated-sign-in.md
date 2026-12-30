@@ -64,6 +64,8 @@ cp -a "$xlcore_src/publish/." "$xlm_dir/aethergate/xlcore/"
 
 Run Aethergate as the same desktop user as native Steam, with a private `XDG_RUNTIME_DIR`. The hook keeps the selected Steam entry active while Aethergate runs the companion. The bridge sends the library app ID and waits. When automatic closing is enabled, Aethergate passes a Linux process handle (pidfd) for the companion to the bridge after `game_started`. The bridge confirms receipt and waits for the companion to exit, keeping the Steam entry active after the window closes. With an older bridge or a kernel that cannot provide a pidfd, Aethergate stays open to maintain the connection. The sign-in form talks directly to the companion over its own inherited socket. Launching the game directly from Steam follows XLM’s regular startup.
 
+Both frontends use the same bridge, companion and hook. A working bridge is kept whichever frontend installed it. If that frontend is later moved or removed, the wizard reports the bridge as missing, and **Install components** links it to the frontend you are using. Any other file at that path is left for you to review.
+
 ## Local protocol, version 2
 
 The frontend creates an anonymous Unix-domain socket pair and passes its peer endpoint to the selected companion on standard input. There is no listening pathname. The companion checks the kernel-reported peer PID and effective UID against its parent and sets the descriptor to close on exec before starting other programs. Responses are newline-delimited UTF-8 JSON, with a limit of 8,192 bytes per frame including the newline.

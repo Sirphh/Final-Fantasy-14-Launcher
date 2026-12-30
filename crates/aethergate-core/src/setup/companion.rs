@@ -242,11 +242,22 @@ fn install_steam(
     }
 
     let runner = bundle.join("steam-bridge");
+    let image = bundle.join("aethergate-appimage");
+    // Both frontends share this bridge. Replace the links left when the one that
+    // installed it was moved or removed. They lead nowhere, so nothing is lost.
+    if abandoned(&image) {
+        if is_appimage_bridge(&runner) {
+            fs::remove_file(&runner).map_err(steam_error)?;
+        }
+        fs::remove_file(&image).map_err(steam_error)?;
+    }
+    if abandoned(&runner) {
+        fs::remove_file(&runner).map_err(steam_error)?;
+    }
     match fs::symlink_metadata(&runner) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => match bridge {
             Bridge::Native(program) => symlink(program, &runner).map_err(steam_error)?,
             Bridge::AppImage(program) => {
-                let image = bundle.join("aethergate-appimage");
                 match symlink(program, &image) {
                     Ok(()) => {}
                     Err(error)
@@ -274,6 +285,25 @@ fn install_steam(
         write_new_file(&hook, HOOK, 0o644).map_err(steam_error)?;
     }
     Ok(())
+}
+
+/// Whether the bridge installed in XLM still leads to an Aethergate executable.
+pub fn has_steam_bridge(tool: &Path) -> bool {
+    let bundle = tool.join("aethergate");
+    let runner = bundle.join("steam-bridge");
+    runner.is_file()
+        && !(is_appimage_bridge(&runner) && abandoned(&bundle.join("aethergate-appimage")))
+}
+
+fn is_appimage_bridge(runner: &Path) -> bool {
+    fs::metadata(runner)
+        .is_ok_and(|meta| meta.is_file() && meta.len() == APPIMAGE_BRIDGE.len() as u64)
+        && fs::read(runner).is_ok_and(|contents| contents == APPIMAGE_BRIDGE)
+}
+
+fn abandoned(link: &Path) -> bool {
+    fs::symlink_metadata(link).is_ok_and(|meta| meta.is_symlink())
+        && fs::metadata(link).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 fn write_new_file(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
@@ -356,6 +386,56 @@ mod tests {
                 .contains("existing Aethergate pre-launch hook")
         );
         assert_eq!(fs::read_to_string(hook).unwrap(), "existing hook");
+    }
+
+    #[test]
+    fn a_bridge_left_by_a_removed_frontend_is_replaced_and_a_working_one_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = xlm(root.path());
+        let source = publish(
+            root.path(),
+            r#"{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"],"steam_app_id":39210}"#,
+        );
+        let program = |name: &str| {
+            let path = root.path().join(name);
+            fs::copy(source.join(BINARY), &path).unwrap();
+            path
+        };
+        let install = |bridge: &Bridge| {
+            let data = root.path().join("companion copies");
+            install_steam(&tool, Some(&source), bridge, false, || Ok(data)).unwrap();
+            assert!(has_steam_bridge(&tool));
+        };
+        let runner = tool.join("aethergate/steam-bridge");
+        let image = tool.join("aethergate/aethergate-appimage");
+        let (gpui, qml) = (program("ffxiv-native-launcher"), program("aethergate-qml"));
+        let (first, second) = (program("one.AppImage"), program("two.AppImage"));
+
+        install(&Bridge::Native(gpui.clone()));
+        install(&Bridge::Native(qml.clone()));
+        assert_eq!(fs::read_link(&runner).unwrap(), gpui);
+        fs::remove_file(gpui).unwrap();
+        assert!(!has_steam_bridge(&tool));
+        install(&Bridge::AppImage(first.clone()));
+        assert_eq!(fs::read(&runner).unwrap(), APPIMAGE_BRIDGE);
+        assert_eq!(fs::read_link(&image).unwrap(), first);
+        fs::remove_file(first).unwrap();
+        assert!(!has_steam_bridge(&tool));
+        install(&Bridge::AppImage(second.clone()));
+        assert_eq!(fs::read_link(&image).unwrap(), second);
+        fs::remove_file(second).unwrap();
+        install(&Bridge::Native(qml.clone()));
+        assert_eq!(fs::read_link(&runner).unwrap(), qml);
+        assert!(fs::symlink_metadata(image).is_err());
+
+        // Something else at that path is still left for the player to review.
+        fs::remove_file(&runner).unwrap();
+        fs::write(&runner, "my own bridge").unwrap();
+        let report = install_steam(&tool, None, &Bridge::Native(qml), false, || {
+            panic!("copy should be reused")
+        });
+        assert!(report.unwrap_err().contains("existing Steam bridge"));
+        assert_eq!(fs::read_to_string(runner).unwrap(), "my own bridge");
     }
 
     #[test]

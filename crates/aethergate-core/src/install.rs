@@ -190,7 +190,7 @@ fn integrated_xlm(root: &Path, app: &str) -> bool {
     let tool = xlm_path(root);
     xlm_selected(steam_tool(root, app).as_deref())
         && tool.join("prelaunch.d/aethergate.sh").is_file()
-        && tool.join("aethergate/steam-bridge").is_file()
+        && crate::setup::companion::has_steam_bridge(&tool)
         && crate::integrated::companion(&xlm_companion(&tool)).is_ok()
 }
 
@@ -594,7 +594,7 @@ pub fn steam_setup(client: SteamClient) -> SteamSetup {
             tool: roots.iter().find_map(|root| steam_tool(root, app)),
             bridge: xlm.as_ref().is_some_and(|tool| {
                 tool.join("prelaunch.d/aethergate.sh").is_file()
-                    && tool.join("aethergate/steam-bridge").is_file()
+                    && crate::setup::companion::has_steam_bridge(tool)
             }),
             companion: xlm
                 .as_ref()
