@@ -10,7 +10,7 @@ Aethergate (`ffxiv-native-launcher`) is an unofficial FINAL FANTASY XIV launcher
 | `crates/aethergate-core/src/` | Integrated sign-in, Steam bridge, game observation, sessions, installation checks, setup, launcher updates, diagnostics, custom image decoding, and public Lodestone clients. |
 | `apps/gpui/src/main.rs`, `apps/gpui/src/cli.rs` | CLI parsing, GPUI bootstrap, transient view state, file chooser and event consumption. |
 | `apps/gpui/src/ui.rs`, `apps/gpui/src/ui/` | GPUI rendering, responsive layouts, controls and keyboard navigation. |
-| `apps/qml/` | Reserved for a future frontend. Keep UI dependencies out of the core and independent of GPUI. |
+| `apps/qml/` | Qt Quick frontend with a CXX-Qt bridge. It is outside the default members and needs the Qt 6 SDK. See its [README](apps/qml/README.md). Keep UI dependencies out of the core and independent of GPUI. |
 | `crates/aethergate-core/tests/`, `apps/gpui/tests/` | Backend integration tests and fixtures, and display-free binary CLI checks. |
 | `assets/`, `docs/`, `packaging/` | Shared artwork, documentation, desktop and package metadata, Windows resources and Linux companion patches. |
 
