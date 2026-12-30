@@ -6,6 +6,8 @@ mod images;
 mod play;
 mod settings;
 mod setup;
+#[cfg(all(test, unix))]
+mod ui_test;
 mod updates;
 
 use aethergate_core::{
@@ -65,7 +67,11 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             cxx_qt::init_crate!(aethergate_qml);
-            return ExitCode::from(bridge::ffi::run(offline, drafts) as u8);
+            return ExitCode::from(bridge::ffi::run(
+                offline,
+                drafts,
+                &"import QtQuick\nMain {}".into(),
+            ) as u8);
         }
     }
     ExitCode::SUCCESS
@@ -200,7 +206,7 @@ impl Model {
 
     fn command(&mut self, action: &str, value: &str) {
         match action {
-            "close" => self.close_requested = true,
+            "requestClose" => self.close_requested = true,
             "report" => {
                 let report = LaunchReport::new(
                     &self.cfg,

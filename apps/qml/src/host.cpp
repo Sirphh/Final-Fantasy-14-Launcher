@@ -25,7 +25,7 @@ void copyReport(const QString &text) {
     QGuiApplication::clipboard()->setText(text);
 }
 
-int run(bool offline, bool drafts) {
+int run(bool offline, bool drafts, const QString &root) {
     int argc = 1;
     char name[] = "aethergate-qml";
     char *argv[] = {name, nullptr};
@@ -42,7 +42,7 @@ int run(bool offline, bool drafts) {
     QQmlApplicationEngine engine;
     engine.addImageProvider("artwork", new Artwork);
     QObject::connect(&backend, &Backend::ready, &engine, [&] {
-        engine.load(QUrl("qrc:/ui/Main.qml"));
+        engine.loadData(root.toUtf8(), QUrl("qrc:/ui/Entry.qml"));
         if (engine.rootObjects().isEmpty())
             app.exit(1);
     }, Qt::QueuedConnection);

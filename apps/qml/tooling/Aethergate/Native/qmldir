@@ -1,0 +1,2 @@
+module Aethergate.Native
+typeinfo backend.qmltypes

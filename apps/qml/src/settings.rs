@@ -215,7 +215,6 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
             } else {
                 Some(serde_json::from_value(json!(v)).map_err(|_| invalid())?)
             };
-            c.custom_artwork = None;
         }
         "rotate" => c.rotate_artwork = flag()?,
         "close" => c.close_on_game_start = flag()?,

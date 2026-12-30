@@ -1,0 +1,109 @@
+//! Run a real QML engine on an isolated Qt platform, with no player data.
+use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+
+#[test]
+fn offline_window() {
+    scenario(
+        "offline_window",
+        include_str!("../tests/Scenario.qml"),
+        false,
+    );
+}
+
+#[test]
+fn close_after_game_started() {
+    scenario(
+        "close_after_game_started",
+        include_str!("../tests/Close.qml"),
+        true,
+    );
+}
+
+fn scenario(name: &str, script: &str, saved: bool) {
+    if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
+        cxx_qt::init_crate!(aethergate_qml);
+        let root = script.replace(
+            "@ROOT@",
+            &serde_json::to_string(&env::var("HOME").unwrap()).unwrap(),
+        );
+        // Exit the isolated harness on the same thread that initialized Qt.
+        std::process::exit(super::bridge::ffi::run(true, false, &root.as_str().into()));
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let companion = home.join("xivlauncher-core-aethergate");
+    fs::write(&companion, include_str!("../tests/companion.sh")).unwrap();
+    fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
+    let dir = home.join("ffxiv-native-launcher");
+    fs::create_dir_all(dir.join("news")).unwrap();
+    fs::write(dir.join("news/headlines.json"),r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#).unwrap();
+    if saved {
+        fs::write(
+            dir.join("config.toml"),
+            r#"edition = "Windows"
+native_backend = true
+integrated_login = true
+close_on_game_start = true
+[characters]
+saved = [42]
+show_on_home = true
+"#,
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("characters/v1")).unwrap();
+        fs::write(
+            dir.join("characters/v1/42.json"),
+            include_bytes!("../tests/profile.json"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        home.join("art.png"),
+        include_bytes!("../../../assets/crystal.png"),
+    )
+    .unwrap();
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", &format!("ui_test::{name}"), "--nocapture"])
+        .env("AETHERGATE_TEST_CHILD", "1")
+        .env("HOME", home)
+        .env("PATH", home)
+        .env("XDG_CONFIG_HOME", home)
+        .env("XDG_CACHE_HOME", home)
+        .env("XDG_DATA_HOME", home)
+        .env(
+            "QT_QPA_PLATFORM",
+            env::var("AETHERGATE_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".into()),
+        )
+        .env("QT_QUICK_BACKEND", "software")
+        .env("QT_FORCE_STDERR_LOGGING", "1")
+        .env_remove("QT_QPA_PLATFORMTHEME")
+        .env_remove("QT_STYLE_OVERRIDE")
+        .env_remove("WINEPREFIX")
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    eprintln!("{stderr}");
+    if let Some(path) = env::var_os("AETHERGATE_TEST_SHOTS") {
+        fs::create_dir_all(&path).unwrap();
+        for file in fs::read_dir(home).unwrap().flatten() {
+            if file.file_name() != "art.png" && file.path().extension().is_some_and(|e| e == "png")
+            {
+                fs::copy(
+                    file.path(),
+                    std::path::Path::new(&path).join(file.file_name()),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(
+        output.status.success()
+            && stderr.contains("scenario passed")
+            && !stderr.contains("qrc:/ui/")
+    );
+    let settings = fs::read_to_string(home.join("ffxiv-native-launcher/config.toml")).unwrap();
+    assert!(settings.contains("integrated_login = true"));
+    assert!(!settings.contains("fixture") && !settings.contains("123456"));
+}

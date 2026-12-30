@@ -1,0 +1,10 @@
+{
+    "character": {"id":42,"name":"Test Profile","world":"Ragnarok","job":"Sage","level":90},
+    "updated":1700000000,
+    "details":[["Nameday","1st Sun"]],
+    "crest":[],
+    "jobs":{"Public":[{"name":"Healer","jobs":[{"name":"Sage","level":90,"experience":[0,100]}]}]},
+    "achievements":{"Public":{"completed":1,"points":5,"recent":[{"name":"Milestone","category":"Battle"}],"categories":[{"id":1,"name":"Battle","progress":[1,5]}]}},
+    "gear":[{"index":0,"item":{"name":"Test item","level":1,"attributes":["Strength"],"materia":[]}}],
+    "incomplete":false
+}

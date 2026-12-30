@@ -8,7 +8,7 @@ pub mod ffi {
         type QString = cxx_qt_lib::QString;
         type QUrl = cxx_qt_lib::QUrl;
         type QImage = cxx_qt_lib::QImage;
-        fn run(offline: bool, drafts: bool) -> i32;
+        fn run(offline: bool, drafts: bool, root: &QString) -> i32;
         #[rust_name = "copy_report"]
         fn copyReport(text: &QString);
     }

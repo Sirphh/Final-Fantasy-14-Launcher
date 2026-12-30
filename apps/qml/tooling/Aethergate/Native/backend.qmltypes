@@ -1,0 +1,40 @@
+import QtQuick.tooling 1.2
+
+// Editor and qmllint description of the Rust-backed instance registered in host.cpp.
+Module {
+    Component {
+        name: "Backend"
+        prototype: "QObject"
+        exports: ["Aethergate.Native/Backend 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Property { name: "state"; type: "QString"; isReadonly: true }
+        Property { name: "settings"; type: "QString"; isReadonly: true }
+        Property { name: "content"; type: "QString"; isReadonly: true }
+        Property { name: "setup"; type: "QString"; isReadonly: true }
+        Property { name: "updates"; type: "QString"; isReadonly: true }
+        Method {
+            name: "send"
+            Parameter { name: "action"; type: "QString" }
+            Parameter { name: "value"; type: "QString" }
+        }
+        Method {
+            name: "pick"
+            Parameter { name: "action"; type: "QString" }
+            Parameter { name: "url"; type: "QUrl" }
+        }
+        Method {
+            name: "submit"
+            type: "bool"
+            Parameter { name: "username"; type: "QString" }
+            Parameter { name: "secret"; type: "QString" }
+            Parameter { name: "otp"; type: "bool" }
+            Parameter { name: "trial"; type: "bool" }
+        }
+        Signal {
+            name: "effect"
+            Parameter { name: "action"; type: "QString" }
+            Parameter { name: "value"; type: "QString" }
+        }
+    }
+}
