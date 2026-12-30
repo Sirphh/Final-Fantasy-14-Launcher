@@ -64,9 +64,23 @@ impl CommandSpec {
 
     #[cfg(unix)]
     pub(crate) fn spawn_with_stdin(&self, stdin: Stdio) -> Result<std::process::Child, String> {
-        self.command(stdin)
-            .spawn()
-            .map_err(|e| format!("Could not start {}: {e}", self.program.display()))
+        let mut command = self.command(stdin);
+        // Any child forked while a new executable was being written briefly inherits the
+        // open file, and Linux refuses to run it until that child calls exec.
+        for _ in 0..50 {
+            match command.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                result => return result.map_err(|e| self.start_error(e)),
+            }
+        }
+        command.spawn().map_err(|e| self.start_error(e))
+    }
+
+    #[cfg(unix)]
+    fn start_error(&self, error: std::io::Error) -> String {
+        format!("Could not start {}: {error}", self.program.display())
     }
 
     fn command(&self, stdin: Stdio) -> Command {
@@ -400,4 +414,34 @@ fn wine_command(config: &LauncherConfig, mode: LaunchMode) -> Result<CommandSpec
     plan.current_dir = target.parent().map(Path::to_owned);
     plan.args.push(target.into_os_string());
     Ok(plan)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{os::unix::fs::OpenOptionsExt, time::Duration};
+
+    #[test]
+    fn starting_a_program_waits_until_it_is_no_longer_open_for_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let program = root.path().join("companion");
+        fs::write(&program, "#!/bin/sh\nexit 7\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let writer = fs::File::options()
+            .append(true)
+            .custom_flags(libc::O_CLOEXEC)
+            .open(&program)
+            .unwrap();
+        assert_eq!(
+            Command::new(&program).spawn().unwrap_err().kind(),
+            std::io::ErrorKind::ExecutableFileBusy
+        );
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(writer);
+        });
+        let mut child = CommandSpec::new(program).spawn().unwrap();
+        release.join().unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+    }
 }
