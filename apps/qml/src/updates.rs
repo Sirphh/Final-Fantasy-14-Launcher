@@ -1,0 +1,127 @@
+use crate::Model;
+use aethergate_core::update::{self, State, UpdateAction, UpdateEvent};
+use serde_json::{Value, json};
+
+impl Model {
+    pub(super) fn watch_updates(&self, events: async_channel::Receiver<UpdateEvent>) {
+        let sender = self.sender();
+        std::thread::spawn(move || {
+            while let Ok(event) = events.recv_blocking() {
+                if !sender.post(move |m| {
+                    m.updates.apply(event);
+                    match m.updates.state() {
+                        State::Failed(_) => m.record("Launcher update failed"),
+                        State::Current => m.record("Launcher is up to date"),
+                        State::Idle if m.updates.release().is_some() => {
+                            m.record("New launcher release available")
+                        }
+                        #[cfg(unix)]
+                        State::Ready(_) => m.record("Launcher download verified"),
+                        #[cfg(unix)]
+                        State::Installed(_) => m.record("Launcher update installed"),
+                        _ => {}
+                    }
+                }) {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub(super) fn update_command(&mut self, action: &str) {
+        if self.wizard_open() || self.setup_busy() {
+            return;
+        }
+        let events = match action {
+            "update.check" => self.updates.start_check(),
+            #[cfg(unix)]
+            "update.download" if !self.blocked() => self.updates.start_download(),
+            #[cfg(unix)]
+            "update.install" if !self.blocked() => self.updates.start_install(),
+            #[cfg(unix)]
+            "update.discard" => {
+                self.updates.discard();
+                None
+            }
+            _ => None,
+        };
+        if let Some(events) = events {
+            self.watch_updates(events);
+        }
+    }
+
+    pub(super) fn update_view(&self) -> Value {
+        let u = &self.updates;
+        let mut view = json!({"version":update::INSTALLED_VERSION, "canCheck":u.can_check()});
+        let (state, message): (&str, String) = match u.state() {
+            State::Idle if self.offline => {
+                ("idle", "Update checks are paused in offline mode.".into())
+            }
+            State::Idle => ("idle", String::new()),
+            State::Checking => ("checking", "Checking for a stable release…".into()),
+            State::Current => ("current", "You have the latest stable release.".into()),
+            State::Failed(error) => ("error", error.clone()),
+            #[cfg(unix)]
+            State::Downloading(p) => {
+                if let Some(release) = u.release() {
+                    view["progress"] = crate::play::metrics(p.metrics(release));
+                }
+                (
+                    "downloading",
+                    "Downloading and verifying the AppImage…".into(),
+                )
+            }
+            #[cfg(unix)]
+            State::Ready(stage) => (
+                "ready",
+                format!(
+                    "Verified against SHA256SUMS. Replace {} and keep the previous AppImage as a backup?",
+                    stage.target_path().display()
+                ),
+            ),
+            #[cfg(unix)]
+            State::Installing => ("installing", "Replacing the AppImage…".into()),
+            #[cfg(unix)]
+            State::Installed(backup) => (
+                "installed",
+                format!(
+                    "Installed. Reopen Aethergate to use this version. Backup saved at {}.",
+                    backup.display()
+                ),
+            ),
+        };
+        view["state"] = json!(state);
+        view["message"] = json!(message);
+        if let Some(r) = u.release() {
+            view["release"] = json!({"version":r.version.to_string(),"notes":r.notes,"page":r.page.as_str(),"bytes":r.package.as_ref().map(|a| a.size)});
+            view["action"] = match r.action(u.installation()) {
+                UpdateAction::Missing => {
+                    json!({"info":"No matching QML package with checksums is available."})
+                }
+                #[cfg(unix)]
+                UpdateAction::DownloadAppImage => json!({"download":true}),
+                #[cfg(unix)]
+                UpdateAction::ManualAppImage(reason) => {
+                    json!({"info":format!("{reason} Download the QML AppImage manually.")})
+                }
+                #[cfg(unix)]
+                UpdateAction::PackageSource => {
+                    json!({"info":"Use your package source or download a matching QML package on GitHub."})
+                }
+                #[cfg(unix)]
+                UpdateAction::NativePackage {
+                    name,
+                    verify,
+                    install,
+                } => {
+                    json!({"info":format!("Download {name} and SHA256SUMS into the same folder. Verify the package before installing.\n{verify}\n{install}")})
+                }
+                #[cfg(windows)]
+                UpdateAction::Windows(asset) => {
+                    json!({"url":asset.browser_download_url.as_str(),"info":format!("Verify {} against SHA256SUMS and close Aethergate before replacing the executable.",asset.name)})
+                }
+            };
+        }
+        view
+    }
+}

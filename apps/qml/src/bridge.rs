@@ -1,0 +1,191 @@
+#[cxx_qt::bridge]
+pub mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        include!("cxx-qt-lib/qimage.h");
+        include!("cxx-qt-lib/qurl.h");
+        include!("aethergate-qml/src/host.h");
+        type QString = cxx_qt_lib::QString;
+        type QUrl = cxx_qt_lib::QUrl;
+        type QImage = cxx_qt_lib::QImage;
+        fn run(offline: bool, drafts: bool) -> i32;
+        #[rust_name = "copy_report"]
+        fn copyReport(text: &QString);
+    }
+
+    extern "Rust" {
+        fn pixels(id: u64) -> QImage;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qproperty(QString, state)]
+        #[qproperty(QString, settings)]
+        #[qproperty(QString, content)]
+        #[qproperty(QString, setup)]
+        #[qproperty(QString, updates)]
+        type Backend = super::BackendRust;
+
+        #[qsignal]
+        fn ready(self: Pin<&mut Backend>);
+        #[qsignal]
+        fn effect(self: Pin<&mut Backend>, action: QString, value: QString);
+        #[qinvokable]
+        fn initialize(self: Pin<&mut Backend>, offline: bool, drafts: bool);
+        #[qinvokable]
+        fn tick(self: Pin<&mut Backend>);
+        #[qinvokable]
+        fn send(self: Pin<&mut Backend>, action: &QString, value: &QString);
+        #[qinvokable]
+        fn pick(self: Pin<&mut Backend>, action: &QString, url: &QUrl);
+        #[qinvokable]
+        fn submit(
+            self: Pin<&mut Backend>,
+            username: &QString,
+            secret: &QString,
+            otp: bool,
+            trial: bool,
+        ) -> bool;
+    }
+    impl cxx_qt::Threading for Backend {}
+}
+
+use crate::{Model, images::pixels};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
+use cxx_qt_lib::{QString, QUrl};
+use std::pin::Pin;
+use zeroize::Zeroizing;
+
+#[derive(Clone)]
+pub(crate) struct Sender(CxxQtThread<ffi::Backend>);
+
+impl Sender {
+    pub(crate) fn post(&self, callback: impl FnOnce(&mut Model) + Send + 'static) -> bool {
+        self.0
+            .queue(move |mut backend| {
+                if let Some(model) = backend.as_mut().rust_mut().get_mut().model.as_mut() {
+                    callback(model);
+                    backend.refresh();
+                }
+            })
+            .is_ok()
+    }
+}
+
+#[derive(Default)]
+pub struct BackendRust {
+    model: Option<Box<Model>>,
+    state: QString,
+    settings: QString,
+    content: QString,
+    setup: QString,
+    updates: QString,
+    pending: bool,
+}
+
+impl ffi::Backend {
+    fn initialize(self: Pin<&mut Self>, offline: bool, drafts: bool) {
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let startup = aethergate_core::setup::startup();
+            let updater = aethergate_core::update::Updater::for_qml(offline);
+            let _ = thread.queue(move |mut backend| {
+                let model = Model::new(
+                    Sender(backend.qt_thread()),
+                    offline,
+                    drafts,
+                    startup,
+                    updater,
+                );
+                backend.as_mut().rust_mut().get_mut().model = Some(Box::new(model));
+                backend.as_mut().publish();
+                backend.ready();
+            });
+        });
+    }
+
+    fn tick(mut self: Pin<&mut Self>) {
+        if let Some(model) = self.as_mut().rust_mut().get_mut().model.as_mut() {
+            model.tick();
+            self.refresh();
+        }
+    }
+
+    fn send(mut self: Pin<&mut Self>, action: &QString, value: &QString) {
+        if let Some(model) = self.as_mut().rust_mut().get_mut().model.as_mut() {
+            model.command(&action.to_string(), &value.to_string());
+            self.refresh();
+        }
+    }
+
+    fn pick(self: Pin<&mut Self>, action: &QString, url: &QUrl) {
+        if let Some(path) = url.to_local_file() {
+            self.send(action, &path);
+        }
+    }
+
+    fn submit(
+        mut self: Pin<&mut Self>,
+        username: &QString,
+        secret: &QString,
+        otp: bool,
+        trial: bool,
+    ) -> bool {
+        let accepted = self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .model
+            .as_mut()
+            .is_some_and(|m| {
+                m.submit(
+                    Zeroizing::new(username.to_string()),
+                    Zeroizing::new(secret.to_string()),
+                    otp,
+                    trial,
+                )
+            });
+        self.refresh();
+        accepted
+    }
+
+    // Drain every event in order, but collapse bursts into one binding refresh.
+    fn refresh(mut self: Pin<&mut Self>) {
+        let state = self.as_mut().rust_mut();
+        let state = state.get_mut();
+        if let Some(model) = state.model.as_mut() {
+            model.window_effects();
+        }
+        if !std::mem::replace(&mut state.pending, true) {
+            let _ = self.qt_thread().queue(|backend| backend.publish());
+        }
+    }
+
+    fn publish(mut self: Pin<&mut Self>) {
+        let state = self.as_mut().rust_mut();
+        let state = state.get_mut();
+        state.pending = false;
+        let Some(model) = state.model.as_mut() else {
+            return;
+        };
+        let effects = std::mem::take(&mut model.effects);
+        let settings = model.settings_view();
+        let content = model.content_view();
+        let setup = model.setup_view();
+        let updates = model.update_view();
+        let state = model.state_view();
+        // Section properties have individual change signals. A session tick
+        // must never reset an unrelated input, list selection or scroll offset.
+        self.as_mut()
+            .set_settings(settings.to_string().as_str().into());
+        self.as_mut()
+            .set_content(content.to_string().as_str().into());
+        self.as_mut().set_setup(setup.to_string().as_str().into());
+        self.as_mut()
+            .set_updates(updates.to_string().as_str().into());
+        self.as_mut().set_state(state.to_string().as_str().into());
+        for (action, value) in effects {
+            self.as_mut().effect(action.into(), value.as_str().into());
+        }
+    }
+}
