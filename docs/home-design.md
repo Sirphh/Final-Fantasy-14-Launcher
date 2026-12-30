@@ -1,6 +1,6 @@
 # Home screen design
 
-Sizes and colors of the Home screen, for building the same screen in the Qt/QML frontend. The GPUI version is in `src/ui/home.rs`, `header.rs`, `news.rs` and `launch.rs`, with the pictures in `src/artwork.rs` and the colors in `src/theme.rs`. The last section covers the News and Settings pages.
+Sizes and colors of the Home screen, for building the same screen in the Qt/QML frontend. The GPUI version is in `src/ui/home.rs`, `header.rs`, `news.rs` and `launch.rs`, with the pictures in `src/artwork.rs` and the colors in `src/theme.rs`. The header is the same on every page. The last two sections cover what the other pages do with the artwork, and the News and Settings pages.
 
 | Full window, 1280 × 800 | Half screen, 960 × 1080 |
 | --- | --- |
@@ -108,6 +108,7 @@ Roboto for all interface text and Noto Serif for "Aethergate", the title and the
 | Minimize, maximize, close | 44 × 44 each | `#F3F5FB` lines, 1.8 wide, in a 23 box. Hover: `#F3F5FB` 14%, close `#B23643` |
 
 - Tab labels sit 1 below the middle of the tab.
+- The regular label sets a tab's width. The bold one is centered in the same space, so the tabs never move.
 - The caret is a filled triangle about 4 wide and 3 high in a 12 box.
 - The account menu is 228 wide, opens 4 below its button and lines up with the button's right edge.
 - Dragging empty header space moves the window. A double click maximizes or restores it and a right click opens the window menu.
@@ -213,6 +214,25 @@ While a launch is under way, the version picker and account menu can't open and 
 - Slide dots beside Learn More and the copyright credit in the bottom margin.
 - Event pictures keep more of their top, so faces stay in view. The mockups center them.
 - The artwork fades out completely at its bottom edge. The mockups leave a faint line there.
+
+## Header and artwork on the other pages
+
+Every page has Home's header, in the same place and at the same scale, so nothing moves when the player changes tabs. Home's artwork stays behind it: same picture, box, crop and slide, without scrolling. It is cut off sooner and gets different layers, from bottom to top:
+
+| Layer | Dark themes | Light |
+| --- | --- | --- |
+| Darkening from the left, in the page color or in Light `#0B0F18` | 90% up to `reach / 8`, then down to 0% at `reach` | same |
+| Even darkening, in the same color | 30% | 45% |
+| Fade into the page, 0% to 100% | From 20% of the header's height to half the window's height, or to 2.2 times the header's height if that is lower down | From the header's bottom edge, over the page's top margin or 20, whichever is less |
+
+- `reach` is 80% of the window's width, or 1070 times the scale if that is more. It has to end well past the last tab, or a bright picture hides the label in a narrow window.
+- The artwork ends where its fade does. In Light that is above the page's first line, so no dark text lands on a half faded picture.
+- The page scrolls under the header's bottom edge. The list on the Character page has no fill, so the artwork continues behind it.
+
+| At 1280 × 800 | Dark themes | Light |
+| --- | --- | --- |
+| Darkening from the left | x 134 to 1070 | same |
+| Fade into the page | y 29 to 400 | y 144 to 164 |
 
 ## News and Settings pages
 
