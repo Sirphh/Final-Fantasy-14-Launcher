@@ -19,20 +19,18 @@ pub mod ffi {
 
     extern "RustQt" {
         #[qobject]
-        #[qproperty(QString, state)]
-        #[qproperty(QString, settings)]
-        #[qproperty(QString, content)]
-        #[qproperty(QString, setup)]
-        #[qproperty(QString, updates)]
+        #[qproperty(QString, state, READ, NOTIFY)]
+        #[qproperty(QString, settings, READ, NOTIFY)]
+        #[qproperty(QString, content, READ, NOTIFY)]
+        #[qproperty(QString, setup, READ, NOTIFY)]
+        #[qproperty(QString, updates, READ, NOTIFY)]
         type Backend = super::BackendRust;
 
         #[qsignal]
         fn ready(self: Pin<&mut Backend>);
         #[qsignal]
         fn effect(self: Pin<&mut Backend>, action: QString, value: QString);
-        #[qinvokable]
         fn initialize(self: Pin<&mut Backend>, offline: bool, drafts: bool);
-        #[qinvokable]
         fn tick(self: Pin<&mut Backend>);
         #[qinvokable]
         fn send(self: Pin<&mut Backend>, action: &QString, value: &QString);
@@ -169,23 +167,41 @@ impl ffi::Backend {
             return;
         };
         let effects = std::mem::take(&mut model.effects);
-        let settings = model.settings_view();
-        let content = model.content_view();
-        let setup = model.setup_view();
-        let updates = model.update_view();
-        let state = model.state_view();
-        // Section properties have individual change signals. A session tick
-        // must never reset an unrelated input, list selection or scroll offset.
-        self.as_mut()
-            .set_settings(settings.to_string().as_str().into());
-        self.as_mut()
-            .set_content(content.to_string().as_str().into());
-        self.as_mut().set_setup(setup.to_string().as_str().into());
-        self.as_mut()
-            .set_updates(updates.to_string().as_str().into());
-        self.as_mut().set_state(state.to_string().as_str().into());
+        // Publish all read-only sections before notifying QML, so a binding
+        // that reads two sections never observes half of a committed change.
+        let settings = replace(&mut state.settings, model.settings_view());
+        let content = model
+            .take_content_view()
+            .is_some_and(|view| replace(&mut state.content, view));
+        let setup = replace(&mut state.setup, model.setup_view());
+        let updates = replace(&mut state.updates, model.update_view());
+        let changed = replace(&mut state.state, model.state_view());
+        if settings {
+            self.as_mut().settings_changed();
+        }
+        if content {
+            self.as_mut().content_changed();
+        }
+        if setup {
+            self.as_mut().setup_changed();
+        }
+        if updates {
+            self.as_mut().updates_changed();
+        }
+        if changed {
+            self.as_mut().state_changed();
+        }
         for (action, value) in effects {
             self.as_mut().effect(action.into(), value.as_str().into());
         }
     }
+}
+
+fn replace(slot: &mut QString, view: serde_json::Value) -> bool {
+    let next = QString::from(view.to_string().as_str());
+    if *slot == next {
+        return false;
+    }
+    *slot = next;
+    true
 }

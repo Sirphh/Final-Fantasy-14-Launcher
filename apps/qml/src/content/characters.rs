@@ -173,6 +173,7 @@ impl Model {
             },
             move |m, entries| {
                 let state = &mut m.content.characters;
+                m.content.dirty = true;
                 for (id, entry) in entries {
                     if m.cfg.characters.saved.contains(&id)
                         && !(state.generation != generation && state.opened == Some(id))
@@ -208,9 +209,10 @@ impl Model {
                     // Drain concurrently, and join the drain before posting finish.
                     scope.spawn(move || {
                         while let Ok(update) = rx.recv_blocking() {
-                            if !sender
-                                .post(move |m| m.content.characters.receive(generation, update))
-                            {
+                            if !sender.post(move |m| {
+                                m.content.dirty = true;
+                                m.content.characters.receive(generation, update)
+                            }) {
                                 break;
                             }
                         }
@@ -218,7 +220,10 @@ impl Model {
                     service.run_with_images(request, tx, images::put)
                 })
             },
-            move |m, result| m.content.characters.finish(generation, target, result),
+            move |m, result| {
+                m.content.dirty = true;
+                m.content.characters.finish(generation, target, result)
+            },
         );
     }
 

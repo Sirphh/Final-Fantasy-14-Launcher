@@ -100,6 +100,7 @@ impl Model {
         let route_changed = next.route_changed(&self.cfg);
         let pinned = next.pinned_world != self.cfg.pinned_world;
         let reload = next.custom_artwork != self.cfg.custom_artwork;
+        self.content.dirty |= pinned || next.characters != self.cfg.characters;
         self.cfg = next;
         self.settings.has_config = true;
         if image.is_some() {

@@ -394,7 +394,10 @@ impl Model {
                         model.status("Companion components installed and verified.", false);
                         model.scan_setup();
                     }
-                    Err(error) => wizard.error = error,
+                    Err(error) => {
+                        model.close_requested = false;
+                        wizard.error = error;
+                    }
                 }
             },
         );

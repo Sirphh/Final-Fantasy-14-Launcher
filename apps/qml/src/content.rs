@@ -19,6 +19,8 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct Content {
+    pub(super) dirty: bool,
+    displayed_age: Option<u64>,
     feed: bulletin::Feed,
     thumbnails: HashMap<String, Image>,
     promotions: lodestone::Promotions<Image>,
@@ -30,6 +32,7 @@ pub(crate) struct Content {
 
 impl Model {
     pub(crate) fn start_content(&mut self) {
+        self.content.dirty = true;
         self.load_directory();
         self.refresh_news();
         self.refresh_promotions();
@@ -37,6 +40,11 @@ impl Model {
     }
 
     pub(crate) fn content_tick(&mut self) {
+        let age = self.content.worlds.age_minutes(Instant::now());
+        if age != self.content.displayed_age {
+            self.content.displayed_age = age;
+            self.content.dirty |= self.cfg.pinned_world.is_some();
+        }
         if self.content.worlds.refresh_due() {
             self.refresh_worlds();
         }
@@ -50,6 +58,7 @@ impl Model {
         self.work(
             move || bulletin::fetch(offline),
             move |m, result| {
+                m.content.dirty = true;
                 let batch = m.content.feed.finish(result, offline);
                 m.content
                     .thumbnails
@@ -65,6 +74,7 @@ impl Model {
                         move |m, images| {
                             if m.content.feed.is_current(revision) {
                                 m.content.thumbnails = images;
+                                m.content.dirty = true;
                             }
                         },
                     );
@@ -82,6 +92,7 @@ impl Model {
         self.work(
             move || lodestone::promotions(offline).map_art(images::put),
             |m, result| {
+                m.content.dirty = true;
                 m.content.promotions_loading = false;
                 m.content.promotions = result;
             },
@@ -90,7 +101,9 @@ impl Model {
 
     fn refresh_worlds(&mut self) {
         if self.content.worlds.begin(self.offline) {
+            self.content.dirty = true;
             self.work(lodestone::worlds, |m, result| {
+                m.content.dirty = true;
                 m.content.worlds.finish(result, Instant::now());
                 if m.content.reveal_pin {
                     m.reveal_pin();
@@ -112,6 +125,7 @@ impl Model {
     }
 
     pub(crate) fn content_command(&mut self, action: &str, value: &str) {
+        self.content.dirty = true;
         match action {
             "content.news" if !self.offline => {
                 self.refresh_news();
@@ -140,7 +154,13 @@ impl Model {
         }
     }
 
-    pub(crate) fn content_view(&self) -> Value {
+    // Avoid rebuilding potentially large profile and world lists on patch
+    // progress, process scans, launcher update samples and idle timer ticks.
+    pub(crate) fn take_content_view(&mut self) -> Option<Value> {
+        std::mem::take(&mut self.content.dirty).then(|| self.content_view())
+    }
+
+    fn content_view(&self) -> Value {
         let c = &self.content;
         let stories: Vec<_> = c
             .feed
