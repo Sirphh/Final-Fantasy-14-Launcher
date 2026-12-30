@@ -140,6 +140,7 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 ## Preferences & troubleshooting
 
 - Choose a theme under **Settings → Appearance**. Aethergate saves your choice and starts in Dark by default.
+- If everything looks too big, choose 90%, 80% or 70% under **Settings → Appearance → Interface size**. It changes every page right away.
 - Under **Settings → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
 - Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
 - On Linux, settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.

@@ -49,6 +49,15 @@ The title scale applies to the whole title block, on top of the window's scale. 
 
 Below 820 wide, the logos and "Aethergate" shrink to 76% around the point 32, 49, so the account menu fits beside them.
 
+### Interface size
+
+**Settings → Appearance → Interface size** offers 100%, 90%, 80% and 70% for the whole app. The shared settings store it as `interface_size`, in percent. With `size` as a fraction, such as 0.8:
+
+- Divide the window by `size` and lay Home out in that room. At 80%, a 1280 × 800 window has room for 1600 × 1000. The room decides the arrangement, and it is the `width` and `height` in every formula here.
+- Multiply the scale by `size` before keeping it between 1 and 1.5, so Home grows with the real window and not with the extra room.
+- Multiply every finished length by `size`. Lines and borders stay at least 1 px thick.
+- Draw status text and the sign-in form at `min(1, size * scale)`. They get smaller only when Home is smaller than its mockup.
+
 ## Artwork
 
 `tural.jpg` fills the window's width and covers its box without distortion. Two layers sit on top, both in the page color `#0B0F18`:
