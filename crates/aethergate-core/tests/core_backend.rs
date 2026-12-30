@@ -690,6 +690,31 @@ fn async_play_and_setup_distinguish_handoff_exit_and_planning_failure() {
     );
 }
 
+/// The lock itself, without a launcher to run, so Windows covers it too.
+#[test]
+fn a_second_launcher_waits_for_the_first_to_finish_starting() {
+    use aethergate_core::launch::{Controller, Intent, LaunchEvent, Start};
+    use futures_lite::future::block_on;
+    isolated(
+        "a_second_launcher_waits_for_the_first_to_finish_starting",
+        |_| {
+            let cfg = LauncherConfig::default();
+            let play = |controller: &mut Controller| {
+                let request = controller.begin(&cfg, Intent::Play).unwrap();
+                controller.accept(block_on(request))
+            };
+            let (mut first, mut second) = (Controller::default(), Controller::default());
+            assert!(matches!(play(&mut first), Start::External(_)));
+            assert!(matches!(play(&mut second), Start::StartingElsewhere));
+            assert!(first.apply_external(&LaunchEvent::Failed("not installed".into())));
+            assert!(matches!(play(&mut second), Start::External(_)));
+            assert!(matches!(play(&mut first), Start::StartingElsewhere));
+            drop(second);
+            assert!(matches!(play(&mut first), Start::External(_)));
+        },
+    );
+}
+
 /// Two launchers can both find no running game. Only the first may start one, and its
 /// claim must end with the attempt or with the launcher itself.
 #[cfg(unix)]

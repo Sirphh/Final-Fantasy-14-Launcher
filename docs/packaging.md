@@ -84,7 +84,7 @@ The release notes list the files per frontend with their status, taken from `sta
 
 ## Known limitations
 
-- **QML has no Windows package.** The updater expects one executable, but Qt needs its libraries and modules beside it. It has also never been built on Windows. The Windows updater reports that no QML package is available.
+- **QML has no Windows package.** The updater expects one executable, but Qt needs its libraries and modules beside it. It has been cross-compiled and opened under Wine, but not on real Windows. The Windows updater reports that no QML package is available.
 - **Only x86-64 Linux is packaged.**
 - **The QML AppImage uses Qt 6.4.** Newer Qt features and fixes reach the DEB and RPM through the distribution, not the AppImage.
 - **The RPM uses Fedora's names.** Other RPM distributions name the Qt packages differently. Use the AppImage there.

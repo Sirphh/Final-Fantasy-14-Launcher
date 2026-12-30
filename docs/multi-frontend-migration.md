@@ -215,14 +215,15 @@ These ran on x86-64 Linux on 2026-12-30, on `test/multi-frontend`. Every check p
 | Check | Result |
 | --- | --- |
 | `check.sh lint`, `core`, `gpui` and `qml`, with ShellCheck and actionlint | Passed. actionlint reports one informational note about literal backticks. |
-| `cargo test --locked` (core and GPUI) | **126 passed, 2 ignored** |
-| `cargo test --locked --no-default-features` | **114 passed, 2 ignored** |
+| `cargo test --locked` (core and GPUI) | **127 passed, 2 ignored** |
+| `cargo test --locked --no-default-features` | **115 passed, 2 ignored** |
 | `cargo test --locked -p aethergate-qml` | **11 passed, 1 ignored** |
 | The three opt-in network tests, run separately | Passed, including a real AppImage download and replacement |
 | Core unit tests, 300 runs, and the concurrent settings test, 1,500 runs | No failures |
 | Six QML scenarios in virtual KWin on Wayland and X11 at 125% | Passed |
 | GPUI compared with `main` (`1e11bcb`) in 29 window captures | No visible difference. They cover every page, Setup, five themes, both editions and the layout drafts, all offline. |
-| Windows MSVC cross-target Clippy, all three packages | Passed. For QML this checks the Rust code only, with a stand-in for the C++ compiler and Qt libraries. |
+| Windows MSVC cross-target Clippy (core and GPUI) | Passed |
+| QML for Windows, cross-compiled with LLVM-MinGW and Qt 6.10.1 | Rust and C++ compiled and linked. Under Wine 11.23, 49 core unit and 15 backend tests passed, `--version` worked, and Setup opened and completed its scan with Qt's OpenGL renderer. |
 | All six Linux packages, built on Debian 12 and Fedora 44 | Built from separate containers. The GPUI container has no Qt. |
 | `verify-linux.sh` on Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 | Passed for each frontend and format |
 | `verify-coexistence.sh` on Debian 12, Ubuntu 26.04 and Fedora 44 | Passed |
@@ -328,7 +329,7 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 ## Known limitations
 
 - **The new workflows have not run on GitHub.** Their scripts and all six Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
-- **QML has never been built on Windows** and has no Windows package. Its Rust code passes the cross-target lint, but its C++ host and Qt integration have not been compiled there.
+- **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Check the default renderer on a real PC first. A native MSVC build is also untested.
 - **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
 - **QML differs from GPUI in two ways.** It uses the desktop's own window frame rather than GPUI's title bar. Qt also cannot guarantee that every temporary credential string is erased from memory.
@@ -341,7 +342,7 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 
 1. **Integrate the branches.** Decide with the maintainer how to land `refactor/shared-core`, `refactor/gpui`, `feat/qml`, `ci/multi-frontend` and `test/multi-frontend`. Each contains the previous one, so merge in that order or merge the last one alone. Pushing requires explicit approval.
 2. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-qml).
-3. **Build QML on Windows.** Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
+3. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
 4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
 5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list.
 6. **Check accessibility** with a screen reader.
