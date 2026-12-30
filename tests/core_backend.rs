@@ -123,6 +123,29 @@ fn character_selection_primary_and_home_preference_survive_restarts() {
 }
 
 #[test]
+fn interface_size_defaults_to_full_and_survives_restarts() {
+    isolated(
+        "interface_size_defaults_to_full_and_survives_restarts",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "theme = 'Light'\n").unwrap();
+            let mut config = LauncherConfig::try_load().unwrap();
+            assert_eq!(config.interface_size, 100);
+            config.save().unwrap();
+            assert!(
+                !fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("interface_size")
+            );
+            config.interface_size = 80;
+            config.save().unwrap();
+            assert_eq!(LauncherConfig::try_load().unwrap(), config);
+        },
+    );
+}
+
+#[test]
 fn malformed_config_cannot_be_overwritten_by_legacy_load_save() {
     isolated(
         "malformed_config_cannot_be_overwritten_by_legacy_load_save",
