@@ -109,21 +109,37 @@ impl Detection {
             && !self.uses_flatpak(draft.steam_client)
     }
 
-    /// Select the component source and destination for review. An existing
-    /// XLM companion needs only the bridge and hook.
+    /// Whether integrated sign-in finds a companion for this account.
+    pub fn companion_installed(&self, draft: &LauncherConfig) -> bool {
+        match draft.edition {
+            Edition::Steam => self.steam_entry(draft).companion,
+            Edition::Windows => self.companion,
+        }
+    }
+
+    /// Select the component source and destination for review. A chosen folder replaces
+    /// an installed companion. None means a folder is needed or nothing is missing.
     pub fn companion_request(
         &self,
         draft: &LauncherConfig,
         source: Option<&Path>,
     ) -> Option<companion::Request> {
         let target = self.companion_target(draft)?;
-        let source =
-            if matches!(target, companion::Target::Steam(_)) && self.steam_entry(draft).companion {
+        let installed = self.companion_installed(draft);
+        let source = match (source, draft.edition) {
+            (Some(source), _) => Some(source.to_owned()),
+            // An existing XLM companion can still lack the bridge or hook.
+            (None, Edition::Steam) if installed => {
+                if self.steam_entry(draft).integrated {
+                    return None;
+                }
                 None
-            } else {
-                Some(source.or(self.companion_source.as_deref())?.to_owned())
-            };
+            }
+            (None, Edition::Steam) => Some(self.companion_source.clone()?),
+            (None, Edition::Windows) => return None,
+        };
         Some(companion::Request {
+            replaces: installed && source.is_some(),
             source,
             target,
             steam_trial: draft.steam_trial,
@@ -397,9 +413,21 @@ mod tests {
         assert!(request.target == companion::Target::Steam(xlm));
         assert!(request.steam_trial);
         assert_eq!(request.source, Some(source.clone()));
+        assert!(!request.replaces);
         detection.native.entries[1].companion = true;
-        let bridge = detection.companion_request(&config, Some(&source)).unwrap();
+        let bridge = detection.companion_request(&config, None).unwrap();
         assert!(bridge.source.is_none());
+        assert!(!bridge.replaces);
+        let update = detection.companion_request(&config, Some(&source)).unwrap();
+        assert!(update.replaces);
+        assert_eq!(update.source, Some(source.clone()));
+        detection.native.entries[1].integrated = true;
+        assert!(detection.companion_request(&config, None).is_none());
+        assert!(
+            detection
+                .companion_request(&config, Some(&source))
+                .is_some()
+        );
         assert!(detection.wine && detection.companion);
         assert_eq!(detection.xivlauncher, Some("Native XIVLauncher.Core"));
         assert_eq!(detection.wine_installations.len(), 2);
@@ -445,6 +473,9 @@ mod tests {
             ..config
         };
         assert_eq!(detection.recommend_engine(&windows), Engine::Official);
+        assert!(detection.companion_request(&windows, None).is_none());
+        let update = detection.companion_request(&windows, Some(&source));
+        assert!(update.is_some_and(|request| request.replaces));
         assert!(detection.wine_boot.unwrap().starts_with(&prefixes[0]));
         assert_eq!(install::inspect(&windows).steam, None);
     }

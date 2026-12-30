@@ -209,6 +209,11 @@ Item {
                             text: "Aethergate will install a private copy under " + root.request.destination
                         }
                         SetupText {
+                            visible: !!root.request.replaces
+                            text: root.request.steam ? "It replaces the companion in XLCore [XLM]. One that you installed by hand is kept beside it as xlcore-previous."
+                                : "It replaces the companion Aethergate uses now. The current one stays on your disk."
+                        }
+                        SetupText {
                             visible: !!root.request.steam
                             text: "Aethergate will add the Steam bridge and pre-launch hook under " + root.request.steam
                         }
@@ -285,8 +290,10 @@ Item {
             Layout.bottomMargin: 12
             spacing: 8
             SetupText {
-                visible: !!root.draft.waiting || !!root.draft.validating
-                text: root.draft.validating ? "Checking the selected path…" : "Waiting for the external launcher to finish…"
+                visible: !!root.draft.waiting || !!root.draft.validating || (root.approval && App.state.busy)
+                text: root.draft.validating ? "Checking the selected path…"
+                    : root.draft.waiting ? "Waiting for the external launcher to finish…"
+                    : "Close the game before you install the components."
             }
             RowLayout {
                 spacing: 8

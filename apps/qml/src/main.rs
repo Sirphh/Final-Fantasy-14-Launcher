@@ -270,6 +270,7 @@ impl Model {
             "fallback": self.launch.can_fallback(),"waiting":matches!(session, Session::WaitingForFfxiv(_)),
             "cancel":self.launch.can_cancel(),"play":self.play.view(),"route":self.route_label(),
             "wizard":self.wizard_open(),"closing":self.close_requested,
+            "busy":self.launch.blocks_play(),
         })
     }
 }

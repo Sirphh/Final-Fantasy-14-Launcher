@@ -249,7 +249,11 @@ impl Launcher {
         let Some(wizard) = self.wizard.as_mut() else {
             return;
         };
-        if wizard.activity != Activity::Idle || self.launch.busy() || self.updates.installing() {
+        // A running game still needs its companion.
+        if wizard.activity != Activity::Idle
+            || self.launch.blocks_play()
+            || self.updates.installing()
+        {
             return;
         }
         let Some(approval) = wizard.approval.take() else {
@@ -309,7 +313,7 @@ impl Launcher {
             && match wizard.step {
                 Step::Account => wizard.edition_confirmed && wizard.account_confirmed,
                 Step::Launcher => approval.is_none_or(|request| {
-                    !self.launch.busy()
+                    !self.launch.blocks_play()
                         && (request.source.is_none() || companion::data_directory().is_ok())
                 }),
                 Step::Review => !self.launch.busy(),
@@ -329,6 +333,9 @@ impl Launcher {
             Activity::Saving => Some("Saving the reviewed settings…"),
             Activity::Idle if self.launch.busy() => {
                 Some("Waiting for the external launcher to finish…")
+            }
+            Activity::Idle if approval.is_some() && self.launch.blocks_play() => {
+                Some("Close the game before you install the components.")
             }
             Activity::Idle => None,
         };
@@ -781,7 +788,7 @@ impl Launcher {
                     ))
                     .child(palette.link("setup-steam-xl-guide", "XIVLauncher Steam setup ↗", XL_GUIDE));
                 }
-                if wizard.engine() == Engine::Integrated && !entry.integrated {
+                if wizard.engine() == Engine::Integrated {
                     if !detected.supports_steam_bridge(&wizard.draft) {
                         route = route.child(text(
                             "Integrated Steam sign-in requires native Steam. Choose the external launcher or switch to native Steam.",
@@ -833,7 +840,7 @@ impl Launcher {
                 ))
                 .when(detected.companion, |card| card.child(text("Aethergate companion executable found", 13., palette.online)))
                 .when(detected.companion && !self.launch.busy(), |card| card.child(self.open_xiv_setup(true, palette, cx)))
-                .when(!detected.companion, |card| card.child(self.setup_companion(wizard, detected, palette, cx))),
+                .child(self.setup_companion(wizard, detected, palette, cx)),
         }
     }
 
@@ -1007,14 +1014,15 @@ impl Launcher {
             ));
         }
         let request = detected.companion_request(&wizard.draft, wizard.source.as_deref());
-        let have_steam_companion = request.as_ref().is_some_and(|r| r.source.is_none());
         let source = request.as_ref().and_then(|r| r.source.as_deref());
         detail
             .child(text(
-                if have_steam_companion {
-                    "The XLM companion is already in place. You can add the Aethergate Steam bridge and hook."
-                } else {
+                if !detected.companion_installed(&wizard.draft) {
                     "Choose the publish folder of a compatible Aethergate companion build. Aethergate can copy it into your user data folder."
+                } else if detected.ready(&wizard.draft) {
+                    "The companion is installed. To update it, choose the publish folder of a newer build."
+                } else {
+                    "The XLM companion is already in place. You can add the Aethergate Steam bridge and hook, or choose the publish folder of a newer build."
                 },
                 13., palette.muted,
             ))
@@ -1023,11 +1031,9 @@ impl Launcher {
             })
             .child(
                 div().flex().flex_wrap().gap_2()
-                    .when(!have_steam_companion, |row| {
-                        row.child(palette.button("choose-companion-publish", "Choose publish folder…").on_click(
-                            cx.listener(|s, _, _, cx| s.setup_pick(None, cx)),
-                        ))
-                    })
+                    .child(palette.button("choose-companion-publish", "Choose publish folder…").on_click(
+                        cx.listener(|s, _, _, cx| s.setup_pick(None, cx)),
+                    ))
                     .when_some(request, |row, request| {
                         row.child(palette.button("prepare-companion-install", "Review component install…").on_click(
                             cx.listener(move |s, _, _, cx| {
@@ -1053,6 +1059,16 @@ impl Launcher {
                         },
                         13., palette.muted,
                     ))
+            })
+            .when(approval.replaces, |card| {
+                card.child(text(
+                    if approval.target == companion::Target::Standalone {
+                        "It replaces the companion Aethergate uses now. The current one stays on your disk."
+                    } else {
+                        "It replaces the companion in XLCore [XLM]. One that you installed by hand is kept beside it as xlcore-previous."
+                    },
+                    13., palette.muted,
+                ))
             })
             .when_some(match &approval.target {
                 companion::Target::Steam(path) => Some(path),

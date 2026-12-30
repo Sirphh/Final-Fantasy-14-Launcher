@@ -158,19 +158,20 @@ ColumnLayout {
         }
         SetupText {
             visible: !!view.found.canInstall
-            text: view.found.bridgeOnly ? "Reuse the detected companion and add the Steam hook."
-                : view.found.source || "Select the publish folder containing the compatible XIVLauncher.Core build."
+            text: view.found.source || (!view.found.installed ? "Choose the publish folder of a compatible Aethergate companion build. Aethergate can copy it into your user data folder."
+                : view.draft.ready ? "The companion is installed. To update it, choose the publish folder of a newer build."
+                : "The XLM companion is already in place. You can add the Aethergate Steam bridge and hook, or choose the publish folder of a newer build.")
         }
         Flow {
             Layout.fillWidth: true
             spacing: 8
             ActionButton {
-                visible: !!view.found.canInstall && !view.found.bridgeOnly
+                visible: !!view.found.canInstall
                 text: "Choose publish folder…"
                 onClicked: App.pick("setup.source." + view.draft.revision, true)
             }
             ActionButton {
-                visible: !!view.found.canInstall && (!!view.found.source || !!view.found.bridgeOnly)
+                visible: !!view.found.canInstall && !!view.found.canReview
                 text: "Review installation"
                 onClicked: App.send("setup.reviewInstall")
             }

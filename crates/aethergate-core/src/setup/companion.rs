@@ -10,6 +10,7 @@ use crate::{Edition, LauncherConfig, integrated};
 use crate::{files, install, update::Frontend};
 
 const BINARY: &str = "XIVLauncher.Core";
+const COPY_PREFIX: &str = "xlcore-";
 const HOOK: &[u8] = include_bytes!("../../../../packaging/xlm/aethergate.sh");
 const APPIMAGE_BRIDGE: &[u8] =
     b"#!/bin/sh\nAPPIMAGE_EXTRACT_AND_RUN=1 exec \"${0%/*}/aethergate-appimage\" \"$@\"\n";
@@ -22,7 +23,9 @@ pub enum Target {
 
 #[derive(Clone)]
 pub struct Request {
+    /// The publish folder to install. None keeps the companion already in XLM.
     pub source: Option<PathBuf>,
+    pub replaces: bool,
     pub target: Target,
     pub steam_trial: bool,
 }
@@ -42,13 +45,10 @@ pub fn source_for(command: &Path) -> Option<PathBuf> {
 }
 
 pub fn validate_source(directory: &Path) -> Result<(), String> {
-    let missing = [
-        BINARY,
-        "XIVLauncher.Core.dll",
-        "XIVLauncher.Core.runtimeconfig.json",
-    ]
-    .iter()
-    .any(|name| !directory.join(name).is_file());
+    // The build is a single executable beside its native libraries.
+    let missing = [BINARY, "libskeychain.so", "libsteam_api64.so"]
+        .iter()
+        .any(|name| !directory.join(name).is_file());
     if !directory.is_absolute()
         || missing
         || integrated::companion(&directory.join(BINARY)).is_err()
@@ -145,7 +145,7 @@ fn stage_publish(source: &Path, data: &Path) -> Result<tempfile::TempDir, String
             ));
         }
         let directory = tempfile::Builder::new()
-            .prefix("xlcore-")
+            .prefix(COPY_PREFIX)
             .tempdir_in(data)?;
         copy_publish(&source, directory.path())?;
         Ok(directory)
@@ -231,14 +231,15 @@ fn install_steam(
     };
 
     let companion = install::xlm_companion(&tool);
-    if integrated::companion(&companion).is_err() {
-        let source = source.ok_or("Choose a companion publish folder first.")?;
+    if let Some(source) = source {
         let directory = stage_publish(source, &data_directory()?)?;
         verify(&directory.path().join(BINARY), Edition::Steam, trial)?;
-        symlink(directory.path(), companion.parent().unwrap()).map_err(steam_error)?;
+        publish_copy(directory.path(), companion.parent().unwrap()).map_err(steam_error)?;
         let _ = directory.keep();
-    } else {
+    } else if integrated::companion(&companion).is_ok() {
         verify(&companion, Edition::Steam, trial)?;
+    } else {
+        return Err("Choose a companion publish folder first.".into());
     }
 
     let runner = bundle.join("steam-bridge");
@@ -287,6 +288,37 @@ fn install_steam(
     Ok(())
 }
 
+/// Point XLM at a verified copy. The copy it replaces is removed. A folder that was
+/// installed by hand stays beside it as `xlcore-previous`.
+fn publish_copy(copy: &Path, link: &Path) -> io::Result<()> {
+    let backup = (1..)
+        .map(|n| match n {
+            1 => link.with_file_name("xlcore-previous"),
+            _ => link.with_file_name(format!("xlcore-previous-{n}")),
+        })
+        .find(|path| fs::symlink_metadata(path).is_err())
+        .unwrap();
+    match fs::rename(link, &backup) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return symlink(copy, link),
+        result => result?,
+    }
+    if let Err(error) = symlink(copy, link) {
+        let _ = fs::rename(&backup, link);
+        return Err(error);
+    }
+    let previous = fs::read_link(&backup).ok().filter(|path| {
+        path.parent() == copy.parent()
+            && path
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(COPY_PREFIX.as_bytes()))
+    });
+    if let Some(previous) = previous {
+        fs::remove_file(&backup)?;
+        let _ = fs::remove_dir_all(previous);
+    }
+    Ok(())
+}
+
 /// Whether the bridge installed in XLM still leads to an Aethergate executable.
 pub fn has_steam_bridge(tool: &Path) -> bool {
     let bundle = tool.join("aethergate");
@@ -324,8 +356,8 @@ mod tests {
     fn publish(root: &Path, hello: &str) -> PathBuf {
         let source = root.join("published files");
         fs::create_dir(&source).unwrap();
-        fs::write(source.join("XIVLauncher.Core.dll"), b"dll").unwrap();
-        fs::write(source.join("XIVLauncher.Core.runtimeconfig.json"), b"{}").unwrap();
+        fs::write(source.join("libskeychain.so"), b"library").unwrap();
+        fs::write(source.join("libsteam_api64.so"), b"library").unwrap();
         fs::create_dir(source.join("lib")).unwrap();
         fs::write(source.join("lib/native.so"), b"library").unwrap();
         fs::write(
@@ -436,6 +468,61 @@ mod tests {
         });
         assert!(report.unwrap_err().contains("existing Steam bridge"));
         assert_eq!(fs::read_to_string(runner).unwrap(), "my own bridge");
+    }
+
+    #[test]
+    fn an_update_replaces_our_copy_and_keeps_a_companion_installed_by_hand() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = xlm(root.path());
+        let data = root.path().join("companion copies");
+        let source = publish(
+            root.path(),
+            r#"{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"],"steam_app_id":39210}"#,
+        );
+        let bridge = Bridge::Native(source.join(BINARY));
+        let installed = install::xlm_companion(&tool);
+        let link = installed.parent().unwrap();
+        let version = |text: &str| fs::write(source.join("lib/native.so"), text).unwrap();
+        let current = |path: &Path| fs::read_to_string(path.join("lib/native.so")).unwrap();
+        let update = || install_steam(&tool, Some(&source), &bridge, false, || Ok(data.clone()));
+
+        // The build guide copies the publish folder into XLM.
+        fs::create_dir_all(link).unwrap();
+        copy_publish(&source, link).unwrap();
+        for text in ["first", "second"] {
+            version(text);
+            update().unwrap();
+            assert_eq!(current(link), text);
+            assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+            assert_eq!(current(&link.with_file_name("xlcore-previous")), "library");
+        }
+
+        // A link to someone else's files is only moved aside.
+        let own = root.path().join("own build");
+        fs::create_dir(&own).unwrap();
+        copy_publish(&source, &own).unwrap();
+        fs::remove_file(link).unwrap();
+        symlink(&own, link).unwrap();
+        version("third");
+        update().unwrap();
+        assert_eq!(current(link), "third");
+        assert_eq!(current(&own), "second");
+        assert_eq!(
+            fs::read_link(link.with_file_name("xlcore-previous-2")).unwrap(),
+            own
+        );
+
+        // A copy that was deleted leaves a dangling link behind.
+        fs::remove_dir_all(fs::read_link(link).unwrap()).unwrap();
+        version("fourth");
+        update().unwrap();
+        assert_eq!(current(link), "fourth");
+
+        fs::write(source.join(BINARY), "#!/bin/sh\nexit 0\n").unwrap();
+        version("broken");
+        assert!(update().unwrap_err().contains("startup check"));
+        assert_eq!(current(link), "fourth");
+        assert_eq!(fs::read_dir(link.parent().unwrap()).unwrap().count(), 4);
     }
 
     #[test]

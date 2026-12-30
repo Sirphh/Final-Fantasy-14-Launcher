@@ -70,7 +70,6 @@ impl Wizard {
     fn can_install(&self, detection: &Detection) -> bool {
         cfg!(target_arch = "x86_64")
             && Engine::selected(&self.draft) == Engine::Integrated
-            && !detection.ready(&self.draft)
             && detection.companion_target(&self.draft).is_some()
     }
 
@@ -131,12 +130,12 @@ impl Wizard {
             "prefixes": wine,
             "installerReady": d.installer_ready,
             "xiv": d.xivlauncher,
-            "companion": d.companion,
+            "installed": d.companion_installed(draft),
             "canInstall": self.can_install(d),
             "target": d.companion_target(draft).is_some(),
             "architecture": cfg!(target_arch = "x86_64"),
             "source": display(request.as_ref().and_then(|r| r.source.as_deref())),
-            "bridgeOnly": request.as_ref().is_some_and(|r| r.source.is_none()),
+            "canReview": request.is_some(),
             "runtime": runtime(d),
             "installs": installations(d),
         });
@@ -202,6 +201,7 @@ fn approval_view(approval: &companion::Request) -> Value {
         "source": display(source.as_deref()),
         "destination": display(data.as_ref().ok().and_then(|p| p.as_deref())),
         "steam": display(steam.map(|p| p.as_path())),
+        "replaces": approval.replaces,
         "error": data.err().unwrap_or_default(),
     })
 }

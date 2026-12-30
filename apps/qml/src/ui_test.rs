@@ -87,8 +87,8 @@ fn scenario(name: &str, script: &str, saved: bool) {
     let companion = if name == "offline_window" && cfg!(target_arch = "x86_64") {
         let publish = home.join("Publish");
         fs::create_dir(&publish).unwrap();
-        fs::write(publish.join("XIVLauncher.Core.dll"), []).unwrap();
-        fs::write(publish.join("XIVLauncher.Core.runtimeconfig.json"), b"{}").unwrap();
+        fs::write(publish.join("libskeychain.so"), []).unwrap();
+        fs::write(publish.join("libsteam_api64.so"), []).unwrap();
         publish.join("XIVLauncher.Core")
     } else {
         home.join("xivlauncher-core-aethergate")
