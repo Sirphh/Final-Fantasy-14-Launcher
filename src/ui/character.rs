@@ -709,11 +709,15 @@ pub(super) fn hint(
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
+        // Only a definite width leaves room for the second row of a long line.
+        let long = |line: &String| line.chars().count() > 38;
+        let wraps = long(&self.title) || self.lines.iter().any(long);
         palette
             .card()
             .p_3()
             .gap_1()
             .max_w(px(340.))
+            .when(wraps, |card| card.w(px(340.)))
             .rounded(px(5.))
             .child(text(self.title.clone(), 14., palette.link).font_weight(FontWeight::SEMIBOLD))
             .children(
