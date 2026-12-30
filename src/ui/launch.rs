@@ -463,7 +463,8 @@ impl Launcher {
                     .items_center()
                     .gap_2()
                     .flex_wrap()
-                    .child(serif("Manage Game", 26., p.ink).mr_auto())
+                    .child(serif("Manage Game", 26., p.ink))
+                    .child(div().flex_1())
                     .when(!self.busy && !self.updates.installing(), |s| {
                         s.child(
                             p.button("manage-setup", "Setup wizard")

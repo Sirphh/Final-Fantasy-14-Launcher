@@ -247,7 +247,10 @@ impl Launcher {
             })
             .child(text(label, scale * if account { 14. } else { 15. }, color).whitespace_nowrap())
             .when(!self.selector_locked(), |b| {
-                b.child(div().ml_auto().child(icon("M5 9l7 7 7-7", 16., color)))
+                // An automatic margin cancels the gaps, so only push the caret
+                // to the end where the button is wider than its label.
+                let caret = div().when(!account, |caret| caret.ml_auto());
+                b.child(caret.child(icon("M5 9l7 7 7-7", 16., color)))
                     .hover(|s| s.bg(translucent(color, 0.11)))
             });
         let drop = Drop {
