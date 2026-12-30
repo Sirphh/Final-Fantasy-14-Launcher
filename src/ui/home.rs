@@ -639,7 +639,7 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::{Frame, HEADER, LAUNCH_HEIGHT, PAD, Palette, news_height};
-    use crate::zoom::SIZES;
+    use crate::zoom::{DEFAULT, SMALLEST};
     use ffxiv_native_launcher::core::Theme;
 
     fn frame(width: f32, height: f32) -> Frame {
@@ -666,7 +666,7 @@ mod tests {
 
     #[test]
     fn home_fits_every_size_between_the_mockups_and_beyond() {
-        for (size, _) in SIZES {
+        for size in SMALLEST..=DEFAULT {
             for width in (960..=2560).step_by(20) {
                 for height in (640..=1440).step_by(20) {
                     let f = frame_at(width as f32, height as f32, f32::from(size) / 100.);

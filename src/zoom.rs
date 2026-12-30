@@ -5,8 +5,9 @@ use std::cell::Cell;
 
 use gpui::{Pixels, Size, Window};
 
-/// The sizes on offer, in percent.
-pub const SIZES: [(u16, &str); 4] = [(100, "100%"), (90, "90%"), (80, "80%"), (70, "70%")];
+/// The two ends of the range on offer, in percent.
+pub const SMALLEST: u16 = 70;
+pub const DEFAULT: u16 = 100;
 
 thread_local! {
     static ZOOM: Cell<f32> = const { Cell::new(1.) };
@@ -19,11 +20,21 @@ pub fn zoom() -> f32 {
 
 /// Use the saved size for this frame and return the window's room at that size.
 pub fn apply(percent: u16, window: &mut Window) -> Size<f32> {
-    let zoom = f32::from(percent.clamp(SIZES[3].0, SIZES[0].0)) / 100.;
+    let zoom = f32::from(percent.clamp(SMALLEST, DEFAULT)) / 100.;
     ZOOM.set(zoom);
     // GPUI's own spacing helpers follow the rem size.
     window.set_rem_size(gpui::px(16. * zoom));
     room(window)
+}
+
+/// Where a size sits on its sliding bar: 0 is the smallest and 1 the default.
+pub fn position(percent: u16) -> f32 {
+    f32::from(percent.clamp(SMALLEST, DEFAULT) - SMALLEST) / f32::from(DEFAULT - SMALLEST)
+}
+
+/// The size at a position on the sliding bar.
+pub fn percent(position: f32) -> u16 {
+    SMALLEST + (f32::from(DEFAULT - SMALLEST) * position.clamp(0., 1.)).round() as u16
 }
 
 /// The window's size in interface pixels.
@@ -47,7 +58,16 @@ pub fn px(length: f32) -> Pixels {
 
 #[cfg(test)]
 mod tests {
-    use super::{at, px};
+    use super::{DEFAULT, SMALLEST, at, percent, position, px};
+
+    #[test]
+    fn the_sliding_bar_reaches_every_size_and_stops_at_its_ends() {
+        for size in SMALLEST..=DEFAULT {
+            assert_eq!(percent(position(size)), size);
+        }
+        assert_eq!((position(0), position(u16::MAX)), (0., 1.));
+        assert_eq!((percent(-3.), percent(3.)), (SMALLEST, DEFAULT));
+    }
 
     #[test]
     fn lengths_follow_the_interface_size_and_lines_stay_visible() {

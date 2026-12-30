@@ -12,6 +12,7 @@ mod header;
 mod home;
 mod launch;
 mod news;
+mod settings;
 #[cfg_attr(windows, path = "ui/setup_windows.rs")]
 mod setup;
 mod updates;
@@ -1912,19 +1913,7 @@ impl Launcher {
                             )
                     })),
             )
-            .child(palette.cap("INTERFACE SIZE"))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .children(zoom::SIZES.map(|(size, label)| {
-                        palette
-                            .pair(label, self.cfg.interface_size == size)
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.set_cfg(|c| c.interface_size = size, cx)
-                            }))
-                    })),
-            );
+            .child(self.interface_size(palette, cx));
         div()
             .flex()
             .flex_col()

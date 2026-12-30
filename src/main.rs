@@ -122,6 +122,8 @@ struct Launcher {
     world_scroll: ScrollHandle,
     pinned_anchor: ScrollAnchor,
     reveal_pin: bool,
+    /// Where the interface size bar is held, from 0 to 1.
+    size_drag: Option<f32>,
     installation: Option<install::Installation>,
     installation_revision: usize,
     integrity: Option<ui::Integrity>,
@@ -253,6 +255,7 @@ impl Launcher {
             pinned_anchor: ScrollAnchor::for_handle(world_scroll.clone()),
             world_scroll,
             reveal_pin: false,
+            size_drag: None,
             installation: None,
             installation_revision: 0,
             integrity: None,
