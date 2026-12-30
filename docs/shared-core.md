@@ -1,6 +1,6 @@
 # Shared launcher backend
 
-Aethergate is a Rust 2024 workspace. The only shipping application is [GPUI](../apps/gpui/). [Qt Quick](../apps/qml/) is reserved for a later implementation. Both frontends should link [aethergate-core](../crates/aethergate-core/) directly. The library has no windowing dependency, event loop, daemon, or frontend IPC protocol.
+Aethergate is a Rust 2024 workspace. The packaged [GPUI](../apps/gpui/) launcher and the independently buildable [Qt Quick application](../apps/qml/README.md) both link [aethergate-core](../crates/aethergate-core/) directly. The library has no windowing dependency, event loop, daemon, or frontend IPC protocol.
 
 ## Build boundaries
 
@@ -13,19 +13,21 @@ cargo tree --locked -p aethergate-core -e normal,build
 cargo doc --locked -p aethergate-core --no-deps
 cargo build --locked -p ffxiv-native-launcher
 cargo run --locked -p ffxiv-native-launcher -- --offline
+cargo build --locked -p aethergate-qml
+cargo test --locked -p aethergate-qml
 ```
 
-The default workspace builds and tests both members. The GPUI package keeps its `gui` feature and the `ffxiv-native-launcher` binary. The workspace command `cargo test --locked --no-default-features` skips the GUI binary and CLI cases. Use `-p aethergate-core` for the backend alone.
+The default workspace members are the core and GPUI. Select `-p aethergate-qml` to build the Qt client alone. It requires the Qt 6 SDK. Explicit `--workspace` checks include Qt as well. The GPUI package keeps its `gui` feature and the `ffxiv-native-launcher` binary. The workspace command `cargo test --locked --no-default-features` skips the GUI binary and CLI cases. Use `-p aethergate-core` for the backend alone.
 
 ## Migration audit
 
-Before extraction, the root library provided settings, command planning, and the companion protocol. The GUI feature also gated the updater, process observation, installation discovery, diagnostics, and public content clients. The Lodestone client even constructed GPUI textures. Those services now build in the core. The UI still owns keyboard input, file choosers, presentation, animations, focus, timers, and applying window actions. The CLI parser and Windows resource build script stay with GPUI.
+Before extraction, the root library provided settings, command planning, and the companion protocol. The GUI feature also gated the updater, process observation, installation discovery, diagnostics, and public content clients. The Lodestone client even constructed GPUI textures. Those services now build in the core. The UI still owns keyboard input, file choosers, presentation, animations, focus, timers, and applying window actions. Each application owns its CLI parser. The existing Windows resource build script stays with GPUI.
 
 At the pre-refactor revision `1e11bcb`, the default Linux test run passed 96 tests and skipped two opt-in live checks. The no-default-features run covered only 25 tests. Formatting, Clippy, both debug builds and seven release-tool tests passed. The standalone core suite now also exercises diagnostics, installation and setup, sessions, updater safety and public content without GPUI.
 
 CI tests Linux and Windows. Release preparation updates the shared version before the platform jobs build the same candidate. The Linux action stages the binary into AppImage, DEB and RPM layouts. The Windows action checks the executable resource and runs offline startup checks. Both actions use the root lockfile and target directory. Publication still depends on the check and both packaging jobs.
 
-Rust consumers should change their dependency to `aethergate-core.workspace = true`. Replace `ffxiv_native_launcher::core` imports with `aethergate_core` and use `aethergate_core::integrated` for the protocol. The executable, CLI flags, config directories, caches, desktop ID, and release asset names are unchanged.
+Rust consumers should change their dependency to `aethergate-core.workspace = true`. Replace `ffxiv_native_launcher::core` imports with `aethergate_core` and use `aethergate_core::integrated` for the protocol. GPUI retains its executable, CLI flags, config directories, caches, desktop ID and release asset names.
 
 ## Core modules
 
@@ -75,22 +77,23 @@ Keep raw credentials, OTPs, upstream responses, command arguments and arbitrary 
 
 ### Launcher updates and content
 
-- GPUI constructs `update::Updater::for_gpui(offline)`. Use `start_automatic_check(&config)` at startup and `start_check()` for an explicit request. Drain each accepted check, download or install receiver into `Updater::apply`. Read `state()` and `release()` after each event. `Release::action` selects the available package action or manual instructions. `Progress::metrics` uses the same `DownloadProgress` measurements as patches. Format units in the view. Confirm installation only in `State::Ready` with Play idle, or call `discard`. Successful AppImage replacement retains a backup.
+- GPUI constructs `update::Updater::for_gpui(offline)` and Qt Quick constructs `update::Updater::for_qml(offline)`. Use `start_automatic_check(&config)` at startup and `start_check()` for an explicit request. Drain each accepted check, download or install receiver into `Updater::apply`. Read `state()` and `release()` after each event. `Release::action` selects the available package action or manual instructions. `Progress::metrics` uses the same `DownloadProgress` measurements as patches. Format units in the view. Confirm installation only in `State::Ready` with Play idle, or call `discard`. Successful AppImage replacement retains a backup.
 - Offline mode pauses public network requests and launcher update checks. It still allows cached content and explicit Play. Use `bulletin::Feed::begin` and `finish` around a worker call to `bulletin::fetch`. Only fetch thumbnails for the returned story batch. Check `is_current` before displaying them. Use `WorldFeed::refresh_due`, `begin`, `finish` and `canonical_name` for refresh timing, last-known status and character searches.
 - Run `character::Service::run` on a worker and drain updates concurrently. `run_with_images` and `Promotions::map_art` can convert pixels on workers. GPUI performs its own BGRA swap.
 
-### Before shipping a QML client
+### Qt Quick adapter and distribution
 
-The Rust bridge can use the controller, checked saves and typed update events directly. Keep a single owner for each receiver and a generation for each cancellable view operation. Expose only sanitized status and progress values to QML. Avoid retaining credential strings in properties or queued diagnostics.
+The [CXX-Qt adapter](../apps/qml/src/bridge.rs) owns the Rust model on the Qt thread. It consumes launch and update events on workers and posts changes through the QObject thread handle. Setup, content and session operations use revisions or snapshots to reject late results. QML gets presentation state and one-shot effects. Account and OTP responses bypass published properties.
 
-Package detection, release assets, AppImage desktop repair and the Linux Steam bridge still assume GPUI's executable and desktop identity. Add a frontend-specific identity to these core APIs and test rejection of the other frontend's packages before enabling them in QML. Calling `for_gpui` can repair a GPUI shortcut even offline. Decide how concurrent clients arbitrate external Play, companion installation and update operations. A controller coordinates a single launcher, and the companion's lock covers integrated sign-in only.
+Use the [frontend-specific identity APIs](qml-identity.md) for package selection, AppImage shortcuts, reports and the Steam bridge. The Qt wizard calls `Request::install_for_qml` after approval. Existing `install`, `Installation::detect` and `for_gpui` keep their GPUI identities. Both clients share the same settings and companion protocol. Use one launcher at a time for external Play, companion installation and updates. Each controller coordinates one launcher, and the companion lock covers integrated sign-in.
 
 ## Frontend migration checklist
 
 - [x] Extract backend services and fixtures, keep the GPUI binary and CLI, and validate the backend without GUI dependencies.
 - [x] Keep a single workspace version and update release validation for every member. Packaging continues to target the existing executable.
 - [x] Migrate GPUI to checked, ordered preference saves, worker startup, shared setup and installation checks, launch policy, update actions and public feed state.
-- [ ] Add a buildable QML package when ready. Use explicit workspace membership and inherited versions. Keep Qt dependencies local. Route the same session and update events to Qt, and test real keyring, Steam, Wine, and companion flows.
-- [ ] Before QML distribution, introduce a distinct package and desktop identity, binary path, update asset selection and shortcut repair. Extend the shared updater and test cross-frontend rejection. The current `for_gpui` constructor targets the existing GPUI release only. Test concurrent Play and settings conflicts before supporting simultaneous clients.
+- [x] Add an explicit QML package with inherited version, local Qt dependencies, session and update handling, and isolated Qt tests.
+- [x] Separate package and desktop identities, binary paths, asset selection and shortcut repair. Test cross-frontend rejection.
+- [ ] Before QML distribution, complete the [manual platform and real-service checks](../apps/qml/README.md#manual-verification-before-distribution) and coordinate packaging. Concurrent external Play needs separate arbitration before simultaneous clients can be supported.
 
 Run the [local checks](../README.md#local-checks) plus `python3 .github/scripts/release.py check` and `python3 -B -m unittest discover -s .github/scripts`. The release script expects explicit member directories, inherited versions and one matching local lock entry per member. Keep the vendored [xattr override](../vendor/README.md) at the workspace root.

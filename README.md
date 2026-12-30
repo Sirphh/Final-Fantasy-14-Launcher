@@ -152,7 +152,7 @@ install -Dm644 packaging/aethergate.desktop ~/.local/share/applications/aetherga
 
 ## Development
 
-The workspace contains the shared Rust backend in `crates/aethergate-core` and the shipping GPUI frontend in `apps/gpui`. The `apps/qml` directory is reserved for future work. See the [shared API and frontend migration guide](docs/shared-core.md) for module ownership, event handling, configuration and packaging boundaries.
+The workspace contains the shared Rust backend in `crates/aethergate-core` and the shipping GPUI frontend in `apps/gpui`. The [Qt Quick frontend](apps/qml/README.md) builds separately with `cargo build --locked -p aethergate-qml` and requires Qt 6. See the [shared API and frontend migration guide](docs/shared-core.md) for module ownership, event handling, configuration and packaging boundaries.
 
 ### Version numbers
 
