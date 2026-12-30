@@ -100,11 +100,9 @@ impl Launcher {
                 .child(text(message, 12. * s, p.muted).whitespace_nowrap())
                 .when(self.feed_error.is_some() && !self.loading, |row| {
                     row.child(
-                        p.control("retry-news")
+                        p.text_link("retry-news", "Retry", 12. * s, p.link)
                             .flex_none()
                             .px_1()
-                            .child(text("Retry", 12. * s, p.link))
-                            .hover(|s| s.underline())
                             .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
                     )
                 })
@@ -137,16 +135,14 @@ impl Launcher {
                     .children(beside.map(|notice| notice.pt(px(4. * s))))
                     .child(div().flex_1())
                     .child(
-                        p.control("view-news")
+                        p.text_link("view-news", "View All", 13. * s, p.link)
                             .flex_none()
                             .mt(px(8. * s))
                             .mr(px(-2.))
                             .flex()
                             .items_center()
                             .gap(px(4. * s))
-                            .child(text("View All", 13. * s, p.link))
                             .child(text("↗", 10. * s, p.link))
-                            .hover(|s| s.underline())
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::News, cx))),
                     ),
             )

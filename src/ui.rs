@@ -154,6 +154,30 @@ impl Palette {
             .on_click(move |_, _, cx| cx.open_url(&url))
     }
 
+    /// A text link that is underlined under the pointer. GPUI settles text
+    /// decoration before it knows what is hovered, so the line is its own element.
+    fn text_link(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        size: f32,
+        color: u32,
+    ) -> Stateful<Div> {
+        let line = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(size * 0.2))
+            .h(px(1.))
+            .group_hover(id, move |line| line.bg(rgb(color)));
+        self.control(id).group(id).child(
+            text(label, size, color)
+                .relative()
+                .whitespace_nowrap()
+                .child(line),
+        )
+    }
+
     fn pair(&self, label: &'static str, selected: bool) -> Stateful<Div> {
         self.control(label)
             .flex_1()

@@ -92,7 +92,7 @@ Roboto for all interface text and Noto Serif for "Aethergate", the title and the
 | "Aethergate" | 351, 34, line height 32 | Noto Serif 23, `#F3F5FB` |
 | Tabs | From 32, 96, height 48 | Roboto 17, 22 padding on each side, no gap |
 | Active tab | | Bold, `#FFFFFF` |
-| Other tabs | | Regular, `#D3D6E3`. Hover: `#FFFFFF` text on `#FFFFFF` 9% |
+| Other tabs | | Regular, `#D3D6E3`. Hover fill `#FFFFFF` 9% |
 | Underline | Bottom of the header, 3 high, as wide as the tab | `#75C7FF`, top corners rounded by 2 |
 | Account and window buttons | 16 from the top and right, 44 high | One plate, `#0B0F18` 78%, corners 8 |
 | Account label | 16 from the plate's left edge | Roboto 14, `#FFFFFF`, with the small caret |
@@ -113,7 +113,7 @@ The block is 231 high and starts at x 44.
 | Logo, `dawntrail.png` | 380 × 190 | The image has clear margins, so it starts 26 to the left and 33.5 above the block. The slogan starts 18.5 above its bottom |
 | Slogan | Line height 40 | Noto Serif 30, `#F3F5FB`, soft shadow in the page color: 1 down, about 3 blur, 65% |
 | Learn More | 44 high, 9 below the slogan | Roboto 16, `#FFF5E2`, 24 padding, corners 8. Fill `#141723` 73%, border `#E5CDA4` 78%. Hover fill `#303349` |
-| Slide dots | 7 across in 20 × 20 targets, 10 after Learn More | Current `#FFFFFF`, others `#878990`, 1 px ring in the page color at 35% |
+| Slide dots | 7 across in 20 × 20 targets, 10 after Learn More | Current `#FFFFFF`, others `#878990`, 1 px ring in the page color at 35%. Hover fills the target with `#FFFFFF` 20% |
 
 | Slide | Heading | Slogan |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ The block is 231 high and starts at x 44.
 ## News
 
 - Panel: `#131822` 92%, border `#303849` 73%, corners 8, 18 padding on the sides and 5 at the bottom.
-- Heading row: 45 high and a 1 px line in the border color. "News" is bold 21 in `#F3F5FB`. "View All" is 13 with a 10 px arrow, both `#98CEFF`.
+- Heading row: 45 high and a 1 px line in the border color. "News" is bold 21 in `#F3F5FB`. "View All" is 13 with a 10 px arrow, both `#98CEFF`. Hover underlines the words.
 - Headline rows: 38 high with the same 1 px line between them.
 - Category: 88 × 22, corners 4, text 12 in `#F3F5FB`, centered.
 - Headline: 14 after the category, 14 px in `#F3F5FB`, one line that ends in "…". Date: 12 px in `#ADB5C8`, such as "Dec 25".

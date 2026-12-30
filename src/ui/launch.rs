@@ -225,13 +225,10 @@ impl Launcher {
                 ("Game Settings", Some(Page::GameSettings)),
             ]
             .map(|(label, page)| {
-                p.control(label)
+                p.text_link(label, label, 13. * s, mix(p.ink, p.muted, 0.4))
                     .h(px(28. * s))
                     .flex()
                     .items_center()
-                    .whitespace_nowrap()
-                    .child(text(label, 13. * s, mix(p.ink, p.muted, 0.4)))
-                    .hover(|s| s.underline())
                     .on_click(cx.listener(move |s, _, _, cx| s.open_tool(page, cx)))
             }),
         )
