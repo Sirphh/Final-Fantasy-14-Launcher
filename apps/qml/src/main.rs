@@ -20,7 +20,7 @@ use bridge::Sender;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, process::ExitCode, time::Instant};
 
-const HELP: &str = "Aethergate · FINAL FANTASY XIV launcher (Qt Quick)
+const HELP: &str = "Aethergate · FINAL FANTASY XIV launcher (experimental Qt Quick version)
 Usage: aethergate-qml [OPTION]
   --offline        Use cached public content and pause launcher update checks
   --layout-drafts  Compare home layouts (may be combined with --offline)
