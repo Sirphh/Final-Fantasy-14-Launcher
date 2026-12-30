@@ -6,24 +6,67 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  lint:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check
+        with:
+          suite: lint
+
+  core:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: ./.github/actions/check
+        with:
+          suite: core
+
+  # This runner has no Qt. GPUI must keep building without it.
+  gpui:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/check
+        with:
+          suite: gpui
+
+  # Ubuntu 24.04 has Qt 6.4, the oldest supported version. Fedora has a current one.
+  qml:
+    name: qml (${{ matrix.qt }})
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - qt: Qt 6.4
+            container: ''
+          - qt: current Qt
+            container: fedora:44
+    steps:
+      - *checkout
+      - uses: ./.github/actions/check
+        with:
+          suite: qml
 
   windows:
     if: github.ref_type != 'tag'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Check Windows targets and run native tests
         shell: bash
         env:

@@ -1,25 +1,45 @@
 name: Check Aethergate
-description: Check formatting, linting, version tooling and both Rust test suites.
+description: Install one suite's dependencies and run it independently of the others.
+inputs:
+  suite:
+    description: lint, core, gpui or qml
+    required: true
 runs:
   using: composite
   steps:
-    - name: Install Linux build dependencies and Rust
+    - name: Install build dependencies and Rust
       shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends clang pkg-config \
-          libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
-          libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
+        set -euo pipefail
+        # The newest Qt runs in a Fedora job container without rustup.
+        if command -v dnf >/dev/null; then
+          test "$SUITE" = qml
+          dnf -y install curl gcc-c++ git-core qt6-qtbase-devel qt6-qtdeclarative-devel rustup
+          rustup-init -y --profile minimal --component rustfmt,clippy --default-toolchain 1.100.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          exit
+        fi
+        case "$SUITE" in
+          lint) dependencies=(desktop-file-utils shellcheck) ;;
+          core) dependencies=() ;;
+          gpui) dependencies=(clang pkg-config libfontconfig1-dev libwayland-dev libx11-xcb-dev
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev) ;;
+          qml) dependencies=(qt6-base-dev qt6-declarative-dev qml6-module-qt-labs-folderlistmodel
+            qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls
+            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-templates
+            qml6-module-qtquick-window qml6-module-qttest) ;;
+        esac
+        if ((${#dependencies[@]})); then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${dependencies[@]}"
+        fi
         rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
 
-    - name: Check formatting, linting and tests
+    - name: Run the ${{ inputs.suite }} checks
       shell: bash
       env:
         RUSTUP_TOOLCHAIN: 1.100.0
-      run: |
-        python3 .github/scripts/release.py check
-        python3 -B -m unittest discover -s .github/scripts
-        cargo fmt --all --check
-        cargo clippy --locked --all-targets -- -D warnings
-        cargo test --locked
-        cargo test --locked --no-default-features
+        SUITE: ${{ inputs.suite }}
+      run: bash .github/scripts/check.sh "$SUITE"
