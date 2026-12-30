@@ -1,6 +1,6 @@
 # Aethergate
 
-A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts expansion artwork, Lodestone headlines and featured events beside the launch panel. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
+A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts Lodestone headlines, featured events and Play over full-window expansion artwork. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
 
 ![Aethergate Home on Linux with Dawntrail artwork and Lodestone news](docs/home.png)
 
@@ -86,7 +86,7 @@ To try the native layout drafts from the checkout, run `cargo run --locked -- --
 
 ### Home and news
 
-Use the arrows or dots on the Home banner to browse expansions and any custom image for this session. **Learn More** opens the official expansion site or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
+Use the dots beside **Learn More** to browse expansions and any custom image for this session. **Learn More** opens the official expansion site or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
 
 Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
 
