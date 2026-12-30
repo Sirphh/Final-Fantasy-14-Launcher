@@ -41,7 +41,6 @@ const NAME: &str = "Aethergate · FINAL FANTASY XIV Launcher";
 const HELP: &str = "Aethergate — unofficial launcher for FINAL FANTASY XIV\n\nUsage: ffxiv-native-launcher [OPTION]\n  (no option)      Open the native launcher\n  --offline        Open without fetching Lodestone content or Aethergate updates\n  --layout-drafts  Compare draft layouts (can be combined with --offline)\n  --launch         Start the saved play route without opening the UI\n  --version        Print version\n  --help           Show this help";
 const FEATURE_INTERVAL: Duration = Duration::from_secs(9);
 const WORLD_INTERVAL: Duration = Duration::from_secs(180);
-const GAME_LOGO: &[u8] = include_bytes!("../assets/artwork/ffxiv-online.png");
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Page {
@@ -139,8 +138,6 @@ struct Launcher {
     sign_in: Option<SignIn>,
     integrated_fallback: Option<LauncherConfig>,
     emblem: Arc<Image>,
-    game_logo: Arc<Image>,
-    artwork: artwork::HomeArt,
     home_fonts: ui::HomeFonts,
     backdrop: Entity<artwork::Backdrop>,
     artwork_pick: Option<Task<()>>,
@@ -272,8 +269,6 @@ impl Launcher {
             sign_in: None,
             integrated_fallback: None,
             emblem: embedded(include_bytes!("../assets/crystal.png")),
-            game_logo: embedded(GAME_LOGO),
-            artwork: artwork::HomeArt::new(),
             home_fonts: ui::HomeFonts::new(cx),
             backdrop,
             artwork_pick: None,

@@ -404,7 +404,6 @@ impl Launcher {
             .gap_3()
             .border_r_1()
             .border_color(translucent(palette.muted, 0.29))
-            .bg(rgb(palette.canvas))
             .when(self.layout_draft.is_some(), |sidebar| {
                 sidebar
                     .child(
@@ -524,7 +523,9 @@ impl Launcher {
             .min_h(px(height))
             .flex()
             .flex_col();
-        if let Some(image) = self.backdrop.read(cx).expansion_image() {
+        // The layout drafts have no artwork behind the whole page.
+        let banner = self.backdrop.read(cx).expansion_image();
+        if let Some(image) = banner.filter(|_| self.layout_draft.is_some()) {
             let opacity = if self.cfg.theme == Theme::Light {
                 0.37
             } else {

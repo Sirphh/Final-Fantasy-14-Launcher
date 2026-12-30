@@ -104,7 +104,7 @@ impl Asset for Bundled {
 impl Bundled {
     async fn decode(self) -> Option<Picture> {
         let bytes: &[u8] = match self {
-            Self::GameLogo => crate::GAME_LOGO,
+            Self::GameLogo => include_bytes!("../assets/artwork/ffxiv-online.png"),
             Self::Crystal => include_bytes!("../assets/crystal.png"),
             Self::DawntrailLogo => include_bytes!("../assets/artwork/dawntrail.png"),
             Self::Crossroads => include_bytes!("../assets/artwork/dawntrail.jpg"),
@@ -207,19 +207,6 @@ fn cover(bounds: Bounds<Pixels>, size: Size<DevicePixels>, focus: Point<f32>) ->
     let spare = bounds.size - framed.size;
     framed.origin = bounds.origin + point(spare.width * focus.x, spare.height * focus.y);
     framed
-}
-
-pub struct HomeArt {
-    pub header: Arc<Image>,
-}
-
-impl HomeArt {
-    pub fn new() -> Self {
-        let header = include_bytes!("../assets/artwork/crystarium.jpg");
-        Self {
-            header: Arc::new(Image::from_bytes(ImageFormat::Jpeg, header.to_vec())),
-        }
-    }
 }
 
 pub fn title(expansion: ExpansionArtwork) -> &'static str {

@@ -48,7 +48,7 @@ impl Launcher {
                             text("Game Version", 14. * factor, p.link)
                                 .font_weight(FontWeight::MEDIUM),
                         )
-                        .child(self.selector(Menu::Game, factor, p, cx)),
+                        .child(self.selector(factor, p, cx)),
                 )
                 .child(
                     self.play_button(scale, p, cx)

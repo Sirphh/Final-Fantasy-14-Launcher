@@ -68,9 +68,7 @@ pub(super) fn media_frame(p: &Palette) -> Div {
 }
 
 struct Layout {
-    width: f32,
     height: f32,
-    header: f32,
     padding: f32,
     gap: f32,
     rail: f32,
@@ -86,19 +84,29 @@ impl Layout {
         let gap = (window.width * 0.02).clamp(14., 36.);
         let rail = (window.width * 0.23).clamp(254., 420.);
         let content = room.width - 2. * padding - gap - rail;
-        let header = (window.height * 0.21)
-            .min(window.width * 0.123)
-            .clamp(92., 218.);
         Self {
-            width: window.width,
             height: room.height,
-            header,
             padding,
             gap,
             rail,
             content,
         }
     }
+}
+
+/// A band across the window that goes from one strength of a color to another.
+fn shade(top: f32, bottom: f32, color: u32, from: f32, to: f32) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(top))
+        .h(px(bottom - top))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(translucent(color, from), 0.),
+            linear_color_stop(translucent(color, to), 1.),
+        ))
 }
 
 /// Home's geometry in interface pixels. The wide arrangement is measured from the
@@ -120,7 +128,7 @@ struct Frame {
     tile_height: f32,
 }
 
-const HEADER: f32 = 144.;
+pub(super) const HEADER: f32 = 144.;
 const PAD: f32 = 32.;
 const LAUNCH_WIDTH: f32 = 300.;
 /// Version picker, Play and the links beneath it in the tall arrangement.
@@ -195,6 +203,19 @@ impl Frame {
             tile_height: tile_height * scale,
         }
     }
+
+    /// Where the artwork starts to fade behind the other pages, and where it ends.
+    /// `gap` is the space between the header and the page.
+    fn page_fade(&self, gap: f32, p: &Palette) -> (f32, f32) {
+        let header = HEADER * self.scale;
+        if p.is_light() {
+            // Dark text on a half-faded picture is hard to read, so be done with
+            // it before the page starts. The Character page leaves 20 px.
+            (header, header + gap.min(20.))
+        } else {
+            (header * 0.2, (self.height * 0.5).max(header * 2.2))
+        }
+    }
 }
 
 impl Launcher {
@@ -209,12 +230,15 @@ impl Launcher {
             return self.home_screen(room, client, p, cx);
         }
         let l = Layout::new(room, zoom::zoom());
-        let header = l.header.min(116.);
+        let f = Frame::new(room, zoom::zoom(), p);
+        let header = HEADER * f.scale;
         let shell = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .child(self.masthead(l.width, header, client, p, cx));
+            .child(self.page_artwork(&f, l.gap, p))
+            .child(self.masthead(f.width, f.scale, client, p, cx));
         if self.page == Page::Character {
             return shell.child(div().flex_1().min_h(px(0.)).child(self.character_page(
                 size(room.width, room.height - header),
@@ -388,7 +412,7 @@ impl Launcher {
             .flex_col()
             .font_family(self.home_fonts.sans)
             .child(self.home_artwork(&f, p))
-            .child(self.home_header(f.width, s, client, p, cx))
+            .child(self.masthead(f.width, s, client, p, cx))
             .child(
                 div()
                     .id("home")
@@ -403,28 +427,7 @@ impl Launcher {
     fn home_artwork(&self, f: &Frame, p: &Palette) -> Div {
         let scene = p.scene();
         let hold = (f.height * 0.19).max((HEADER + 4.) * f.scale).round();
-        let shade = |top: f32, bottom: f32, color: u32, from: f32, to: f32| {
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(px(top))
-                .h(px(bottom - top))
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(translucent(color, from), 0.),
-                    linear_color_stop(translucent(color, to), 1.),
-                ))
-        };
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(f.art))
-            .overflow_hidden()
-            .bg(rgb(scene))
-            .child(self.backdrop.clone())
+        self.scenery(f, f.art, p)
             .child(shade(0., hold, scene, 0.95, 0.78))
             .child(shade(
                 hold,
@@ -434,6 +437,48 @@ impl Launcher {
                 0.,
             ))
             .child(shade(f.fade, f.art, p.canvas, 0., 1.))
+    }
+
+    /// The same artwork behind the top of another page, dark on the left behind
+    /// the wordmarks and tabs, and gone before the page gets long.
+    fn page_artwork(&self, f: &Frame, gap: f32, p: &Palette) -> Div {
+        let scene = p.scene();
+        let (fade, end) = f.page_fade(gap, p);
+        // The tabs end 669 px into the mockup. Reach well past them, or a bright
+        // picture swallows the last ones in a narrow window.
+        let reach = (f.width * 0.8).max(1070. * f.scale);
+        // The fade below also darkens the ground behind the tabs, except in Light.
+        let dim = if p.is_light() { 0.45 } else { 0.3 };
+        self.scenery(f, end, p)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(px(reach))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(translucent(scene, 0.9), 0.125),
+                        linear_color_stop(translucent(scene, 0.), 1.),
+                    )),
+            )
+            .child(div().absolute().inset_0().bg(translucent(scene, dim)))
+            .child(shade(fade, end, p.canvas, 0., 1.))
+    }
+
+    /// The artwork down to `end`. The picture has the same place on every page, so
+    /// it stays put when the player changes tabs.
+    fn scenery(&self, f: &Frame, end: f32, p: &Palette) -> Div {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(end))
+            .overflow_hidden()
+            .bg(rgb(p.scene()))
+            .child(div().h(px(f.art)).child(self.backdrop.clone()))
     }
 
     fn home_title(&self, s: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -632,7 +677,7 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
-    use super::{Frame, HEADER, LAUNCH_HEIGHT, PAD, Palette, news_height};
+    use super::{Frame, HEADER, LAUNCH_HEIGHT, Layout, PAD, Palette, news_height};
     use crate::zoom::{DEFAULT, SMALLEST};
     use ffxiv_native_launcher::core::Theme;
 
@@ -680,6 +725,29 @@ mod tests {
                     );
                     assert!(f.news_rows >= 2 && tile >= 80.);
                     assert!(f.art < f.height && f.fade < f.art);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn artwork_fades_out_before_its_picture_ends_on_the_other_pages() {
+        for theme in [Theme::Dark, Theme::Light] {
+            let p = Palette::for_theme(theme);
+            for size in SMALLEST..=DEFAULT {
+                let zoom = f32::from(size) / 100.;
+                for width in (760..=3840).step_by(40) {
+                    for height in (470..=2160).step_by(30) {
+                        let room = gpui::size(width as f32, height as f32).map(|edge| edge / zoom);
+                        let gap = Layout::new(room, zoom).gap;
+                        let f = Frame::new(room, zoom, p);
+                        let (fade, end) = f.page_fade(gap, p);
+                        assert!(
+                            fade < end && end > HEADER * f.scale && end <= f.art,
+                            "{width} × {height} at {size}%: {fade} to {end} of {}",
+                            f.art
+                        );
+                    }
                 }
             }
         }
