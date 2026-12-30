@@ -233,6 +233,9 @@ These ran on x86-64 Linux on 2026-12-30 with the merged code. Every check passed
 | Windows MSVC cross-target Clippy (core and GPUI) | Passed. On `new-ui` it failed because of a method that only Linux uses. |
 | GPUI compared with `new-ui` (`7ae7c82`) in 56 window captures | Settings and Game Settings gained the parts above. The other pages have no visible difference at four window sizes, at 80% interface size and in three themes. |
 | Signing out, the sign-in form, setup, the size bar and switching interfaces | Tried in both Home arrangements on X11, and with GPUI's own title bar on Wayland. Companions and accounts were stand-ins. |
+| Live headlines, banners and events | The same as in `new-ui`. `live_fetch` passed. |
+| AppImage, DEB and RPM, with `verify-linux.sh` on Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 | Built and passed |
+| The packaged AppImage in an isolated desktop session | Switched in both directions. Signing out with a real XIVLauncher.Core build removed an invented account, its password and auto-login. The build for 0.5.0 kept them, and Aethergate switched to asking each time. |
 
 #### One package and sign-out
 
