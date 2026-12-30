@@ -1,7 +1,8 @@
-"""Prepare version and changelog changes without writing to a Git remote."""
+"""Prepare versions and verify release assets without writing to a Git remote."""
 
 import argparse
 from datetime import date, datetime, timezone
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -41,6 +42,9 @@ SECTIONS = {
 HEADINGS = ("Added", "Changed", "Fixed", "Security", "Removed")
 CONVENTIONAL = re.compile(r"([a-z]+)(?:\(([^()]+)\))?(!)?: (.+)")
 INTERNAL = {"build", "ci", "chore", "deps", "release", "test", "tests"}
+MANIFEST = Path(__file__).resolve().parents[2] / "packaging/release-assets.toml"
+PLATFORMS = ("linux", "windows")
+SUMS = "SHA256SUMS"
 DEFAULT_REPO_URL = "https://github.com/Sirphh/Final-Fantasy-14-Launcher"
 
 ORDINARY_INTERNAL = (
@@ -272,8 +276,90 @@ def prepare(bump, channel, notes, notes_file):
     cargo_version()
     previous_entries = heading + history if heading else ""
     changelog.write_text(intro.rstrip() + "\n\n" + entry + previous_entries)
-    notes_file.write_text(entry)
+    notes_file.write_text(entry + download_notes(candidate))
     return candidate
+
+
+def release_assets(version, frontend=None, platform=None):
+    """Return the names the updater looks for, in the order they are published."""
+    version_key(version)
+    manifest = tomllib.loads(MANIFEST.read_text())
+    names = [
+        name.replace("{version}", version)
+        for key, entry in manifest.items() if frontend in (None, key)
+        for group in PLATFORMS if platform in (None, group)
+        for name in entry.get(group, [])
+    ]
+    if not names or len(set(names)) != len(names):
+        raise ValueError(f"No unique release assets for {frontend or 'all'} on {platform or 'all'}.")
+    return names
+
+
+def download_notes(version):
+    lines = ["", "### Downloads", ""]
+    for key, entry in tomllib.loads(MANIFEST.read_text()).items():
+        assets = ", ".join(f"`{name}`" for name in release_assets(version, key))
+        lines.append(f"- **{entry['title']}** ({entry['status']}): {assets}")
+    lines.extend(("", f"Verify downloads against `{SUMS}`.", ""))
+    return "\n".join(lines)
+
+
+def require_files(directory, expected):
+    """Reject missing, empty and unexpected files instead of publishing a partial set."""
+    found = {path.name for path in directory.iterdir()}
+    problems = [f"missing {name}" for name in sorted(set(expected) - found)]
+    problems += [f"unexpected {name}" for name in sorted(found - set(expected))]
+    problems += [
+        f"empty or irregular {name}" for name in sorted(found & set(expected))
+        if (directory / name).is_symlink() or not (directory / name).is_file()
+        or not (directory / name).stat().st_size
+    ]
+    if problems:
+        raise ValueError(f"Incomplete release assets in {directory}: {', '.join(problems)}.")
+
+
+def checksum_lines(directory, names):
+    lines = []
+    for name in names:
+        with (directory / name).open("rb") as file:
+            lines.append(f"{hashlib.file_digest(file, 'sha256').hexdigest()}  {name}\n")
+    return "".join(lines)
+
+
+def write_sums(path, contents):
+    path.write_text(contents, encoding="ascii", newline="\n")
+
+
+def write_partial_sums(directory, version, frontend, platform):
+    """Record one build job's packages. The name cannot be mistaken for the public file."""
+    names = release_assets(version, frontend, platform)
+    require_files(directory, names)
+    write_sums(directory / f"{SUMS}.{frontend}-{platform}", checksum_lines(directory, names))
+
+
+def assemble(directory, version):
+    """Replace every build job's checksums with the single file the updater reads."""
+    partial = {}
+    for frontend, entry in tomllib.loads(MANIFEST.read_text()).items():
+        for platform in PLATFORMS:
+            if platform in entry:
+                partial[f"{SUMS}.{frontend}-{platform}"] = release_assets(version, frontend, platform)
+    names = release_assets(version)
+    require_files(directory, [*names, *partial])
+    for sums, group in partial.items():
+        if (directory / sums).read_text(encoding="ascii") != checksum_lines(directory, group):
+            raise ValueError(f"The packages differ from {sums}, written when they were built.")
+    write_sums(directory / SUMS, checksum_lines(directory, names))
+    for sums in partial:
+        (directory / sums).unlink()
+    verify_release(directory, version)
+
+
+def verify_release(directory, version):
+    names = release_assets(version)
+    require_files(directory, [*names, SUMS])
+    if (directory / SUMS).read_text(encoding="ascii") != checksum_lines(directory, names):
+        raise ValueError(f"{SUMS} does not match the release assets.")
 
 
 def main():
@@ -285,12 +371,30 @@ def main():
     prepare_parser.add_argument("channel", choices=CHANNELS)
     prepare_parser.add_argument("--notes", default="")
     prepare_parser.add_argument("--notes-file", type=Path, required=True)
+    for command in ("assets", "checksums", "assemble", "verify"):
+        assets_parser = commands.add_parser(command)
+        assets_parser.add_argument("--version", help="defaults to the version in Cargo.toml")
+        if command != "assets":
+            assets_parser.add_argument("directory", type=Path)
+        if command == "checksums":
+            assets_parser.add_argument("--frontend", required=True)
+            assets_parser.add_argument("--platform", choices=PLATFORMS, required=True)
     args = parser.parse_args()
     try:
         if args.command == "check":
             print(cargo_version()[1])
-        else:
+        elif args.command == "prepare":
             print(prepare(args.bump, args.channel, args.notes, args.notes_file))
+        else:
+            version = args.version or cargo_version()[1]
+            if args.command == "assets":
+                print(*release_assets(version), SUMS, sep="\n")
+            elif args.command == "checksums":
+                write_partial_sums(args.directory, version, args.frontend, args.platform)
+            elif args.command == "assemble":
+                assemble(args.directory, version)
+            else:
+                verify_release(args.directory, version)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 
