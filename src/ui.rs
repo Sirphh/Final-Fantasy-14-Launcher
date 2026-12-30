@@ -16,7 +16,7 @@ mod updates;
 pub(crate) use character::CharacterView;
 use header::Menu;
 pub(crate) use header::OpenMenu;
-pub(crate) use home::HomeFonts;
+pub(crate) use home::{HomeFonts, is_wide};
 pub(crate) use launch::Integrity;
 pub(crate) use setup::Wizard;
 pub(crate) use updates::Updates;

@@ -9,7 +9,10 @@ use std::{
 use ffxiv_native_launcher::core::{ExpansionArtwork, LauncherConfig, Theme};
 use gpui::{prelude::*, *};
 
-use crate::{lodestone::Feature, theme::Palette};
+use crate::{
+    lodestone::Feature,
+    theme::{Palette, translucent},
+};
 
 const ROTATION_INTERVAL: Duration = Duration::from_secs(30);
 const FADE_DURATION: Duration = Duration::from_millis(700);
@@ -414,47 +417,68 @@ impl Backdrop {
 impl Render for Backdrop {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
+        let scene = palette.scene();
+        let view = window.viewport_size();
+        let wide = crate::ui::is_wide(view.width.into(), view.height.into());
         let layer = |image: &Arc<RenderImage>, opacity, expansion: Option<ExpansionArtwork>| {
             let image = image.clone();
             let portrait = expansion.is_none() && image.size(0).height >= image.size(0).width;
+            // Art that can't span a wide window sits right of the title and
+            // blends into the scene. It fills the narrower arrangement, except
+            // for a sliver of the title printed on the originals.
+            let share =
+                match expansion {
+                    Some(ExpansionArtwork::Endwalker | ExpansionArtwork::Shadowbringers) => {
+                        if wide { 0.65 } else { 1.04 }
+                    }
+                    None if portrait && wide => 0.55,
+                    _ => 1.,
+                };
+            // Keep faces and the swordsman in view when a window crops the art.
+            let focus = match expansion {
+                Some(ExpansionArtwork::Dawntrail) => point(0.72, 0.22),
+                Some(_) => point(0.5, 0.09),
+                None if portrait => point(0.5, 0.15),
+                None => point(0.5, 0.5),
+            };
             div()
                 .absolute()
-                .right_0()
-                .top_0()
-                .h_full()
-                .w(relative(match expansion {
-                    Some(ExpansionArtwork::Endwalker | ExpansionArtwork::Shadowbringers) => 0.65,
-                    None if portrait => 0.55,
-                    _ => 1.,
-                }))
+                .inset_0()
+                .bg(rgb(scene))
                 .opacity(opacity)
                 .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, _, window, _| {
-                            let fit = if portrait {
-                                ObjectFit::Contain
-                            } else {
-                                ObjectFit::Cover
-                            };
-                            let mut framed = fit.get_bounds(bounds, image.size(0));
-                            // Favor faces near the top when a wider window crops the built-in art.
-                            if let Some(expansion) = expansion {
-                                let focus = match expansion {
-                                    ExpansionArtwork::Dawntrail => 0.22,
-                                    _ => 0.09,
-                                };
-                                framed.origin.y = bounds.origin.y
-                                    + (bounds.size.height - framed.size.height) * focus;
-                            }
-                            if let Err(error) =
-                                window.paint_image(framed, Corners::default(), image, 0, false)
-                            {
-                                eprintln!("Could not paint launcher artwork: {error}");
-                            }
-                        },
-                    )
-                    .size_full(),
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .h_full()
+                        .w(relative(share))
+                        .overflow_hidden()
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    let framed = cover(bounds, image.size(0), focus);
+                                    if let Err(error) = window.paint_image(
+                                        framed,
+                                        Corners::default(),
+                                        image,
+                                        0,
+                                        false,
+                                    ) {
+                                        eprintln!("Could not paint launcher artwork: {error}");
+                                    }
+                                },
+                            )
+                            .size_full(),
+                        )
+                        .when(share < 1., |art| {
+                            art.child(div().absolute().inset_0().bg(linear_gradient(
+                                90.,
+                                linear_color_stop(rgb(scene), 0.),
+                                linear_color_stop(translucent(scene, 0.), 0.45),
+                            )))
+                        }),
                 )
         };
         let mut opacity = 1.;
