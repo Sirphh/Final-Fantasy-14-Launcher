@@ -38,7 +38,7 @@ runs:
         if ($LASTEXITCODE -or $reported.Trim() -ne "Aethergate $version") { throw 'Incorrect --version output' }
         $helpText = & $asset --help | Out-String
         if ($LASTEXITCODE -or $helpText -notmatch '--offline') { throw 'Missing --offline help' }
-        python .github/scripts/release.py checksums $out.FullName --frontend gpui --platform windows
+        python .github/scripts/release.py checksums $out.FullName --platform windows
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

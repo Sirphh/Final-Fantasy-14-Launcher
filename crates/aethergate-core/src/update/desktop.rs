@@ -1,5 +1,5 @@
 //! Per-user desktop integration for the original AppImage, never the mounted AppDir.
-use super::{AppImage, Frontend};
+use super::AppImage;
 use std::{
     env,
     fs::{self, File},
@@ -8,41 +8,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const ID: &str = "aethergate.desktop";
+const APPIMAGE_DIR: &str = "ffxiv-native-launcher/appimage";
 const ENTRY_LIMIT: u64 = 128 * 1024;
+const TEMPLATE: &str = include_str!("../../../../packaging/aethergate.desktop");
+const MARKER: &str = "X-Aethergate-AppImage=true";
 const ICON: &[u8] = include_bytes!("../../../../assets/crystal.svg");
 
-impl Frontend {
-    fn desktop_file(self) -> String {
-        format!("{}.desktop", self.id())
-    }
-
-    /// The entry installed by this frontend's native packages.
-    fn template(self) -> &'static str {
-        match self {
-            Self::Gpui => include_str!("../../../../packaging/aethergate.desktop"),
-            Self::Qml => include_str!("../../../../packaging/aethergate-qml.desktop"),
-        }
-    }
-
-    fn marker(self) -> &'static str {
-        match self {
-            Self::Gpui => "X-Aethergate-AppImage=true",
-            Self::Qml => "X-Aethergate-QML-AppImage=true",
-        }
-    }
-
-    fn private_dir(self, data: &Path) -> PathBuf {
-        data.join(self.executable()).join("appimage")
-    }
-}
-
-/// Refresh the original GPUI desktop ID.
 pub fn repair(image: &Path) {
-    repair_for(Frontend::Gpui, image)
-}
-
-pub(super) fn repair_for(frontend: Frontend, image: &Path) {
-    if let Err(error) = register(frontend, image) {
+    if let Err(error) = register(image) {
         eprintln!("Could not refresh the Aethergate AppImage shortcut: {error}");
     }
 }
@@ -65,22 +39,18 @@ pub enum Shortcut {
 
 /// Inspect only our primary desktop ID. A stale target is still useful for diagnosis.
 pub fn shortcut_target() -> Shortcut {
-    shortcut_target_for(Frontend::Gpui)
-}
-
-pub(crate) fn shortcut_target_for(frontend: Frontend) -> Shortcut {
-    match user_dirs().and_then(|(data, _)| read_shortcut(frontend, &data)) {
+    match user_dirs().and_then(|(data, _)| read_shortcut(&data)) {
         Ok(Some(path)) => Shortcut::Target(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Shortcut::Missing,
         Ok(None) | Err(_) => Shortcut::Unavailable,
     }
 }
 
-fn read_shortcut(frontend: Frontend, data: &Path) -> io::Result<Option<PathBuf>> {
+fn read_shortcut(data: &Path) -> io::Result<Option<PathBuf>> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(data.join("applications").join(frontend.desktop_file()))?;
+        .open(data.join("applications").join(ID))?;
     let metadata = file.metadata()?;
     let uid = unsafe { libc::geteuid() };
     if !metadata.is_file() || metadata.uid() != uid || metadata.len() > ENTRY_LIMIT {
@@ -91,7 +61,7 @@ fn read_shortcut(frontend: Frontend, data: &Path) -> io::Result<Option<PathBuf>>
     if entry.len() as u64 > ENTRY_LIMIT || entry.contains('\0') {
         return Ok(None);
     }
-    let Some(keys) = desktop_keys(frontend, &entry) else {
+    let Some(keys) = desktop_keys(&entry) else {
         return Ok(None);
     };
     let unique = |key: &str| {
@@ -99,16 +69,15 @@ fn read_shortcut(frontend: Frontend, data: &Path) -> io::Result<Option<PathBuf>>
         let value = values.next()?;
         values.next().is_none().then_some(value)
     };
-    if unique("Name=") != Some(frontend.name()) || unique("Type=") != Some("Application") {
-        return Ok(None);
-    }
-    let Some(exec) = unique("Exec=") else {
+    let (Some("Aethergate"), Some("Application"), Some(exec)) =
+        (unique("Name="), unique("Type="), unique("Exec="))
+    else {
         return Ok(None);
     };
 
     // Match the writer's exact encodings without interpreting an Exec command line.
-    let link = frontend.private_dir(data).join(frontend.id());
-    if keys.contains(&frontend.marker())
+    let link = data.join(APPIMAGE_DIR).join("aethergate");
+    if keys.contains(&MARKER)
         && (exec == exec_path(&link, false)? || exec == exec_path(&link, true)?)
     {
         let metadata = link.symlink_metadata()?;
@@ -119,10 +88,9 @@ fn read_shortcut(frontend: Frontend, data: &Path) -> io::Result<Option<PathBuf>>
         return Ok(target.is_absolute().then_some(target));
     }
 
-    // Only GPUI had older shortcuts naming a single absolute AppImage directly.
+    // Older shortcuts named a single absolute AppImage directly.
     let path = Path::new(exec.trim_matches('"'));
-    if frontend == Frontend::Gpui
-        && path.is_absolute()
+    if path.is_absolute()
         && path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("appimage"))
@@ -136,31 +104,23 @@ fn read_shortcut(frontend: Frontend, data: &Path) -> io::Result<Option<PathBuf>>
     Ok(None)
 }
 
-fn register(frontend: Frontend, image: &Path) -> io::Result<()> {
+fn register(image: &Path) -> io::Result<()> {
     let (data, home) = user_dirs()?;
     let dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    integrate(
-        frontend,
-        image,
-        &data,
-        home.as_deref(),
-        env::split_paths(&dirs),
-    )
+    integrate(image, &data, home.as_deref(), env::split_paths(&dirs))
 }
 
 pub(super) fn integrate(
-    frontend: Frontend,
     image: &Path,
     data: &Path,
     home: Option<&Path>,
     mut system_dirs: impl Iterator<Item = PathBuf>,
 ) -> io::Result<()> {
     // A user entry with this ID would mask a native package in the system menu.
-    let id = frontend.desktop_file();
     if system_dirs
-        .any(|dir| dir.is_absolute() && dir != data && dir.join("applications").join(&id).exists())
+        .any(|dir| dir.is_absolute() && dir != data && dir.join("applications").join(ID).exists())
     {
         return Ok(());
     }
@@ -177,28 +137,26 @@ pub(super) fn integrate(
         return Ok(());
     }
     let applications = data.join("applications");
-    let private = frontend.private_dir(data);
+    let private = data.join(APPIMAGE_DIR);
     fs::create_dir_all(&private)?;
     let directory = File::open(&private)?;
     directory.lock()?;
-    let target = AppImage::open(image.to_owned(), frontend)?;
+    let target = AppImage::open(image.to_owned())?;
     if target.identity.mode & 0o111 == 0 {
         return Err(io::Error::other("the AppImage is not executable"));
     }
 
     fs::create_dir_all(&applications)?;
-    let Some(shortcuts) = shortcuts(frontend, &applications, home)? else {
+    let Some(shortcuts) = shortcuts(&applications, home)? else {
         return Ok(());
     };
 
     // Managers such as CachyOS PI own their own IDs. Preserve the canonical ID
     // for Wayland and old pins, but let only the manager appear in the menu.
-    let link = private.join(frontend.id());
+    let link = private.join("aethergate");
     let extract = env::var_os("APPIMAGE_EXTRACT_AND_RUN").is_some_and(|v| !v.is_empty());
     let command = exec_path(&link, extract)?;
-    let icon = data
-        .join("icons/hicolor/scalable/apps")
-        .join(format!("{}.svg", frontend.id()));
+    let icon = data.join("icons/hicolor/scalable/apps/aethergate.svg");
     if !icon.is_symlink() && !icon.try_exists()? {
         fs::create_dir_all(icon.parent().unwrap())?;
         write_atomic(&icon, ICON, None)?;
@@ -216,20 +174,15 @@ pub(super) fn integrate(
     }
     let entry = |hidden| {
         let display = if hidden { "\nNoDisplay=true" } else { "" };
-        let marker = frontend.marker();
-        frontend
-            .template()
+        TEMPLATE
             .replace(
                 "[Desktop Entry]",
-                &format!("[Desktop Entry]\n{marker}{display}"),
+                &format!("[Desktop Entry]\n{MARKER}{display}"),
             )
-            .replace(
-                &format!("Exec={}", frontend.executable()),
-                &format!("Exec={command}"),
-            )
+            .replace("Exec=ffxiv-native-launcher", &format!("Exec={command}"))
     };
     write_atomic(
-        &applications.join(id),
+        &applications.join(ID),
         entry(shortcuts.external).as_bytes(),
         shortcuts.primary.as_deref(),
     )?;
@@ -246,23 +199,15 @@ struct Shortcuts {
     aliases: Vec<(PathBuf, String)>,
 }
 
-fn shortcuts(
-    frontend: Frontend,
-    applications: &Path,
-    home: Option<&Path>,
-) -> io::Result<Option<Shortcuts>> {
-    let primary = applications.join(frontend.desktop_file());
+fn shortcuts(applications: &Path, home: Option<&Path>) -> io::Result<Option<Shortcuts>> {
+    let primary = applications.join(ID);
     let mut shortcuts = Shortcuts::default();
     for file in fs::read_dir(applications)? {
         let file = file?;
         let path = file.path();
         let name = file.file_name().to_string_lossy().to_ascii_lowercase();
-        // GPUI also migrates historical aliases. Keep the entire QML namespace
-        // separate even when an entry is unreadable or is a broken symlink.
-        let legacy = frontend == Frontend::Gpui && name == "ffxiv-native-launcher.desktop";
         if !name.ends_with(".desktop")
-            || name.contains(Frontend::Qml.id()) != (frontend == Frontend::Qml)
-            || !(name.contains(frontend.id()) || legacy)
+            || !(name.contains("aethergate") || name == "ffxiv-native-launcher.desktop")
         {
             continue;
         }
@@ -274,8 +219,8 @@ fn shortcuts(
         };
         if let Some(contents) = entry.as_ref()
             && metadata.uid() == unsafe { libc::geteuid() }
-            && (name.starts_with(frontend.id()) || legacy)
-            && can_migrate(frontend, contents, path == primary, home)
+            && (name.starts_with("aethergate") || name == "ffxiv-native-launcher.desktop")
+            && can_migrate(contents, path == primary, home)
         {
             if path == primary {
                 shortcuts.primary = entry;
@@ -286,12 +231,12 @@ fn shortcuts(
             // Never overwrite an unknown entry, symlink or manager-owned desktop ID.
             return Ok(None);
         } else if entry.as_ref().is_none_or(|entry| {
-            entry.lines().any(|s| {
-                s.strip_prefix("Name=") == Some(frontend.name())
-                    || s.strip_prefix("StartupWMClass=") == Some(frontend.id())
-            }) && !entry
+            entry
                 .lines()
-                .any(|s| s == "NoDisplay=true" || s == "Hidden=true")
+                .any(|s| s == "Name=Aethergate" || s == "StartupWMClass=aethergate")
+                && !entry
+                    .lines()
+                    .any(|s| s == "NoDisplay=true" || s == "Hidden=true")
         }) {
             shortcuts.external = true;
         }
@@ -300,31 +245,25 @@ fn shortcuts(
     Ok(Some(shortcuts))
 }
 
-fn desktop_keys(frontend: Frontend, entry: &str) -> Option<Vec<&str>> {
+fn desktop_keys(entry: &str) -> Option<Vec<&str>> {
     let mut lines = entry.lines();
     if lines.next() != Some("[Desktop Entry]") {
         return None;
     }
     let keys: Vec<_> = lines.take_while(|line| !line.starts_with('[')).collect();
     // X-AppImage*, X-CachyOS-PI-*, X-GearLever-* etc. indicate foreign ownership.
-    if keys
-        .iter()
-        .any(|k| k.starts_with("X-") && *k != frontend.marker())
-    {
+    if keys.iter().any(|k| k.starts_with("X-") && *k != MARKER) {
         return None;
     }
     Some(keys)
 }
 
-fn can_migrate(frontend: Frontend, entry: &str, primary: bool, home: Option<&Path>) -> bool {
-    let Some(keys) = desktop_keys(frontend, entry) else {
+fn can_migrate(entry: &str, primary: bool, home: Option<&Path>) -> bool {
+    let Some(keys) = desktop_keys(entry) else {
         return false;
     };
-    if keys.contains(&frontend.marker()) {
-        return frontend == Frontend::Gpui || primary;
-    }
-    if frontend == Frontend::Qml {
-        return false;
+    if keys.contains(&MARKER) {
+        return true;
     }
     if !keys.contains(&"Name=Aethergate") || !keys.contains(&"Type=Application") {
         return false;
@@ -346,7 +285,7 @@ fn can_migrate(frontend: Frontend, entry: &str, primary: bool, home: Option<&Pat
         && entry
             .replace(exec, "ffxiv-native-launcher")
             .replace("Play using external launcher", "Play using saved settings")
-            == frontend.template()
+            == TEMPLATE
 }
 
 fn exec_path(path: &Path, extract: bool) -> io::Result<String> {

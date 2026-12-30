@@ -381,7 +381,7 @@ impl Model {
         }
         self.setup.operation = Operation::Installing;
         self.work(
-            move || request.install_for_qml(),
+            move || request.install(),
             |model, result| {
                 model.setup.operation = Operation::Idle;
                 let Some(wizard) = &mut model.setup.wizard else {

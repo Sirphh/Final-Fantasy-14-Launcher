@@ -86,7 +86,7 @@ impl ffi::Backend {
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             let startup = aethergate_core::setup::startup();
-            let updater = aethergate_core::update::Updater::for_qml(offline);
+            let updater = aethergate_core::update::Updater::new(offline);
             let _ = thread.queue(move |mut backend| {
                 let model = Model::new(
                     Sender(backend.qt_thread()),

@@ -280,28 +280,31 @@ def prepare(bump, channel, notes, notes_file):
     return candidate
 
 
-def release_assets(version, frontend=None, platform=None):
+def release_assets(version, *platforms):
     """Return the names the updater looks for, in the order they are published."""
     version_key(version)
     manifest = tomllib.loads(MANIFEST.read_text())
     names = [
         name.replace("{version}", version)
-        for key, entry in manifest.items() if frontend in (None, key)
-        for group in PLATFORMS if platform in (None, group)
-        for name in entry.get(group, [])
+        for platform in platforms or PLATFORMS for name in manifest[platform]
     ]
     if not names or len(set(names)) != len(names):
-        raise ValueError(f"No unique release assets for {frontend or 'all'} on {platform or 'all'}.")
+        raise ValueError(f"No unique release assets in {MANIFEST.name}.")
     return names
 
 
 def download_notes(version):
-    lines = ["", "### Downloads", ""]
-    for key, entry in tomllib.loads(MANIFEST.read_text()).items():
-        assets = ", ".join(f"`{name}`" for name in release_assets(version, key))
-        lines.append(f"- **{entry['title']}** ({entry['status']}): {assets}")
-    lines.extend(("", f"Verify downloads against `{SUMS}`.", ""))
-    return "\n".join(lines)
+    linux, windows = (
+        ", ".join(f"`{name}`" for name in release_assets(version, platform)) for platform in PLATFORMS
+    )
+    return f"""
+### Downloads
+
+- **Linux:** {linux}. Each package contains the standard interface and the experimental Qt interface.
+- **Windows:** {windows}
+
+Verify downloads against `{SUMS}`.
+"""
 
 
 def require_files(directory, expected):
@@ -330,20 +333,16 @@ def write_sums(path, contents):
     path.write_text(contents, encoding="ascii", newline="\n")
 
 
-def write_partial_sums(directory, version, frontend, platform):
+def write_partial_sums(directory, version, platform):
     """Record one build job's packages. The name cannot be mistaken for the public file."""
-    names = release_assets(version, frontend, platform)
+    names = release_assets(version, platform)
     require_files(directory, names)
-    write_sums(directory / f"{SUMS}.{frontend}-{platform}", checksum_lines(directory, names))
+    write_sums(directory / f"{SUMS}.{platform}", checksum_lines(directory, names))
 
 
 def assemble(directory, version):
     """Replace every build job's checksums with the single file the updater reads."""
-    partial = {}
-    for frontend, entry in tomllib.loads(MANIFEST.read_text()).items():
-        for platform in PLATFORMS:
-            if platform in entry:
-                partial[f"{SUMS}.{frontend}-{platform}"] = release_assets(version, frontend, platform)
+    partial = {f"{SUMS}.{platform}": release_assets(version, platform) for platform in PLATFORMS}
     names = release_assets(version)
     require_files(directory, [*names, *partial])
     for sums, group in partial.items():
@@ -377,7 +376,6 @@ def main():
         if command != "assets":
             assets_parser.add_argument("directory", type=Path)
         if command == "checksums":
-            assets_parser.add_argument("--frontend", required=True)
             assets_parser.add_argument("--platform", choices=PLATFORMS, required=True)
     args = parser.parse_args()
     try:
@@ -390,7 +388,7 @@ def main():
             if args.command == "assets":
                 print(*release_assets(version), SUMS, sep="\n")
             elif args.command == "checksums":
-                write_partial_sums(args.directory, version, args.frontend, args.platform)
+                write_partial_sums(args.directory, version, args.platform)
             elif args.command == "assemble":
                 assemble(args.directory, version)
             else:

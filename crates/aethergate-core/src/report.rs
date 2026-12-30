@@ -5,19 +5,20 @@ use crate::{Edition, LauncherConfig, SteamClient};
 use crate::{
     install,
     update::{
-        Package,
+        self, Package,
         desktop::{self, Shortcut},
     },
 };
 use crate::{
+    interface::Interface,
     session::Session,
-    update::{Frontend, INSTALLED_VERSION, Installation},
+    update::{INSTALLED_VERSION, Installation},
 };
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 pub struct LaunchReport {
-    frontend: Frontend,
+    interface: Interface,
     #[cfg(unix)]
     package: Option<Package>,
     #[cfg(unix)]
@@ -31,19 +32,19 @@ pub struct LaunchReport {
 impl LaunchReport {
     pub fn new(
         cfg: &LauncherConfig,
-        installation: &Installation,
+        _installation: &Installation,
         session: Session,
         last_stage: Session,
     ) -> Self {
         Self {
-            frontend: installation.frontend(),
+            interface: Interface::running(),
             #[cfg(unix)]
-            package: installation.package(),
+            package: _installation.package(),
             #[cfg(unix)]
-            image: installation
-                .image()
-                .and_then(|image| image.as_ref().ok())
-                .map(|target| target.path.clone()),
+            image: match _installation {
+                Installation::AppImage(Ok(target)) => Some(target.path.clone()),
+                _ => None,
+            },
             client: (!cfg.uses_custom_steam()).then_some(cfg.steam_client),
             edition: match cfg.edition {
                 Edition::Steam if cfg.steam_trial => "Steam Free Trial",
@@ -70,8 +71,8 @@ impl LaunchReport {
             "Unavailable"
         };
         format!(
-            "{} {INSTALLED_VERSION}\nPackage: Windows .exe\nSteam client: {steam}\nSelected edition: {}\nLast launch stage: {}{}",
-            self.frontend.name(),
+            "Aethergate {INSTALLED_VERSION}\nInterface: {}\nPackage: Windows .exe\nSteam client: {steam}\nSelected edition: {}\nLast launch stage: {}{}",
+            self.interface.label(),
             self.edition,
             self.stage,
             if self.failed { " (failed)" } else { "" }
@@ -82,10 +83,10 @@ impl LaunchReport {
     pub fn collect(mut self) -> String {
         // An AppImage can be identifiable even if it isn't updatable.
         if self.package == Some(Package::AppImage) && self.image.is_none() {
-            self.image = self.frontend.appimage_path().and_then(Result::ok);
+            self.image = update::appimage_path().and_then(Result::ok);
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        self.render(home.as_deref(), desktop::shortcut_target_for(self.frontend))
+        self.render(home.as_deref(), desktop::shortcut_target())
     }
 
     #[cfg(unix)]
@@ -126,11 +127,12 @@ impl LaunchReport {
             Shortcut::Missing => "No owned shortcut".into(),
             Shortcut::Unavailable => "Unavailable".into(),
         };
-        let name = self.frontend.name();
         format!(
-            "{name} {INSTALLED_VERSION}\nPackage: {package}\nAppImage target: {image}\n\
-             {name} shortcut target: {shortcut}\nTargets match: {matches}\n\
-             Steam client: {client}\nSelected edition: {}\nLast launch stage: {}{}",
+            "Aethergate {INSTALLED_VERSION}\nInterface: {}\nPackage: {package}\n\
+             AppImage target: {image}\nAethergate shortcut target: {shortcut}\n\
+             Targets match: {matches}\nSteam client: {client}\nSelected edition: {}\n\
+             Last launch stage: {}{}",
+            self.interface.label(),
             self.edition,
             self.stage,
             if self.failed { " (failed)" } else { "" }
@@ -185,7 +187,7 @@ mod tests {
         assert_eq!(
             output,
             format!(
-                "Aethergate {INSTALLED_VERSION}\nPackage: AppImage\nAppImage target: ~/Applications/…/<redacted>.AppImage\nAethergate shortcut target: <redacted>/<redacted>.AppImage\nTargets match: No\nSteam client: Custom\nSelected edition: Steam Free Trial\nLast launch stage: Handed off to external launcher (failed)"
+                "Aethergate {INSTALLED_VERSION}\nInterface: Standard\nPackage: AppImage\nAppImage target: ~/Applications/…/<redacted>.AppImage\nAethergate shortcut target: <redacted>/<redacted>.AppImage\nTargets match: No\nSteam client: Custom\nSelected edition: Steam Free Trial\nLast launch stage: Handed off to external launcher (failed)"
             )
         );
     }

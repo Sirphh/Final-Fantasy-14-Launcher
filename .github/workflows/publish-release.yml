@@ -104,31 +104,16 @@ jobs:
           suite: ${{ matrix.suite }}
       - run: git diff --exit-code HEAD
 
-  linux-gpui:
+  linux:
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       attempt: ${{ github.run_attempt }}
     steps:
       - *checkout
       - *candidate
       - uses: ./.github/actions/linux-packages
-        with:
-          frontend: gpui
-
-  linux-qml:
-    needs: prepare
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      attempt: ${{ github.run_attempt }}
-    steps:
-      - *checkout
-      - *candidate
-      - uses: ./.github/actions/linux-packages
-        with:
-          frontend: qml
 
   windows:
     needs: prepare
@@ -143,7 +128,7 @@ jobs:
 
   # Dry runs also assemble the release. A missing or altered package fails here.
   assemble:
-    needs: [prepare, linux-gpui, linux-qml, windows]
+    needs: [prepare, linux, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -151,10 +136,10 @@ jobs:
     steps:
       - *checkout
       - *candidate
-      - uses: ./.github/actions/coexistence
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          gpui-attempt: ${{ needs.linux-gpui.outputs.attempt }}
-          qml-attempt: ${{ needs.linux-qml.outputs.attempt }}
+          name: aethergate-linux-x86_64-${{ needs.linux.outputs.attempt }}
+          path: ${{ runner.temp }}/aethergate/packages
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: aethergate-windows-x86_64-${{ needs.windows.outputs.attempt }}

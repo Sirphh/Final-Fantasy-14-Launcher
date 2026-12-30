@@ -27,7 +27,8 @@ void copyReport(const QString &text) {
 
 int run(bool offline, bool drafts, const QString &root) {
     int argc = 1;
-    char name[] = "aethergate-qml";
+    // Both interfaces share one desktop entry, icon and window class.
+    char name[] = "aethergate";
     char *argv[] = {name, nullptr};
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QGuiApplication app(argc, argv);

@@ -1,33 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 5 ]]; then
-    printf 'Usage: %s {gpui|qml} {debian|rpm} VERSION GUI_BINARY OUTPUT_DIR\n' "$0" >&2
+if [[ $# != 4 ]]; then
+    printf 'Usage: %s {debian|rpm} VERSION BINARY_DIR OUTPUT_DIR\n' "$0" >&2
     exit 2
 fi
 
-frontend=$1
-format=$2
-version=$3
-binary=$(realpath "$4")
-mkdir -p "$5"
-output=$(realpath "$5")
+format=$1
+version=$2
+binaries=$(realpath "$3")
+mkdir -p "$4"
+output=$(realpath "$4")
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-# The updater identifies installed packages and release assets by these names.
-case "$frontend" in
-    gpui)
-        id=aethergate executable=ffxiv-native-launcher product=Aethergate
-        summary='Native FINAL FANTASY XIV launcher front end'
-        ;;
-    qml)
-        id=aethergate-qml executable=aethergate-qml product=Aethergate-QML
-        summary='Experimental Qt Quick front end for FINAL FANTASY XIV'
-        ;;
-    *) printf 'Unknown frontend: %s\n' "$frontend" >&2; exit 2 ;;
-esac
+# The first program opens both interfaces. It must keep working without Qt.
+executables=(ffxiv-native-launcher aethergate-qml)
 
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
     printf 'Unsupported package version: %s\n' "$version" >&2
@@ -40,55 +29,56 @@ native_version=${version/-/\~}
 native_version=${native_version//-/.}
 
 stage_files() {
-    local root=$1
-    install -Dm755 "$binary" "$root/usr/bin/$executable"
-    install -Dm644 "$repo/packaging/$id.desktop" "$root/usr/share/applications/$id.desktop"
-    install -Dm644 "$repo/assets/crystal.svg" "$root/usr/share/icons/hicolor/scalable/apps/$id.svg"
+    local root=$1 executable
+    for executable in "${executables[@]}"; do
+        install -Dm755 "$binaries/$executable" "$root/usr/bin/$executable"
+    done
+    install -Dm644 "$repo/packaging/aethergate.desktop" "$root/usr/share/applications/aethergate.desktop"
+    install -Dm644 "$repo/assets/crystal.svg" "$root/usr/share/icons/hicolor/scalable/apps/aethergate.svg"
 }
 
 build_deb() {
-    local root="$work/deb" dependencies recommends
+    local root="$work/deb" found depends recommends
     stage_files "$root"
-    install -d "$root/usr/share/$id"
-    printf 'deb\n' > "$root/usr/share/$id/package-format"
-    install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/$id/copyright"
+    install -d "$root/usr/share/aethergate"
+    printf 'deb\n' > "$root/usr/share/aethergate/package-format"
+    install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/aethergate/copyright"
     mkdir -p "$work/debian" "$root/DEBIAN"
     cat > "$work/debian/control" <<EOF
-Source: $id
+Source: aethergate
 
-Package: $id
+Package: aethergate
 Architecture: amd64
-Description: $summary
+Description: FINAL FANTASY XIV launcher
 EOF
-    dependencies=$(cd "$work" && dpkg-shlibdeps -O -e"$root/usr/bin/$executable")
-    [[ $dependencies == shlibs:Depends=?* ]]
-    dependencies=${dependencies#shlibs:Depends=}
-    if [[ $frontend == gpui ]]; then
-        dependencies+=', libfontconfig1, libvulkan1, libwayland-client0'
-        recommends='curl, xdg-desktop-portal, xkb-data'
-    else
-        # QML imports and platform plugins load at runtime, so dpkg-shlibdeps
-        # cannot see them. The file dialogs need folderlistmodel without a portal.
-        dependencies+=', qml6-module-qt-labs-folderlistmodel, qml6-module-qtqml-workerscript'
-        dependencies+=', qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs'
-        dependencies+=', qml6-module-qtquick-layouts, qml6-module-qtquick-templates'
-        dependencies+=', qml6-module-qtquick-window, qt6-wayland'
-        recommends='curl, xdg-utils'
-    fi
+    # APT installs Qt by default, and the standard interface works without it.
+    found=$(cd "$work" && dpkg-shlibdeps -O -dDepends -e"$root/usr/bin/ffxiv-native-launcher" \
+        -dRecommends -e"$root/usr/bin/aethergate-qml")
+    depends=$(sed -n 's/^shlibs:Depends=//p' <<<"$found")
+    recommends=$(sed -n 's/^shlibs:Recommends=//p' <<<"$found")
+    [[ -n $depends && $depends != *qt6* && $recommends == *qt6* ]]
+    depends+=', libfontconfig1, libvulkan1, libwayland-client0'
+    # QML imports and platform plugins load at runtime, so dpkg-shlibdeps
+    # cannot see them. The file dialogs need folderlistmodel without a portal.
+    recommends+=', qml6-module-qt-labs-folderlistmodel, qml6-module-qtqml-workerscript'
+    recommends+=', qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs'
+    recommends+=', qml6-module-qtquick-layouts, qml6-module-qtquick-templates'
+    recommends+=', qml6-module-qtquick-window, qt6-wayland'
+    recommends+=', curl, xdg-desktop-portal, xdg-utils, xkb-data'
     cat > "$root/DEBIAN/control" <<EOF
-Package: $id
+Package: aethergate
 Version: $native_version-1
 Architecture: amd64
 Maintainer: Aethergate contributors
 Section: games
 Priority: optional
-Depends: $dependencies
+Depends: $depends
 Recommends: $recommends
 Homepage: https://github.com/Sirphh/Final-Fantasy-14-Launcher
-Description: $summary
+Description: Native FINAL FANTASY XIV launcher front end
  Starts the game through your configured external launcher.
 EOF
-    dpkg-deb --root-owner-group --build "$root" "$output/${id}_${version}-1_amd64.deb"
+    dpkg-deb --root-owner-group --build "$root" "$output/aethergate_${version}-1_amd64.deb"
 }
 
 library_path() {
@@ -98,7 +88,9 @@ library_path() {
     printf '%s\n' "$found"
 }
 
-bundle_gpui() {
+# The standard interface normally uses the host's libraries. Bundle the few that a
+# desktop can lack, apart from the libraries of the Qt interface.
+bundle_fallback() {
     local root=$1 soname package
     local -A bundled_libraries=(
         [libbsd.so.0]=libbsd0
@@ -124,13 +116,13 @@ if "$loader" --list "$binary" >/dev/null 2>&1; then
 fi
 
 # Use the bundled libraries for this process without changing the environment of its children.
-exec "$loader" --library-path "$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$binary" "$@"
+exec "$loader" --library-path "$appdir/usr/lib/fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$binary" "$@"
 EOF
 
-    mkdir -p "$root/usr/lib"
+    mkdir -p "$root/usr/lib/fallback"
     for soname in "${!bundled_libraries[@]}"; do
         package=${bundled_libraries[$soname]}
-        install -m644 "$(library_path "$soname")" "$root/usr/lib/$soname"
+        install -m644 "$(library_path "$soname")" "$root/usr/lib/fallback/$soname"
         install -Dm644 "/usr/share/doc/$package/copyright" "$root/usr/share/doc/$package/copyright"
     done
 }
@@ -138,7 +130,7 @@ EOF
 # Bundle Qt, the QML modules the launcher imports and the display plugins.
 # Relative run paths and qt.conf keep Steam, Wine and other children from
 # inheriting any library or plugin search path.
-bundle_qml() {
+bundle_qt() {
     local root=$1 qt_plugins qt_qml file relative soname source package
     qt_plugins=$(qmake6 -query QT_INSTALL_PLUGINS)
     qt_qml=$(qmake6 -query QT_INSTALL_QML)
@@ -185,7 +177,7 @@ bundle_qml() {
         libwayland-client.so.0 '
     host_libraries=${host_libraries//$'\n'/ }
 
-    local queue=("$root/usr/bin/$executable") sources=()
+    local queue=("$root/usr/bin/aethergate-qml") sources=()
     for file in "${plugins[@]}"; do
         install -Dm644 "$qt_plugins/$file" "$root/usr/plugins/$file"
         queue+=("$root/usr/plugins/$file")
@@ -228,21 +220,18 @@ bundle_qml() {
     done
 
     printf '[Paths]\nPrefix = ..\nPlugins = plugins\nQmlImports = qml\n' > "$root/usr/bin/qt.conf"
-    cat > "$root/AppRun" <<'EOF'
-#!/bin/sh
-exec "$(dirname -- "$(readlink -f -- "$0")")/usr/bin/aethergate-qml" "$@"
-EOF
 }
 
 build_appimage() {
-    local root="$work/$product.AppDir"
+    local root="$work/Aethergate.AppDir"
     local tool="$work/appimagetool" runtime="$work/runtime-x86_64"
 
     stage_files "$root"
-    install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/$id/LICENSE"
-    cp "$root/usr/share/applications/$id.desktop" "$root/$id.desktop"
-    cp "$repo/assets/crystal.png" "$root/$id.png"
-    "bundle_$frontend" "$root"
+    install -Dm644 "$repo/LICENSE" "$root/usr/share/doc/aethergate/LICENSE"
+    cp "$root/usr/share/applications/aethergate.desktop" "$root/aethergate.desktop"
+    cp "$repo/assets/crystal.png" "$root/aethergate.png"
+    bundle_fallback "$root"
+    bundle_qt "$root"
     chmod 755 "$root/AppRun"
 
     curl --fail --silent --show-error --location --retry 3 -o "$tool" \
@@ -255,23 +244,20 @@ ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool
 EOF
     chmod +x "$tool"
     ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$version" "$tool" \
-        --runtime-file "$runtime" "$root" "$output/$product-$version-x86_64.AppImage"
+        --runtime-file "$runtime" "$root" "$output/Aethergate-$version-x86_64.AppImage"
 }
 
 build_rpm() {
     local top="$work/rpm" root="$work/rpm-files"
     stage_files "$root"
-    install -d "$root/usr/share/$id"
-    printf 'rpm\n' > "$root/usr/share/$id/package-format"
-    install -Dm644 "$repo/LICENSE" "$root/usr/share/licenses/$id/LICENSE"
+    install -d "$root/usr/share/aethergate"
+    printf 'rpm\n' > "$root/usr/share/aethergate/package-format"
+    install -Dm644 "$repo/LICENSE" "$root/usr/share/licenses/aethergate/LICENSE"
     rpmbuild -bb --target x86_64 \
         --define "_topdir $top" \
-        --define "aethergate_id $id" \
-        --define "aethergate_executable $executable" \
-        --define "aethergate_summary $summary" \
         --define "aethergate_version $native_version" \
         --define "aethergate_files $root" "$repo/packaging/aethergate.spec"
-    cp "$top/RPMS/x86_64/$id-$native_version-1.x86_64.rpm" "$output/$id-$version-1.x86_64.rpm"
+    cp "$top/RPMS/x86_64/aethergate-$native_version-1.x86_64.rpm" "$output/aethergate-$version-1.x86_64.rpm"
 }
 
 case "$format" in

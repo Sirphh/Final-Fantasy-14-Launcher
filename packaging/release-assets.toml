@@ -2,23 +2,9 @@
 # names in crates/aethergate-core/src/update.rs, and its tests compare them with
 # this list. Installed launchers look for these exact names, so changing a
 # published one stops their updates.
-
-[gpui]
-title = "Aethergate"
-status = "stable"
 linux = [
     "Aethergate-{version}-x86_64.AppImage",
     "aethergate_{version}-1_amd64.deb",
     "aethergate-{version}-1.x86_64.rpm",
 ]
 windows = ["Aethergate-{version}-windows-x86_64.exe"]
-
-# There is no Windows package yet. The updater reports a missing package there.
-[qml]
-title = "Aethergate QML"
-status = "experimental"
-linux = [
-    "Aethergate-QML-{version}-x86_64.AppImage",
-    "aethergate-qml_{version}-1_amd64.deb",
-    "aethergate-qml-{version}-1.x86_64.rpm",
-]

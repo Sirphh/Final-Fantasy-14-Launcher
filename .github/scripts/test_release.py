@@ -119,8 +119,8 @@ class ReleaseVersionTests(unittest.TestCase):
             notes = (root / "notes.md").read_text()
             self.assertIn("Add beta feature", notes)
             self.assertIn("Polish release", notes)
-            self.assertIn("**Aethergate** (stable): `Aethergate-1.1.0-x86_64.AppImage`", notes)
-            self.assertIn("**Aethergate QML** (experimental): `Aethergate-QML-1.1.0-x86_64.AppImage`", notes)
+            self.assertIn("- **Linux:** `Aethergate-1.1.0-x86_64.AppImage`, `aethergate_1.1.0-1_amd64.deb`", notes)
+            self.assertIn("- **Windows:** `Aethergate-1.1.0-windows-x86_64.exe`\n", notes)
             self.assertNotIn("### Downloads", (root / "CHANGELOG.md").read_text())
             self.assertIn("compare/v1.0.0...v1.1.0", notes)
             self.assertIn("## [1.0.0]", (root / "CHANGELOG.md").read_text())
@@ -246,34 +246,30 @@ class ReleaseVersionTests(unittest.TestCase):
 
 
 class ReleaseAssetTests(unittest.TestCase):
-    JOBS = (("gpui", "linux"), ("qml", "linux"), ("gpui", "windows"))
-
-    def build(self, root, jobs=JOBS, version="1.2.3"):
-        for frontend, platform in jobs:
+    def build(self, root, version="1.2.3"):
+        for platform in PLATFORMS:
             with TemporaryDirectory() as temp:
                 job = Path(temp)
-                for name in release_assets(version, frontend, platform):
+                for name in release_assets(version, platform):
                     (job / name).write_text(f"{name} contents")
-                write_partial_sums(job, version, frontend, platform)
+                write_partial_sums(job, version, platform)
                 for path in job.iterdir():
                     (root / path.name).write_bytes(path.read_bytes())
 
     def test_published_names_stay_compatible_with_installed_updaters(self):
-        # Released GPUI launchers only recognize these four names.
+        # Released launchers only recognize these four names.
         self.assertEqual(
-            release_assets("0.5.0", "gpui"),
+            release_assets("0.5.0"),
             [
                 "Aethergate-0.5.0-x86_64.AppImage", "aethergate_0.5.0-1_amd64.deb",
                 "aethergate-0.5.0-1.x86_64.rpm", "Aethergate-0.5.0-windows-x86_64.exe",
             ],
         )
-        self.assertFalse(set(release_assets("0.5.0", "gpui")) & set(release_assets("0.5.0", "qml")))
-        with self.assertRaisesRegex(ValueError, "No unique release assets"):
-            release_assets("0.5.0", "qml", "windows")
+        self.assertEqual(set(tomllib.loads(MANIFEST.read_text())), set(PLATFORMS))
         with self.assertRaises(ValueError):
             release_assets("0.5")
 
-    def test_assembles_one_checksum_file_for_both_frontends(self):
+    def test_assembles_one_checksum_file_for_both_platforms(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             self.build(root)
@@ -288,21 +284,21 @@ class ReleaseAssetTests(unittest.TestCase):
                 verify_release(root, "1.2.3")
 
     def test_incomplete_or_altered_builds_never_become_a_release(self):
-        qml = release_assets("1.2.3", "qml")[0]
+        image, windows = release_assets("1.2.3")[0], release_assets("1.2.3", "windows")[0]
 
         def drop_job(root):
-            for name in (*release_assets("1.2.3", "qml"), "SHA256SUMS.qml-linux"):
+            for name in (windows, "SHA256SUMS.windows"):
                 (root / name).unlink()
 
         def leftover(root):
             (root / "Aethergate-1.2.2-x86_64.AppImage").write_text("old")
 
         for change, message in (
-            (drop_job, "missing Aethergate-QML-1.2.3-x86_64.AppImage"),
-            (lambda root: (root / qml).unlink(), f"missing {qml}"),
-            (lambda root: (root / qml).write_text(""), f"empty or irregular {qml}"),
-            (lambda root: (root / qml).write_text("corrupt"), "differ from SHA256SUMS.qml-linux"),
-            (lambda root: (root / "SHA256SUMS.gpui-windows").unlink(), "missing SHA256SUMS.gpui-windows"),
+            (drop_job, f"missing {windows}"),
+            (lambda root: (root / image).unlink(), f"missing {image}"),
+            (lambda root: (root / image).write_text(""), f"empty or irregular {image}"),
+            (lambda root: (root / image).write_text("corrupt"), "differ from SHA256SUMS.linux"),
+            (lambda root: (root / "SHA256SUMS.windows").unlink(), "missing SHA256SUMS.windows"),
             (leftover, "unexpected Aethergate-1.2.2-x86_64.AppImage"),
         ):
             with self.subTest(message=message), TemporaryDirectory() as temp:
@@ -312,13 +308,6 @@ class ReleaseAssetTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     assemble(root, "1.2.3")
                 self.assertFalse((root / "SHA256SUMS").exists())
-
-    def test_every_listed_package_has_a_build_job(self):
-        manifest = tomllib.loads(MANIFEST.read_text())
-        listed = {(key, platform) for key, entry in manifest.items() for platform in entry if platform in PLATFORMS}
-        self.assertEqual(listed, set(self.JOBS))
-        self.assertEqual({key: entry["status"] for key, entry in manifest.items()},
-                         {"gpui": "stable", "qml": "experimental"})
 
 
 if __name__ == "__main__":

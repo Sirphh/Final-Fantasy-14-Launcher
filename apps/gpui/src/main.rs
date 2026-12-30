@@ -954,7 +954,7 @@ fn main() -> ExitCode {
                 // I/O or package detection on GPUI's event loop.
                 let startup = cx
                     .background_executor()
-                    .spawn(async move { (setup::startup(), update::Updater::for_gpui(offline)) });
+                    .spawn(async move { (setup::startup(), update::Updater::new(offline)) });
                 let opening = Opening {
                     offline,
                     layout_drafts,

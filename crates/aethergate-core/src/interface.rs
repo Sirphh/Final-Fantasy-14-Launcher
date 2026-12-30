@@ -38,6 +38,12 @@ impl Interface {
             .unwrap_or_default()
     }
 
+    /// The interface this process shows, whatever the saved choice is.
+    pub(crate) fn running() -> Self {
+        let qt = current_program().is_some_and(|path| path.file_stem() == Some(QT.as_ref()));
+        if qt { Self::Qt } else { Self::Standard }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Standard => "Standard",
@@ -214,6 +220,9 @@ mod tests {
             return;
         };
         let bin = root.join("usr/bin");
+        let name = env::args_os().next().unwrap();
+        let qt = Path::new(&name).ends_with(QT);
+        assert_eq!(Interface::running() == Interface::Qt, qt);
         assert_eq!(Interface::Standard.program(), Some(bin.join(STANDARD)));
         assert_eq!(Interface::Qt.program(), None);
         script(&bin.join(QT), "");

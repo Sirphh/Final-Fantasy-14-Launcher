@@ -1,5 +1,5 @@
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
@@ -7,7 +7,11 @@ use std::{
 
 use crate::{Edition, LauncherConfig, integrated};
 
-use crate::{files, install, update::Frontend};
+use crate::{
+    files, install,
+    interface::{self, Interface},
+    update,
+};
 
 const BINARY: &str = "XIVLauncher.Core";
 const COPY_PREFIX: &str = "xlcore-";
@@ -62,18 +66,8 @@ pub fn validate_source(directory: &Path) -> Result<(), String> {
 }
 
 impl Request {
-    /// Install after approval, using GPUI as the Steam bridge if needed.
+    /// Install after approval.
     pub fn install(self) -> Result<Option<PathBuf>, String> {
-        self.install_for(Frontend::Gpui)
-    }
-
-    /// Install after approval, using the QML executable or its original AppImage
-    /// for a new Steam bridge. Existing working bridges are shared.
-    pub fn install_for_qml(self) -> Result<Option<PathBuf>, String> {
-        self.install_for(Frontend::Qml)
-    }
-
-    fn install_for(self, frontend: Frontend) -> Result<Option<PathBuf>, String> {
         if !cfg!(target_arch = "x86_64") {
             return Err("The supported companion build targets x86-64 Linux.".into());
         }
@@ -87,7 +81,7 @@ impl Request {
                 Ok(Some(directory.keep().join(BINARY)))
             }
             Target::Steam(tool) => {
-                let bridge = Bridge::detect(frontend)?;
+                let bridge = Bridge::detect()?;
                 install_steam(
                     &tool,
                     self.source.as_deref(),
@@ -117,19 +111,18 @@ enum Bridge {
 }
 
 impl Bridge {
-    fn detect(frontend: Frontend) -> Result<Self, String> {
-        if let Some(path) = frontend.appimage_path() {
+    fn detect() -> Result<Self, String> {
+        if let Some(path) = update::appimage_path() {
             return path.map(Self::AppImage);
         }
-        let program = env::current_exe().map_err(|error| error.to_string())?;
-        // Do not pin another frontend or the dynamic linker as a native bridge.
-        if program.file_name() != Some(frontend.executable().as_ref()) {
-            return Err(format!(
-                "Could not identify the {} executable for the Steam bridge.",
-                frontend.name()
-            ));
-        }
-        Ok(Self::Native(program))
+        // Every package has the standard executable. A Qt development build can be alone.
+        Interface::Standard
+            .program()
+            .or_else(interface::current_program)
+            .map(Self::Native)
+            .ok_or_else(|| {
+                "Could not identify the Aethergate executable for the Steam bridge.".into()
+            })
     }
 }
 
@@ -244,8 +237,8 @@ fn install_steam(
 
     let runner = bundle.join("steam-bridge");
     let image = bundle.join("aethergate-appimage");
-    // Both frontends share this bridge. Replace the links left when the one that
-    // installed it was moved or removed. They lead nowhere, so nothing is lost.
+    // Replace the links left when the launcher that installed them was moved or
+    // removed. They lead nowhere, so nothing is lost.
     if abandoned(&image) {
         if is_appimage_bridge(&runner) {
             fs::remove_file(&runner).map_err(steam_error)?;
@@ -421,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bridge_left_by_a_removed_frontend_is_replaced_and_a_working_one_is_kept() {
+    fn a_bridge_left_by_a_removed_launcher_is_replaced_and_a_working_one_is_kept() {
         let root = tempfile::tempdir().unwrap();
         let tool = xlm(root.path());
         let source = publish(
@@ -440,13 +433,13 @@ mod tests {
         };
         let runner = tool.join("aethergate/steam-bridge");
         let image = tool.join("aethergate/aethergate-appimage");
-        let (gpui, qml) = (program("ffxiv-native-launcher"), program("aethergate-qml"));
+        let (deb, build) = (program("ffxiv-native-launcher"), program("local build"));
         let (first, second) = (program("one.AppImage"), program("two.AppImage"));
 
-        install(&Bridge::Native(gpui.clone()));
-        install(&Bridge::Native(qml.clone()));
-        assert_eq!(fs::read_link(&runner).unwrap(), gpui);
-        fs::remove_file(gpui).unwrap();
+        install(&Bridge::Native(deb.clone()));
+        install(&Bridge::Native(build.clone()));
+        assert_eq!(fs::read_link(&runner).unwrap(), deb);
+        fs::remove_file(deb).unwrap();
         assert!(!has_steam_bridge(&tool));
         install(&Bridge::AppImage(first.clone()));
         assert_eq!(fs::read(&runner).unwrap(), APPIMAGE_BRIDGE);
@@ -456,14 +449,14 @@ mod tests {
         install(&Bridge::AppImage(second.clone()));
         assert_eq!(fs::read_link(&image).unwrap(), second);
         fs::remove_file(second).unwrap();
-        install(&Bridge::Native(qml.clone()));
-        assert_eq!(fs::read_link(&runner).unwrap(), qml);
+        install(&Bridge::Native(build.clone()));
+        assert_eq!(fs::read_link(&runner).unwrap(), build);
         assert!(fs::symlink_metadata(image).is_err());
 
         // Something else at that path is still left for the player to review.
         fs::remove_file(&runner).unwrap();
         fs::write(&runner, "my own bridge").unwrap();
-        let report = install_steam(&tool, None, &Bridge::Native(qml), false, || {
+        let report = install_steam(&tool, None, &Bridge::Native(build), false, || {
             panic!("copy should be reused")
         });
         assert!(report.unwrap_err().contains("existing Steam bridge"));

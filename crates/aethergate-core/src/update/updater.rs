@@ -1,6 +1,6 @@
 //! One updater per application window. Only the owner changes state. Workers
 //! send progress and one final result, without holding a lock across UI work.
-use super::{Frontend, Installation, Release, check};
+use super::{Installation, Release, check};
 #[cfg(unix)]
 use super::{Progress, Staged, desktop, download};
 use async_channel::Receiver;
@@ -41,23 +41,14 @@ pub enum UpdateEvent {
 }
 
 impl Updater {
-    /// Detect the existing Aethergate package and repair its AppImage shortcut
-    /// even in offline mode. Package IDs and asset names are for GPUI.
-    pub fn for_gpui(offline: bool) -> Self {
-        Self::new(Frontend::Gpui, offline)
-    }
-
-    /// Detect the QML package and repair only its own AppImage shortcut.
-    pub fn for_qml(offline: bool) -> Self {
-        Self::new(Frontend::Qml, offline)
-    }
-
-    fn new(frontend: Frontend, offline: bool) -> Self {
-        let installation = Installation::detect_for(frontend);
+    /// Detect the installed package and repair its AppImage shortcut, even in
+    /// offline mode.
+    pub fn new(offline: bool) -> Self {
+        let installation = Installation::detect();
         #[cfg(unix)]
-        if let Some(Ok(target)) = installation.image() {
+        if let Installation::AppImage(Ok(target)) = &installation {
             let path = target.path.clone();
-            unblock(move || desktop::repair_for(frontend, &path)).detach();
+            unblock(move || desktop::repair(&path)).detach();
         }
         Self {
             installation,
@@ -122,12 +113,11 @@ impl Updater {
         }
         self.release = None;
         self.state = State::Checking;
-        let frontend = self.installation.frontend();
         let package = self.installation.package();
         let (tx, rx) = async_channel::bounded(1);
         unblock(move || {
             let _ = tx.send_blocking(UpdateEvent::Checked(
-                check(frontend, package).map(|release| release.map(Box::new)),
+                check(package).map(|release| release.map(Box::new)),
             ));
         })
         .detach();
@@ -139,7 +129,7 @@ impl Updater {
         if !self.can_check() {
             return None;
         }
-        let Some(Ok(target)) = self.installation.image() else {
+        let Installation::AppImage(Ok(target)) = &self.installation else {
             return None;
         };
         let release = self.release.as_ref()?;
@@ -183,10 +173,7 @@ impl Updater {
         let (tx, rx) = async_channel::bounded(1);
         unblock(move || {
             let path = staged.target_path().to_owned();
-            let frontend = staged.target.frontend;
-            let result = staged
-                .install()
-                .inspect(|_| desktop::repair_for(frontend, &path));
+            let result = staged.install().inspect(|_| desktop::repair(&path));
             let _ = tx.send_blocking(UpdateEvent::Installed(result));
         })
         .detach();
@@ -197,9 +184,6 @@ impl Updater {
     pub fn apply(&mut self, event: UpdateEvent) {
         self.state = match (&self.state, event) {
             (State::Checking, UpdateEvent::Checked(result)) => match result {
-                Ok(Some(release)) if release.frontend != self.installation.frontend() => {
-                    State::Failed("The update belongs to a different launcher.".into())
-                }
                 Ok(Some(release)) => {
                     self.release = Some(*release);
                     State::Idle
@@ -213,7 +197,7 @@ impl Updater {
             }
             #[cfg(unix)]
             (State::Downloading(_), UpdateEvent::Downloaded(result)) => match result {
-                Ok(staged) if matches!(self.installation.image(), Some(Ok(target)) if target == &staged.target) => {
+                Ok(staged) if matches!(&self.installation, Installation::AppImage(Ok(target)) if *target == staged.target) => {
                     State::Ready(staged)
                 }
                 Ok(_) => State::Failed("The download targets another AppImage.".into()),
@@ -235,27 +219,26 @@ mod tests {
 
     #[test]
     fn offline_and_active_updates_prevent_another_check() {
-        for mut updater in [Updater::for_gpui(true), Updater::for_qml(true)] {
-            assert!(updater.start_check().is_none());
-            let mut cfg = crate::LauncherConfig::default();
-            assert!(updater.start_automatic_check(&cfg).is_none());
-            updater.offline = false;
-            cfg.automatic_update_checks = false;
-            assert!(updater.start_automatic_check(&cfg).is_none());
-            assert!(updater.can_check());
-            updater.state = State::Checking;
-            assert!(updater.start_check().is_none());
-            updater.apply(UpdateEvent::Checked(Ok(None)));
-            assert!(matches!(updater.state(), State::Current));
-            assert!(updater.can_check());
-            updater.apply(UpdateEvent::Checked(Err("late response".into())));
-            assert!(matches!(updater.state(), State::Current));
-        }
+        let mut updater = Updater::new(true);
+        assert!(updater.start_check().is_none());
+        let mut cfg = crate::LauncherConfig::default();
+        assert!(updater.start_automatic_check(&cfg).is_none());
+        updater.offline = false;
+        cfg.automatic_update_checks = false;
+        assert!(updater.start_automatic_check(&cfg).is_none());
+        assert!(updater.can_check());
+        updater.state = State::Checking;
+        assert!(updater.start_check().is_none());
+        updater.apply(UpdateEvent::Checked(Ok(None)));
+        assert!(matches!(updater.state(), State::Current));
+        assert!(updater.can_check());
+        updater.apply(UpdateEvent::Checked(Err("late response".into())));
+        assert!(matches!(updater.state(), State::Current));
     }
 
     #[cfg(unix)]
     #[test]
-    fn qml_appimage_rejects_foreign_events_and_repairs_only_its_own_shortcut() {
+    fn either_interface_updates_its_appimage_and_repairs_the_shortcut() {
         use crate::update::{
             AppImage,
             desktop::Shortcut,
@@ -264,36 +247,42 @@ mod tests {
         use std::{env, fs, os::unix::process::CommandExt, process::Command};
 
         // Model AppRun invoking the loader with the mounted executable in argv[0].
-        let Some(root) = env::var_os("AETHERGATE_QML_FIXTURE") else {
-            let root = tempfile::tempdir().unwrap();
-            let image = fake_image(root.path());
-            let child = Command::new(env::current_exe().unwrap())
-                .arg0(root.path().join("usr/bin/aethergate-qml"))
-                .args(["--exact", std::thread::current().name().unwrap()])
-                .env_clear()
-                .env("AETHERGATE_QML_FIXTURE", root.path())
-                .env("HOME", root.path())
-                .env("XDG_DATA_DIRS", root.path().join("system"))
-                .env("APPDIR", root.path())
-                .env("APPIMAGE", image.path)
-                .output()
-                .unwrap();
-            assert!(
-                child.status.success(),
-                "{}",
-                String::from_utf8_lossy(&child.stdout)
-            );
+        let Some(root) = env::var_os("AETHERGATE_UPDATER_FIXTURE").map(PathBuf::from) else {
+            for name in ["ffxiv-native-launcher", "aethergate-qml"] {
+                let root = tempfile::tempdir().unwrap();
+                let image = fake_image(root.path());
+                let child = Command::new(env::current_exe().unwrap())
+                    .arg0(root.path().join("usr/bin").join(name))
+                    .args(["--exact", std::thread::current().name().unwrap()])
+                    .env_clear()
+                    .env("AETHERGATE_UPDATER_FIXTURE", root.path())
+                    .env("HOME", root.path())
+                    .env("XDG_DATA_DIRS", root.path().join("system"))
+                    .env("APPDIR", root.path())
+                    .env("APPIMAGE", image.path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    child.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&child.stdout)
+                );
+            }
             return;
         };
 
-        let mut updater = Updater::for_qml(false);
-        assert!(matches!(Installation::detect(), Installation::Other));
-        let Some(Ok(target)) = updater.installation().image().cloned() else {
-            panic!("QML AppImage not detected")
+        let mut updater = Updater::new(false);
+        let Installation::AppImage(Ok(target)) = updater.installation() else {
+            panic!("AppImage not detected")
         };
-        let foreign = AppImage::open(target.path.clone(), Frontend::Gpui).unwrap();
+        let target = target.clone();
+        let other = root.join("Another copy.AppImage");
+        fs::copy(&target.path, &other).unwrap();
         updater.state = State::Downloading(Progress::default());
-        updater.apply(UpdateEvent::Downloaded(Ok(stage(foreign, UPDATED))));
+        updater.apply(UpdateEvent::Downloaded(Ok(stage(
+            AppImage::open(other).unwrap(),
+            UPDATED,
+        ))));
         assert!(matches!(updater.state(), State::Failed(_)));
         assert!(updater.start_install().is_none());
 
@@ -303,22 +292,13 @@ mod tests {
         updater.apply(events.recv_blocking().unwrap());
         assert!(matches!(updater.state(), State::Installed(backup) if backup.is_file()));
         assert_eq!(fs::read(&target.path).unwrap(), UPDATED);
-        assert_eq!(
-            desktop::shortcut_target_for(Frontend::Qml),
-            Shortcut::Target(target.path)
-        );
-        assert_eq!(desktop::shortcut_target(), Shortcut::Missing);
-        assert!(
-            !PathBuf::from(root)
-                .join(".local/share/ffxiv-native-launcher")
-                .exists()
-        );
+        assert_eq!(desktop::shortcut_target(), Shortcut::Target(target.path));
     }
 
     #[cfg(unix)]
     #[test]
     fn download_events_require_a_verified_stage_before_install() {
-        let mut updater = Updater::for_gpui(false);
+        let mut updater = Updater::new(false);
         assert!(updater.start_download().is_none());
         updater.state = State::Downloading(Progress::default());
         assert!(updater.in_progress());
