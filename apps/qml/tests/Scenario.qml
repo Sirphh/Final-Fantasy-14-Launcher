@@ -9,6 +9,7 @@ Main {
     property int elapsed: 0
     property var destinations: ["News","Patches","Worlds","Character","Settings","GameSettings","Manage","Activity","Home"]
     property bool capturing: false
+    property int themeChangedAt: 0
     function capture(name) {
         capturing = true
         shell.grabToImage(result => {
@@ -67,10 +68,11 @@ Main {
                 }
                 win.width = 720
                 win.height = 485
+                win.themeChangedAt = win.elapsed
                 App.send("theme","Light")
                 break
             case 8:
-                if (App.cfg.theme !== "Light") return
+                if (App.cfg.theme !== "Light" || win.elapsed - win.themeChangedAt < 7) return
                 win.capture("small")
                 break
             case 9:

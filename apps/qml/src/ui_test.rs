@@ -28,6 +28,15 @@ fn cancel_and_retry_externally() {
     );
 }
 
+#[test]
+fn installer_and_preferences() {
+    scenario(
+        "installer_and_preferences",
+        include_str!("../tests/Installation.qml"),
+        true,
+    );
+}
+
 fn scenario(name: &str, script: &str, saved: bool) {
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
@@ -78,7 +87,31 @@ show_on_home = true
         include_bytes!("../../../assets/crystal.png"),
     )
     .unwrap();
-    let output = Command::new(env::current_exe().unwrap())
+    if name == "installer_and_preferences" {
+        fs::create_dir_all(home.join("Client files/game")).unwrap();
+        fs::write(home.join("Client files/game/ffxivgame.ver"), "2026.01.02").unwrap();
+        fs::write(home.join("Client files/ffxivsetup.exe"), b"MZ").unwrap();
+        fs::create_dir(home.join("Wine prefix")).unwrap();
+        let runner = home.join("wine runner");
+        fs::write(
+            &runner,
+            r#"#!/bin/sh
+set -eu
+[ "$#" = 1 ]
+[ "$1" = "$HOME/Client files/ffxivsetup.exe" ]
+[ "$PWD" = "$HOME/Client files" ]
+[ "$WINEPREFIX" = "$HOME/Wine prefix" ]
+printf ok > "$HOME/installer"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(runner, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut child = Command::new(env::current_exe().unwrap());
+    if env::var_os("AETHERGATE_TEST_PLATFORM").is_none() {
+        child.env("QT_QUICK_BACKEND", "software");
+    }
+    let output = child
         .args(["--exact", &format!("ui_test::{name}"), "--nocapture"])
         .env("AETHERGATE_TEST_CHILD", "1")
         .env("AETHERGATE_TEST_CASE", name)
@@ -91,7 +124,6 @@ show_on_home = true
             "QT_QPA_PLATFORM",
             env::var("AETHERGATE_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".into()),
         )
-        .env("QT_QUICK_BACKEND", "software")
         .env("QT_FORCE_STDERR_LOGGING", "1")
         .env_remove("QT_QPA_PLATFORMTHEME")
         .env_remove("QT_STYLE_OVERRIDE")
@@ -124,6 +156,12 @@ show_on_home = true
         assert_eq!(fs::read(home.join("handoff")).unwrap(), b"ok");
     }
     let settings = fs::read_to_string(home.join("ffxiv-native-launcher/config.toml")).unwrap();
-    assert!(settings.contains("integrated_login = true"));
+    if name == "installer_and_preferences" {
+        assert_eq!(fs::read(home.join("installer")).unwrap(), b"ok");
+        assert!(settings.contains("theme = \"Amethyst\""));
+        assert!(settings.contains("art.png") && !settings.contains("bad.png"));
+    } else {
+        assert!(settings.contains("integrated_login = true"));
+    }
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
 }
