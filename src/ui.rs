@@ -202,7 +202,7 @@ impl Palette {
             .flex()
             .flex_col()
             .gap_1()
-            .child(serif(title, 24., self.ink))
+            .child(serif(title, 22., self.ink))
             .child(text(sub, 13., self.muted))
     }
 
@@ -1670,7 +1670,8 @@ impl Launcher {
         } else {
             cards.items_start()
         };
-        let card = || palette.card().flex_1();
+        // Side by side, they share the width.
+        let card = || palette.card().when(!compact, |card| card.flex_1());
         #[cfg(windows)]
         let left = card()
             .child(palette.heading(
@@ -1807,169 +1808,6 @@ impl Launcher {
                 );
         cards.child(left).child(right)
     }
-
-    fn settings(
-        &self,
-        width: f32,
-        compact: bool,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let appearance_columns = if width >= 560. { 4 } else { 2 };
-        let close = self.cfg.close_on_game_start;
-        let general = palette
-            .card()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(serif("General", 22., palette.ink))
-                    .child(self.report_button("report-settings", palette, cx)),
-            )
-            .child(
-                palette
-                    .pair("Close launcher when game starts", close)
-                    .child(if close { "  ·  On" } else { "  ·  Off" })
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.set_cfg(|cfg| cfg.close_on_game_start = !cfg.close_on_game_start, cx)
-                    })),
-            )
-            .when(!close, |card| {
-                card.child(palette.cap("WHEN THE GAME STARTS"))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(
-                                palette
-                                    .pair("Stay open", !self.cfg.minimize_on_game_start)
-                                    .on_click(cx.listener(|s, _, _, cx| {
-                                        s.set_cfg(|cfg| cfg.minimize_on_game_start = false, cx)
-                                    })),
-                            )
-                            .child(
-                                palette
-                                    .pair("Minimize", self.cfg.minimize_on_game_start)
-                                    .on_click(cx.listener(|s, _, _, cx| {
-                                        s.set_cfg(|cfg| cfg.minimize_on_game_start = true, cx)
-                                    })),
-                            ),
-                    )
-                    .when(self.cfg.minimize_on_game_start, |card| {
-                        card.child(
-                            div().flex().child(
-                                palette
-                                    .pair("Restore on game exit", self.cfg.restore_on_game_exit)
-                                    .on_click(cx.listener(|s, _, _, cx| {
-                                        s.set_cfg(
-                                            |cfg| {
-                                                cfg.restore_on_game_exit = !cfg.restore_on_game_exit
-                                            },
-                                            cx,
-                                        )
-                                    })),
-                            ),
-                        )
-                    })
-            });
-        let appearance = palette
-            .card()
-            .child(serif("Appearance", 22., palette.ink))
-            .child(
-                palette
-                    .pair(
-                        "Show primary character on Home",
-                        self.cfg.characters.show_on_home,
-                    )
-                    .child(if self.cfg.characters.show_on_home {
-                        "  ·  On"
-                    } else {
-                        "  ·  Off"
-                    })
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.set_cfg(
-                            |cfg| {
-                                cfg.characters.show_on_home = !cfg.characters.show_on_home;
-                            },
-                            cx,
-                        )
-                    })),
-            )
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(appearance_columns)
-                    .gap_2()
-                    .children(THEMES.map(|theme| {
-                        let preset = Palette::for_theme(theme);
-                        palette
-                            .pair(preset.name, self.cfg.theme == theme)
-                            .gap_2()
-                            .child(palette.dot(preset.primary_bottom))
-                            .on_click(
-                                cx.listener(move |s, _, _, cx| s.set_cfg(|c| c.theme = theme, cx)),
-                            )
-                    })),
-            )
-            .child(self.interface_size(palette, cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(serif("Settings", 30., palette.ink))
-                    .when(!self.busy && !self.updates.installing(), |header| {
-                        header.child(
-                            palette
-                                .button("open-setup-wizard", "Setup wizard")
-                                .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
-                        )
-                    })
-                    .child(
-                        palette
-                            .button("back", "←  Back to Home")
-                            .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Home, cx))),
-                    ),
-            )
-            .child(general)
-            .child(appearance)
-            .when(self.layout_draft.is_none(), |settings| {
-                settings.child(self.artwork_options(appearance_columns, palette, cx))
-            })
-            .child(self.game_options(compact, palette, cx))
-            .child(self.update_settings(palette, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .items_center()
-                    .child(palette.link(
-                        "mog-station",
-                        "Mog Station ↗",
-                        "https://www.mogstation.com/",
-                    ))
-                    .child(palette.link(
-                        "support",
-                        "Square Enix support ↗",
-                        "https://support.na.square-enix.com/",
-                    ))
-                    .child(palette.link("community-settings", "Community ↗", COMMUNITY))
-                    .child(palette.link("store-settings", "Online Store ↗", STORE))
-                    .child(div().flex_1())
-                    .child(text("English (NA)", 11., palette.muted)),
-            )
-    }
 }
 
 fn center_status(center: &DataCenter, palette: &Palette) -> (String, u32) {
@@ -2082,7 +1920,7 @@ impl Launcher {
             Page::Character => return self.character_page(size, palette, cx),
             Page::Settings => (
                 ElementId::from("settings-scroll"),
-                self.settings(width - 48., compact, palette, cx),
+                self.settings(width - 48., palette, cx),
             ),
         };
         let content = div()

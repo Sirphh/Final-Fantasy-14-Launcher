@@ -2,10 +2,58 @@ use std::{cell::Cell, rc::Rc};
 
 use super::*;
 
+/// Widest that one column of settings gets. Longer rows pull a label and its
+/// control apart.
+pub(super) const COLUMN: f32 = 760.;
+/// Narrowest column that fits four choices in a row.
+const FOUR_ACROSS: f32 = 560.;
+
+/// The width of the settings in the given room, and whether they form two columns.
+pub(super) fn fit(room: f32) -> (f32, bool) {
+    if room < 2. * FOUR_ACROSS {
+        (room.min(COLUMN), false)
+    } else {
+        (room.min(news::WIDTH), true)
+    }
+}
+
 /// Arrow keys move the interface size by this many percent.
 const SIZE_STEP: u16 = 5;
 
 impl Palette {
+    /// An on/off setting. The whole row flips the switch.
+    pub(super) fn toggle(&self, label: &'static str, on: bool) -> Stateful<Div> {
+        let (track, edge, knob) = if on {
+            (self.play, self.play_edge, self.primary_ink)
+        } else {
+            (self.raised, self.rule, self.muted)
+        };
+        self.control(label)
+            // Room for the hover fill, without moving the text.
+            .mx(px(-8.))
+            .px(px(7.))
+            .min_h(px(36.))
+            .flex()
+            .items_center()
+            .gap_3()
+            .hover(|s| s.bg(rgb(self.hover)))
+            .child(text(label, 14., self.ink).flex_1().min_w(px(0.)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(38.))
+                    .h(px(22.))
+                    .p(px(3.))
+                    .flex()
+                    .when(on, |track| track.justify_end())
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(edge))
+                    .bg(rgb(track))
+                    .child(div().size(px(14.)).rounded_full().bg(rgb(knob))),
+            )
+    }
+
     /// A button that turns into a dimmed label while it has nothing to do.
     pub(super) fn button_if(
         &self,
@@ -24,7 +72,167 @@ impl Palette {
 }
 
 impl Launcher {
-    pub(super) fn interface_size(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn settings(&self, width: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let (width, split) = fit(width);
+        let column = if split { width / 2. } else { width };
+        let options = if column >= FOUR_ACROSS { 4 } else { 2 };
+        let stack = || div().min_w(px(0.)).flex().flex_col().gap_3();
+        let launcher = stack()
+            .child(self.general_settings(p, cx))
+            .child(self.appearance_settings(options, p, cx))
+            .when(self.layout_draft.is_none(), |stack| {
+                stack.child(self.artwork_options(options, p, cx))
+            })
+            .child(self.update_settings(p, cx));
+        let game = self.game_options(true, p, cx).min_w(px(0.));
+        let columns = if split {
+            div()
+                .flex()
+                .items_start()
+                .gap_3()
+                .child(launcher.flex_1())
+                .child(game.flex_1())
+        } else {
+            stack().child(launcher).child(game)
+        };
+        stack()
+            .w(px(width))
+            .mx_auto()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(serif("Settings", 30., p.ink))
+                    .when(!self.busy && !self.updates.installing(), |header| {
+                        header.child(
+                            p.button("open-setup-wizard", "Setup wizard")
+                                .on_click(cx.listener(|s, _, _, cx| s.reopen_setup(cx))),
+                        )
+                    }),
+            )
+            .child(columns)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .items_center()
+                    .child(p.link(
+                        "mog-station",
+                        "Mog Station ↗",
+                        "https://www.mogstation.com/",
+                    ))
+                    .child(p.link(
+                        "support",
+                        "Square Enix support ↗",
+                        "https://support.na.square-enix.com/",
+                    ))
+                    .child(p.link("community-settings", "Community ↗", COMMUNITY))
+                    .child(p.link("store-settings", "Online Store ↗", STORE))
+                    .child(div().flex_1())
+                    .child(text("English (NA)", 11., p.muted)),
+            )
+    }
+
+    fn general_settings(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let close = self.cfg.close_on_game_start;
+        let minimize = self.cfg.minimize_on_game_start;
+        let choice = |label, to: bool| {
+            p.pair(label, minimize == to)
+                .on_click(cx.listener(move |s, _, _, cx| {
+                    s.set_cfg(move |cfg| cfg.minimize_on_game_start = to, cx)
+                }))
+        };
+        let choices = div()
+            .w(px(240.))
+            .flex()
+            .gap_1()
+            .child(choice("Stay open", false))
+            .child(choice("Minimize", true));
+        p.card()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(serif("General", 22., p.ink))
+                    .child(self.report_button("report-settings", p, cx)),
+            )
+            .child(
+                p.toggle("Close launcher when game starts", close)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.set_cfg(|cfg| cfg.close_on_game_start = !cfg.close_on_game_start, cx)
+                    })),
+            )
+            .when(!close, |card| {
+                card.child(p.line()).child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text("When the game starts", 14., p.ink)
+                                .flex_1()
+                                .min_w(px(160.)),
+                        )
+                        .child(choices),
+                )
+            })
+            .when(!close && minimize, |card| {
+                card.child(p.line()).child(
+                    p.toggle("Restore on game exit", self.cfg.restore_on_game_exit)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.set_cfg(
+                                |cfg| cfg.restore_on_game_exit = !cfg.restore_on_game_exit,
+                                cx,
+                            )
+                        })),
+                )
+            })
+    }
+
+    fn appearance_settings(&self, columns: u16, p: &Palette, cx: &mut Context<Self>) -> Div {
+        p.card()
+            .child(serif("Appearance", 22., p.ink))
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(columns)
+                    .gap_2()
+                    .children(THEMES.map(|theme| {
+                        let preset = Palette::for_theme(theme);
+                        p.pair(preset.name, self.cfg.theme == theme)
+                            .gap_2()
+                            .child(p.dot(preset.primary_bottom))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.set_cfg(move |c| c.theme = theme, cx)
+                            }))
+                    })),
+            )
+            .child(p.line())
+            .child(self.interface_size(p, cx))
+            .child(p.line())
+            .child(
+                p.toggle(
+                    "Show primary character on Home",
+                    self.cfg.characters.show_on_home,
+                )
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.set_cfg(
+                        |cfg| cfg.characters.show_on_home = !cfg.characters.show_on_home,
+                        cx,
+                    )
+                })),
+            )
+    }
+
+    fn interface_size(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let at = self
             .size_drag
             .unwrap_or_else(|| zoom::position(self.cfg.interface_size));

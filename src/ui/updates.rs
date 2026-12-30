@@ -221,48 +221,35 @@ impl Launcher {
         let check = !self.offline && updates.can_check();
         palette
             .card()
-            .child(serif("Aethergate updates", 22., palette.ink))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(serif("Aethergate updates", 22., palette.ink))
+                    .child(palette.button_if(
+                        check,
+                        "check-aethergate",
+                        "Check for Updates",
+                        cx.listener(|s, _, _, cx| s.check_updates(cx)),
+                    )),
+            )
             .child(text(
                 format!("Running version {INSTALLED_VERSION}"),
                 14.,
                 palette.ink,
             ))
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        palette
-                            .pair(
-                                if self.cfg.automatic_update_checks {
-                                    "Check on startup · On"
-                                } else {
-                                    "Check on startup · Off"
-                                },
-                                self.cfg.automatic_update_checks,
-                            )
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.set_cfg(
-                                    |cfg| {
-                                        cfg.automatic_update_checks = !cfg.automatic_update_checks
-                                    },
-                                    cx,
-                                )
-                            })),
-                    )
-                    .child(if check {
-                        palette
-                            .button("check-aethergate", "Check for Updates")
-                            .on_click(cx.listener(|s, _, _, cx| s.check_updates(cx)))
-                    } else {
-                        palette
-                            .button("check-aethergate-disabled", "Check for Updates")
-                            .opacity(0.55)
-                            .tab_stop(false)
-                            .cursor_default()
-                    }),
+                palette
+                    .toggle("Check on startup", self.cfg.automatic_update_checks)
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.set_cfg(
+                            |cfg| cfg.automatic_update_checks = !cfg.automatic_update_checks,
+                            cx,
+                        )
+                    })),
             )
             .when(!status.is_empty(), |card| {
                 card.child(text(status, 13., color))

@@ -225,18 +225,21 @@ impl Launcher {
         let settings_locked =
             self.sign_in.is_some() && matches!(self.page, Page::Settings | Page::GameSettings);
         // Rows that stretch across a wide window are hard to follow.
-        let width = if self.page == Page::News {
-            l.content.min(news::WIDTH)
-        } else {
-            l.content
+        let (settings, split) = settings::fit(l.content);
+        let limit = match self.page {
+            Page::News => news::WIDTH,
+            Page::Settings | Page::GameSettings => settings,
+            Page::Manage => settings::COLUMN,
+            _ => l.content,
         };
+        let width = l.content.min(limit);
         let page = match self.page {
             Page::News => self.news_page(width, p, cx),
             Page::Patches => self.patch_page(p, cx),
             Page::Manage => self.manage_game(p, cx),
-            Page::GameSettings => self.game_options(l.content < 870., p, cx),
-            Page::Worlds => self.worlds_page(l.content, p, cx),
-            Page::Settings => self.settings(l.content, l.content < 870., p, cx),
+            Page::GameSettings => self.game_options(!split, p, cx),
+            Page::Worlds => self.worlds_page(width, p, cx),
+            Page::Settings => self.settings(width, p, cx),
             Page::Home | Page::Character => unreachable!(),
         };
         shell.child(
@@ -595,27 +598,11 @@ impl Launcher {
             )
             .when(!custom, |card| {
                 card.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(text("Rotate every 30 seconds", 13., palette.muted))
-                        .child(
-                            palette
-                                .button(
-                                    "rotate-artwork",
-                                    if self.cfg.rotate_artwork {
-                                        "Rotation on"
-                                    } else {
-                                        "Rotation off"
-                                    },
-                                )
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.set_cfg(|c| c.rotate_artwork = !c.rotate_artwork, cx)
-                                })),
-                        ),
+                    palette
+                        .toggle("Rotate every 30 seconds", self.cfg.rotate_artwork)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.set_cfg(|c| c.rotate_artwork = !c.rotate_artwork, cx)
+                        })),
                 )
             })
             .child(palette.line())
