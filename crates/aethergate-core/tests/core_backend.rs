@@ -690,6 +690,93 @@ fn async_play_and_setup_distinguish_handoff_exit_and_planning_failure() {
     );
 }
 
+/// Two launchers can both find no running game. Only the first may start one, and its
+/// claim must end with the attempt or with the launcher itself.
+#[cfg(unix)]
+#[test]
+fn only_one_launcher_starts_the_game_across_processes() {
+    use aethergate_core::launch::{self, Controller, Intent, Start};
+    use futures_lite::future::block_on;
+    use std::io::{BufRead, BufReader};
+
+    const NAME: &str = "only_one_launcher_starts_the_game_across_processes";
+    const HOLDER: &str = "FFXIV_CORE_TEST_HOLDER";
+    isolated(NAME, |root| {
+        let play = |controller: &mut Controller, cfg: &LauncherConfig| {
+            let request = controller.begin(cfg, Intent::Play).unwrap();
+            controller.accept(block_on(request))
+        };
+        let cfg = LauncherConfig {
+            steam_command: script(
+                root.join("bin/custom-steam"),
+                r#"printf x >> "$HOME/started"
+[ -e "$HOME/succeed" ] || exit 23"#,
+            ),
+            ..LauncherConfig::default()
+        };
+        if env::var_os(HOLDER).is_some() {
+            let mut controller = Controller::default();
+            assert!(matches!(play(&mut controller, &cfg), Start::External(_)));
+            println!("\nclaimed");
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            return;
+        }
+        let started = || fs::read(root.join("home/started")).map_or(0, |marks| marks.len());
+        cfg.save().unwrap();
+
+        let mut holder = Command::new(env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env(HOLDER, "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        BufReader::new(holder.stdout.take().unwrap())
+            .lines()
+            .find(|line| line.as_ref().unwrap() == "claimed")
+            .unwrap()
+            .unwrap();
+        let mut second = Controller::default();
+        for _ in 0..2 {
+            assert!(matches!(play(&mut second, &cfg), Start::StartingElsewhere));
+            assert!(!second.blocks_play());
+        }
+        let refused = launch::quick_launch().unwrap_err();
+        assert!(refused.contains("Another Aethergate launcher"), "{refused}");
+        assert_eq!(started(), 0);
+
+        // A crashed launcher cannot keep Play blocked.
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        let Start::External(launcher) = play(&mut second, &cfg) else {
+            panic!("the claim outlived its launcher");
+        };
+        let mut third = Controller::default();
+        assert!(matches!(play(&mut third, &cfg), Start::StartingElsewhere));
+        // The failed launch releases it as well.
+        let events = launcher.start();
+        while let Ok(event) = events.recv_blocking() {
+            second.apply_external(&event);
+        }
+        assert_eq!(started(), 1);
+        assert!(launch::quick_launch().unwrap_err().contains("23"));
+        assert_eq!(started(), 2);
+
+        // Steam returned at once, but the game may still be on its way.
+        fs::write(root.join("home/succeed"), "").unwrap();
+        let mut third = Controller::default();
+        let Start::External(launcher) = play(&mut third, &cfg) else {
+            panic!("the failed --launch kept its claim");
+        };
+        let events = launcher.start();
+        while let Ok(event) = events.recv_blocking() {
+            third.apply_external(&event);
+        }
+        assert!(matches!(play(&mut second, &cfg), Start::StartingElsewhere));
+        drop(third);
+        assert!(matches!(play(&mut second, &cfg), Start::External(_)));
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn integrated_play_streams_prompts_patching_and_exit_without_a_ui() {

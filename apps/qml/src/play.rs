@@ -141,6 +141,9 @@ impl Model {
                         Start::Unconfirmed => {
                             m.status("Could not check for a running game. Try again.", true)
                         }
+                        Start::StartingElsewhere => {
+                            m.status("Another Aethergate launcher is starting the game.", false)
+                        }
                         Start::External(launcher) => m.external(launcher),
                         #[cfg(unix)]
                         Start::Integrated(events) => m.sign_in(events),

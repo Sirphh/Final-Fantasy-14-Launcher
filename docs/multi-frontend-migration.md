@@ -215,8 +215,8 @@ These ran on x86-64 Linux on 2026-12-30, on `test/multi-frontend`. Every check p
 | Check | Result |
 | --- | --- |
 | `check.sh lint`, `core`, `gpui` and `qml`, with ShellCheck and actionlint | Passed. actionlint reports one informational note about literal backticks. |
-| `cargo test --locked` (core and GPUI) | **123 passed, 2 ignored** |
-| `cargo test --locked --no-default-features` | **111 passed, 2 ignored** |
+| `cargo test --locked` (core and GPUI) | **126 passed, 2 ignored** |
+| `cargo test --locked --no-default-features` | **114 passed, 2 ignored** |
 | `cargo test --locked -p aethergate-qml` | **11 passed, 1 ignored** |
 | The three opt-in network tests, run separately | Passed, including a real AppImage download and replacement |
 | Core unit tests, 300 runs, and the concurrent settings test, 1,500 runs | No failures |
@@ -236,6 +236,7 @@ The review fixed these defects. Each code fix has a regression test.
 | Starting a companion right after installing it could fail with `Text file busy`. | Retry for up to half a second. |
 | A launcher could report valid settings as unreadable while the other one created the file. | Read the file again. |
 | An empty or relative `XDG_CONFIG_HOME` made settings depend on the working directory. An empty `XDG_DATA_HOME` blocked the companion install. | Treat both as unset. |
+| Two launchers could both find no running game and each start one. | Hold a lock while starting the game. |
 | Removing the frontend that installed the Steam bridge left setup unable to repair it. A broken AppImage bridge was reported as ready. | Report it as missing and link the current frontend. |
 | `serde_json`, `zbus` and `zvariant` had published security advisories. | Update to the fixed versions. |
 | The documented package list lacked `file`, which the AppImage step needs. | List every tool. |
@@ -333,7 +334,7 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 - **QML differs from GPUI in two ways.** It uses the desktop's own window frame rather than GPUI's title bar. Qt also cannot guarantee that every temporary credential string is erased from memory.
 - **Real systems still need verification for GPUI.** Cross-target linting does not exercise native Windows startup, resources, file dialogs, process tracking or launch routes. On Windows build with `cargo build --locked --release`. Run the [offline smoke script](../.github/scripts/test-windows.ps1) in a disposable PowerShell 7 session with `RUNNER_TEMP` set to a temporary directory. Pass `-Executable` with the absolute path to `target/release/ffxiv-native-launcher.exe`. Exercise Steam, Square Enix and XIVLauncher separately.
 - **The GPUI integration runs used stubs.** On disposable installations verify native Steam/XLM and Flatpak routes, Wine prefixes, the real keyring, sign-in and MFA, game patching, bridge transfer, game exit, close/minimize/restore and packaged AppImage replacement and rollback. The live download used a test target. Restricted process visibility can limit duplicate-game detection.
-- **Use one launcher at a time.** The frontends share settings, setup state and caches, and each controller owns one launcher. Settings, caches and AppImage replacement are safe with several launchers open, and the companion lock protects integrated sessions. A launcher holding older settings refuses to save until it is reopened. Two external launches started at the same moment are not coordinated.
+- **A launcher holding older settings refuses to save** until it is reopened. Otherwise both frontends can be open together. [Coordination between launchers](shared-core.md#coordination-between-launchers) lists what protects each operation.
 - **Cargo reports a future incompatibility** in transitive `proc-macro-error2 2.0.1`. Clippy passed with warnings denied. Review this with the next GPUI dependency update.
 
 ## Remaining work
@@ -344,7 +345,6 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
 5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list.
 6. **Check accessibility** with a screen reader.
-7. **Decide on simultaneous clients.** Settings are tested with several processes creating and editing one file. External Play still needs a cross-process policy before running both frontends at once can be recommended.
 
 ## Commit history
 

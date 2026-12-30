@@ -1,4 +1,5 @@
 //! Play preflight, external launcher lifetime and display-free quick launch.
+mod claim;
 mod controller;
 use crate::{
     CommandSpec, Edition, LaunchMode, LauncherConfig, build_command,
@@ -8,8 +9,9 @@ use crate::{
 };
 use async_channel::Receiver;
 use blocking::unblock;
+use claim::Claim;
 pub use controller::{Controller, Intent, Prepared, Start};
-use std::{io, process::ExitStatus, time::Instant};
+use std::{io, process::ExitStatus, sync::mpsc::RecvTimeoutError, time::Instant};
 
 /// The selected route is a snapshot. Retrying Steam must use the same external
 /// settings even if the original attempt was an integrated fallback.
@@ -109,10 +111,7 @@ impl External {
                     return;
                 }
             };
-            let handoff = self.play.map(|edition| match edition {
-                Edition::Steam => Session::WaitingForFfxiv(Instant::now()),
-                Edition::Windows => Session::HandedOff(self.label, Instant::now()),
-            });
+            let handoff = self.play.map(|edition| handoff(edition, self.label));
             let _ = tx.send_blocking(LaunchEvent::Started { handoff });
             let _ = tx.send_blocking(LaunchEvent::Exited {
                 handoff,
@@ -136,18 +135,41 @@ pub async fn open_steam(config: LauncherConfig) -> Result<(), String> {
 
 /// Blocking CLI entry point. Always hand off externally, even for integrated routes.
 pub fn quick_launch() -> Result<(), String> {
+    let claim = Claim::acquire()
+        .ok_or("Another Aethergate launcher is starting the game. No new launcher started.")?;
     if let Observation::Found(..) = game_process::observe(None) {
         return Err("FINAL FANTASY XIV is already running. No new launcher started.".into());
     }
     let config = LauncherConfig::try_load()?;
-    let code = build_command(&config, play_mode(&config))?
-        .spawn()?
-        .wait()
-        .map_err(|e| e.to_string())?;
+    let mode = play_mode(&config);
+    let mut child = build_command(&config, mode)?.spawn()?;
+    let mut session = handoff(config.edition, launcher_label(&config, mode));
+    // Apply the same waiting period as a window. Steam can keep running for hours.
+    let (running, ended) = std::sync::mpsc::channel::<()>();
+    let waiting = std::thread::spawn(move || {
+        while session.blocks_play()
+            && !session.running()
+            && ended.recv_timeout(session.interval()) == Err(RecvTimeoutError::Timeout)
+        {
+            session.observe(game_process::observe(None), false);
+        }
+        drop(claim);
+    });
+    let result = child.wait();
+    drop(running);
+    let _ = waiting.join();
+    let code = result.map_err(|e| e.to_string())?;
     if code.success() {
         Ok(())
     } else {
         Err(format!("Launcher exited with {code}"))
+    }
+}
+
+fn handoff(edition: Edition, label: &'static str) -> Session {
+    match edition {
+        Edition::Steam => Session::WaitingForFfxiv(Instant::now()),
+        Edition::Windows => Session::HandedOff(label, Instant::now()),
     }
 }
 

@@ -65,7 +65,7 @@ The location remains `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` or `~/
 
 Use one [`launch::Controller`](../crates/aethergate-core/src/launch/controller.rs) per launcher. It owns the session, last diagnostic stage, Steam retry, external fallback, companion sender, and window policy. The frontend owns timers, prompt widgets, focus, attempt IDs, and displaying or applying the results. The lower-level `Session`, `launch::prepare` and `integrated::start` APIs remain available.
 
-1. Guard Play against pending settings, wizard operations and launcher replacement. `begin(&config, Intent::Play)` claims Play immediately and returns an optional future. Await the accepted request exactly once, then pass the result to the same controller's `accept`. Stop on `Start::AlreadyRunning` or `Start::Unconfirmed`. The controller handles passive attachment, retry checks and route selection.
+1. Guard Play against pending settings, wizard operations and launcher replacement. `begin(&config, Intent::Play)` claims Play immediately and returns an optional future. Await the accepted request exactly once, then pass the result to the same controller's `accept`. Stop on `Start::AlreadyRunning`, `Start::Unconfirmed` or `Start::StartingElsewhere`. The controller handles passive attachment, retry checks and route selection.
 2. For `Start::External(launcher)`, call `launcher.start()`. Pass each event by reference to `apply_external` before displaying it. Ignore an event if that returns false. An exit can belong to an older handoff. The worker waits for the child even if the receiver drops. For a tool or installer, call `begin_tool()` before starting `External::setup` or `configure_companion`, then drain the same events. Use `route(&config)` for the active Steam selection and `launch::open_steam` to open the library without another Play.
 3. On Linux, `Start::Integrated(events)` already has a running worker. Pass each successful update to `companion`. Ignore rejected prompts. Validate inputs with `Response::valid_account` and `valid_otp`, then use `respond` with the original prompt ID and zeroizing buffers. Offer `Response::Cancel` while `can_cancel()` is true. Use `integrated::PatchProgress::new` for patch metrics and `Failure::message` for protocol errors. After draining, call `finish_sign_in(false)` for a terminal event or `finish_sign_in(true)` on a transport error. Ignore callbacks from superseded attempts. Offer `Intent::ExternalFallback` only when `can_fallback()` and Play is available. This leaves saved integrated sign-in intact.
 4. Snapshot `controller.session()` and run `game_process::observe(snapshot.process())` on a worker at `snapshot.interval()`. Pass both values to `controller.observe`. It rejects stale scans and protects preflight and spawn. Clear transient sign-in widgets when a tracked process exits. Call `window_action(&config, can_close)` after state changes and apply any returned action on the UI thread. Defer closure during wizard work, settings writes and updates. Cancellation, failed Steam transfer and passive discovery never arm automatic close.
@@ -81,11 +81,24 @@ Keep raw credentials, OTPs, upstream responses, command arguments and arbitrary 
 - Offline mode pauses public network requests and launcher update checks. It still allows cached content and explicit Play. Use `bulletin::Feed::begin` and `finish` around a worker call to `bulletin::fetch`. Only fetch thumbnails for the returned story batch. Check `is_current` before displaying them. Use `WorldFeed::refresh_due`, `begin`, `finish` and `canonical_name` for refresh timing, last-known status and character searches.
 - Run `character::Service::run` on a worker and drain updates concurrently. `run_with_images` and `Promotions::map_art` can convert pixels on workers. GPUI performs its own BGRA swap.
 
+### Coordination between launchers
+
+These rules hold between two windows, `--launch` and both frontends.
+
+| Shared resource | Protection |
+| --- | --- |
+| Starting the game | The controller and `quick_launch` hold a system lock on `play.lock` in the cache directory from before the game check until the game is found, the attempt fails or its waiting period ends. Another launcher reports that the game is starting and stays usable. The system releases the lock if a launcher crashes. If the cache directory cannot hold a lock, Play continues without it. |
+| Settings | `.config.lock` serializes writers, and a checked save refuses a stale snapshot. Readers always see a complete file. A launcher with older settings must be reopened before it can save. |
+| Caches | Each file is replaced atomically. |
+| Companion and Steam components | Every install uses a new private directory, and links and hooks are never overwritten while they work. A second install at the same moment reports an error. |
+| Integrated sign-in | The game start lock above, and the companion's own exclusive lock. |
+| AppImage update | Both files are locked and compared with the verified originals before an atomic exchange. Each frontend replaces only its own file. |
+
 ### Qt Quick adapter and distribution
 
 The [CXX-Qt adapter](../apps/qml/src/bridge.rs) owns the Rust model on the Qt thread. It consumes launch and update events on workers and posts changes through the QObject thread handle. Setup, content and session operations use revisions or snapshots to reject late results. QML gets presentation state and one-shot effects. Account and OTP responses bypass published properties.
 
-Use the [frontend-specific identity APIs](qml-identity.md) for package selection, AppImage shortcuts, reports and the Steam bridge. The Qt wizard calls `Request::install_for_qml` after approval. Existing `install`, `Installation::detect` and `for_gpui` keep their GPUI identities. Both clients share the same settings and companion protocol. Use one launcher at a time for external Play, companion installation and updates. Each controller coordinates one launcher, and the companion lock covers integrated sign-in.
+Use the [frontend-specific identity APIs](qml-identity.md) for package selection, AppImage shortcuts, reports and the Steam bridge. The Qt wizard calls `Request::install_for_qml` after approval. Existing `install`, `Installation::detect` and `for_gpui` keep their GPUI identities. Both clients share the same settings and companion protocol. Several launchers can be open at once. [Coordination between launchers](#coordination-between-launchers) lists what protects each operation.
 
 ## Frontend migration checklist
 
@@ -95,6 +108,6 @@ Use the [frontend-specific identity APIs](qml-identity.md) for package selection
 - [x] Add an explicit QML package with inherited version, local Qt dependencies, session and update handling, and isolated Qt tests.
 - [x] Separate package and desktop identities, binary paths, asset selection and shortcut repair. Test cross-frontend rejection.
 - [x] Build separate, coexisting packages for both frontends and check their names against the updater.
-- [ ] Before promoting QML from experimental, complete the [manual platform and real-service checks](../apps/qml/README.md#manual-verification-before-distribution). Concurrent external Play needs separate arbitration before simultaneous clients can be supported.
+- [ ] Before promoting QML from experimental, complete the [manual platform and real-service checks](../apps/qml/README.md#manual-verification-before-distribution).
 
 Run the [local checks](../README.md#local-checks) plus `python3 .github/scripts/release.py check` and `python3 -B -m unittest discover -s .github/scripts`. The release script expects explicit member directories, inherited versions and one matching local lock entry per member. Keep the vendored [xattr override](../vendor/README.md) at the workspace root.

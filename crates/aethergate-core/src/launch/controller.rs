@@ -1,6 +1,6 @@
 //! One owner per launcher. Keep retry snapshots, process observations and
 //! companion responses together so every frontend applies the same policy.
-use super::{External, LaunchEvent, Play, prepare};
+use super::{Claim, External, LaunchEvent, Play, prepare};
 #[cfg(unix)]
 use crate::integrated::{self, Event, SignInEvent};
 use crate::{
@@ -17,6 +17,8 @@ pub enum Intent {
 }
 
 pub struct Prepared {
+    claim: Option<Claim>,
+    fallback: Option<LauncherConfig>,
     retry: bool,
     observation: Observation,
     route: Play,
@@ -25,6 +27,8 @@ pub struct Prepared {
 pub enum Start {
     AlreadyRunning,
     Unconfirmed,
+    /// Another launcher holds the claim. Play stays available for another attempt.
+    StartingElsewhere,
     External(External),
     #[cfg(unix)]
     Integrated(async_channel::Receiver<Result<SignInEvent, String>>),
@@ -55,6 +59,7 @@ pub struct Controller {
     fallback: Option<LauncherConfig>,
     conversation: Option<Conversation>,
     tool: bool,
+    claim: Option<Claim>,
 }
 
 impl Default for Controller {
@@ -67,6 +72,7 @@ impl Default for Controller {
             fallback: None,
             conversation: None,
             tool: false,
+            claim: None,
         }
     }
 }
@@ -122,12 +128,15 @@ impl Controller {
         if self.blocks_play() {
             return None;
         }
-        let config = match intent {
-            Intent::Play => self.route(saved).clone(),
+        // An earlier handoff can expire between two observations. Never wait for ourselves.
+        self.claim = None;
+        let (config, fallback) = match intent {
+            Intent::Play => (self.route(saved).clone(), None),
             Intent::ExternalFallback => {
-                let mut config = self.fallback.take()?;
+                let saved = self.fallback.take()?;
+                let mut config = saved.clone();
                 config.integrated_login = false;
-                config
+                (config, Some(saved))
             }
         };
         let retry = self.session == Session::SteamUnconfirmed;
@@ -135,8 +144,12 @@ impl Controller {
         self.session = Session::StartingLauncher;
         self.last_stage = self.session;
         Some(async move {
+            // Claim Play before looking for a game, or two launchers could both find none.
+            let claim = blocking::unblock(Claim::acquire).await;
             let (observation, route) = prepare(config).await;
             Prepared {
+                claim,
+                fallback,
                 retry,
                 observation,
                 route,
@@ -154,6 +167,16 @@ impl Controller {
                 Start::Unconfirmed
             };
         }
+        let Some(claim) = prepared.claim else {
+            self.session = if prepared.retry {
+                Session::SteamUnconfirmed
+            } else {
+                Session::Ready
+            };
+            self.fallback = prepared.fallback;
+            return Start::StartingElsewhere;
+        };
+        self.claim = Some(claim);
         match prepared.route {
             Play::External {
                 launcher,
@@ -175,11 +198,20 @@ impl Controller {
         }
     }
 
+    /// Let other launchers start the game once this attempt no longer blocks Play here,
+    /// or the running game is there for them to find.
+    fn release_claim(&mut self) {
+        if self.session.running() || !self.blocks_play() {
+            self.claim = None;
+        }
+    }
+
     /// Setup commands hold the busy state until exit, without a Play handoff.
     pub fn begin_tool(&mut self) -> bool {
         if self.blocks_play() {
             return false;
         }
+        self.claim = None;
         self.tool = true;
         true
     }
@@ -187,6 +219,12 @@ impl Controller {
     /// False means the event belongs to an obsolete handoff. Don't replace
     /// current diagnostics or clear a newer operation's busy state.
     pub fn apply_external(&mut self, event: &LaunchEvent) -> bool {
+        let applied = self.external_event(event);
+        self.release_claim();
+        applied
+    }
+
+    fn external_event(&mut self, event: &LaunchEvent) -> bool {
         match event {
             LaunchEvent::Failed(_) if self.tool => self.tool = false,
             LaunchEvent::Failed(_) | LaunchEvent::Started { handoff: Some(_) }
@@ -232,6 +270,7 @@ impl Controller {
         if snapshot.running() && matches!(self.session, Session::Exited(_)) {
             self.conversation = None;
         }
+        self.release_claim();
         true
     }
 
@@ -304,6 +343,7 @@ impl Controller {
         if update.event == Event::GameStarted && !cancelling && !update.steam_handoff_failed {
             self.policy.game_started();
         }
+        self.release_claim();
         true
     }
 
@@ -318,6 +358,7 @@ impl Controller {
         if self.session == Session::Failed {
             self.fallback = Some(conversation.config);
         }
+        self.release_claim();
     }
 }
 
@@ -338,6 +379,8 @@ mod tests {
     fn external(retry: bool, observation: Observation) -> Prepared {
         let cfg = LauncherConfig::default();
         Prepared {
+            claim: Some(Claim::unlocked()),
+            fallback: None,
             retry,
             observation,
             route: Play::External {
@@ -413,6 +456,48 @@ mod tests {
         controller.settings_saved(true);
         assert_eq!(controller.session(), Session::Ready);
         assert_eq!(controller.route(&saved), &saved);
+    }
+
+    #[test]
+    fn an_expired_handoff_never_blocks_its_own_launcher() {
+        let cfg = LauncherConfig::default();
+        let started = Instant::now().checked_sub(Duration::from_secs(4)).unwrap();
+        let expired = || Controller {
+            session: Session::HandedOff("XIVLauncher.Core", started),
+            claim: Some(Claim::unlocked()),
+            ..Controller::default()
+        };
+        let mut controller = expired();
+        assert!(controller.begin(&cfg, Intent::Play).is_some());
+        assert!(controller.claim.is_none());
+        let mut controller = expired();
+        assert!(controller.begin_tool());
+        assert!(controller.claim.is_none());
+    }
+
+    #[test]
+    fn a_refused_fallback_can_be_tried_again() {
+        let cfg = LauncherConfig {
+            integrated_login: true,
+            ..Default::default()
+        };
+        let mut controller = Controller {
+            session: Session::Failed,
+            fallback: Some(cfg.clone()),
+            ..Controller::default()
+        };
+        assert!(controller.begin(&cfg, Intent::ExternalFallback).is_some());
+        assert!(!controller.can_fallback());
+        let refused = Prepared {
+            claim: None,
+            fallback: Some(cfg),
+            ..external(false, Observation::Absent)
+        };
+        assert!(matches!(
+            controller.accept(refused),
+            Start::StartingElsewhere
+        ));
+        assert!(controller.can_fallback() && !controller.blocks_play());
     }
 
     #[test]

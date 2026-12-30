@@ -33,6 +33,5 @@ setup reports the bridge as missing and links the current frontend.
 Configure or install components from one frontend at a time.
 
 Settings use checked saves against the same snapshot with no new TOML keys.
-The session controller owns one launcher, and the companion owns its existing
-exclusive sign-in lock. Simultaneous external Play requests from two processes
-are not serialized. Use one active launcher for Play and setup.
+Only one launcher can start the game at a time. See
+[coordination between launchers](shared-core.md#coordination-between-launchers).

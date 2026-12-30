@@ -86,9 +86,9 @@ XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
 
 This redirects launcher writes. It still allows discovery of real games,
 Steam and Wine installations. Use the automated tests below for isolated
-Play and installer fixtures. Use one launcher at a time for Play, setup and
-updates. Checked saves detect settings conflicts. External Play has no
-cross-process lock.
+Play and installer fixtures. Both frontends can be open together. Only one can
+start the game at a time, and checked saves detect settings conflicts. See
+[coordination between launchers](../../docs/shared-core.md#coordination-between-launchers).
 
 ## What owns each operation
 

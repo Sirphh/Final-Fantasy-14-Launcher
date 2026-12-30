@@ -14,7 +14,7 @@ Aethergate has one version and one GitHub release for two frontends. Each fronte
 
 The GPUI names predate the second frontend. Released launchers look for exactly these files, so they have no `GPUI` label. Do not rename them.
 
-The packages own no common files. Install both, update either one, or remove either one. They share settings, setup state and caches, so use one launcher at a time for Play, setup and updates.
+The packages own no common files. Install both, update either one, or remove either one. They share settings, setup state and caches, and [can be open together](shared-core.md#coordination-between-launchers).
 
 ## Updater contract
 

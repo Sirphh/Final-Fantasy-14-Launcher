@@ -578,6 +578,11 @@ impl Launcher {
                 Start::Unconfirmed => {
                     view.status("Couldn’t check for a running game. Try again.", true, cx)
                 }
+                Start::StartingElsewhere => view.status(
+                    "Another Aethergate launcher is starting the game.",
+                    false,
+                    cx,
+                ),
                 Start::External(launcher) => view.launch_planned(launcher, cx),
                 #[cfg(unix)]
                 Start::Integrated(events) => view.start_sign_in(events, cx),
