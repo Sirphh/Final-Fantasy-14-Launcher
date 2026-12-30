@@ -15,13 +15,17 @@ PageScroll {
     Component.onCompleted: App.send("content.open")
     onSelectedIdChanged: removing = ""
     onSearchingChanged: removing = ""
-    Keys.onEscapePressed: event => {
-        if (removing)
-            removing = ""
-        else if (searching && selectedId)
-            App.send("content.open")
-        else
-            event.accepted = false
+    Shortcut {
+        sequence: "Escape"
+        enabled: !App.state.play.prompt
+        onActivated: {
+            if (page.removing)
+                page.removing = ""
+            else if (page.searching && page.selectedId)
+                App.send("content.open")
+            else
+                App.go("Home")
+        }
     }
 
     function search() {

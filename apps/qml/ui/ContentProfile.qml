@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -10,7 +11,19 @@ ColumnLayout {
     readonly property var history: details.history || ({})
     property string section: "Overview"
     property string category: "Combat"
+    property string achievementFilter: ""
+    readonly property var recent: (history.recent || []).filter(entry =>
+        !achievementFilter || entry.category === achievementFilter)
+    readonly property var groups: (details.roles || []).filter(role => role.category === category)
     property int selectedSlot: -1
+    component Progress: ProgressBar {
+        required property var counts
+        Layout.fillWidth: true
+        visible: counts?.[1] > 0
+        to: counts?.[1] || 1
+        value: counts?.[0] || 0
+        palette.highlight: App.theme.accent
+    }
     readonly property var item: details.equipment?.[selectedSlot]
     spacing: 14
     function pair(p) {
@@ -168,12 +181,15 @@ ColumnLayout {
                 }
             }
         }
+        SetupText {
+            visible: !profile.details.jobNotice && !profile.groups.length
+            text: "No job levels available in this category."
+        }
         Repeater {
-            model: profile.details.roles || []
+            model: profile.groups
             ColumnLayout {
                 id: role
                 required property var modelData
-                visible: modelData.category === profile.category
                 SetupText { text: role.modelData.name; color: App.theme.accent; size: 16; font.weight: Font.DemiBold }
                 Repeater {
                     model: role.modelData.jobs
@@ -181,7 +197,11 @@ ColumnLayout {
                         id: job
                         required property var modelData
                         Image { source: job.modelData.image; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
-                        SetupText { text: job.modelData.name; muted: false }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            SetupText { text: job.modelData.name; muted: false }
+                            Progress { counts: job.modelData.experience; Accessible.name: job.modelData.name + " EXP" }
+                        }
                         LabelText { text: profile.pair(job.modelData.experience); muted: true; size: 12 }
                         LabelText { text: "Lv. " + (job.modelData.level || "–") }
                     }
@@ -196,18 +216,38 @@ ColumnLayout {
                 + " completed   ·   " + (profile.history.points ?? "–") + " points"
             color: App.theme.link
         }
-        Repeater {
-            model: profile.history.categories || []
-            RowLayout {
-                id: categoryRow
-                required property var modelData
-                SetupText { text: categoryRow.modelData.name; muted: false }
-                LabelText { text: profile.pair(categoryRow.modelData.progress); muted: true }
+        Progress { counts: profile.history.progress; Accessible.name: "Achievement progress" }
+        SetupText {
+            visible: !profile.history.notice
+            text: "Recent achievements"
+            size: 17
+            color: App.theme.accent
+        }
+        Flow {
+            visible: !!profile.history.categories?.length
+            Layout.fillWidth: true
+            spacing: 6
+            ActionButton {
+                text: "All"
+                selected: !profile.achievementFilter
+                onClicked: profile.achievementFilter = ""
+            }
+            Repeater {
+                model: profile.history.categories || []
+                ActionButton {
+                    required property var modelData
+                    text: modelData.name + (modelData.progress ? "  ·  " + profile.pair(modelData.progress) : "")
+                    selected: profile.achievementFilter === modelData.name
+                    onClicked: profile.achievementFilter = modelData.name
+                }
             }
         }
-        SetupText { visible: !!profile.history.recent?.length; text: "Recent achievements"; size: 17; color: App.theme.accent }
+        SetupText {
+            visible: !profile.history.notice && !profile.recent.length
+            text: "No recent achievements listed for this category."
+        }
         Repeater {
-            model: profile.history.recent || []
+            model: profile.recent
             ColumnLayout {
                 id: achievement
                 required property var modelData

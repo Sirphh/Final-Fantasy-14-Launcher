@@ -17,6 +17,7 @@ QtObject {
     readonly property bool error: state.error
     readonly property string message: state.message
     readonly property bool wizard: setup.open
+    readonly property int homeRailWidth: 780
     property string page: "Home"
     property int draft: 0
     signal pick(string action, bool folder)

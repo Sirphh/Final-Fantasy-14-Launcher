@@ -17,8 +17,8 @@ Popup {
     visible: !!prompt
     background: Card { }
     function clearFields() {
-        username.clear()
-        secret.clear()
+        username.text = ""
+        secret.text = ""
     }
     function submit() {
         if (Backend.submit(username.text, secret.text, useOtp.checked, trial.checked))

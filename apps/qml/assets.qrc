@@ -1,9 +1,7 @@
 <RCC>
   <qresource prefix="/art">
     <file alias="crystal.png">../../assets/crystal.png</file>
-    <file alias="realm.png">../../assets/realm.png</file>
     <file alias="logo.png">../../assets/artwork/ffxiv-online.png</file>
-    <file alias="dawntrail.png">../../assets/artwork/dawntrail.png</file>
     <file alias="pictomancer.jpg">../../assets/artwork/pictomancer.jpg</file>
     <file alias="crossroads.jpg">../../assets/artwork/dawntrail.jpg</file>
     <file alias="Endwalker.jpg">../../assets/artwork/endwalker.jpg</file>

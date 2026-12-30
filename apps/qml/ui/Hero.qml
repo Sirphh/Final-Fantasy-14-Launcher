@@ -34,11 +34,15 @@ Rectangle {
     // image is ready, then let the scene graph animate just the opacity.
     property int front: 0
     onPictureChanged: Qt.callLater(showSlide)
-    Component.onCompleted: showSlide()
+    Component.onCompleted: first.source = picture
     function showSlide() {
         const next = front === 0 ? back : first
-        if (!next || !picture || next.source.toString() === picture) return
-        next.source = picture
+        const current = front === 0 ? first : back
+        if (!next || !picture || current.source.toString() === picture) return
+        if (next.source.toString() !== picture)
+            next.source = picture
+        else if (next.status === Image.Ready)
+            front = next.number
     }
     component Layer: Image {
         required property int number

@@ -6,7 +6,12 @@ import QtQuick.Layouts
 PageScroll {
     id: page
     readonly property var stories: App.content.stories
-    readonly property var features: App.content.features
+    readonly property var events: {
+        const items = App.content.features.filter(item => item.category === "EVENT" && item.image)
+        // Keep one seasonal event below the expansion tile.
+        return items.length === 1 ? [null, items[0]] : items
+    }
+    readonly property bool noRail: Window.width < App.homeRailWidth
     readonly property bool compact: availableWidth < 655
     readonly property int count: Math.max(3, Math.min(7,Math.floor((height * 0.46 - 85) / 42)))
     ColumnLayout {
@@ -32,12 +37,19 @@ PageScroll {
             Layout.preferredHeight: Math.max(232, Math.min(page.height * (App.draft === 2 ? 0.36 : 0.56), page.width * 0.59, 590))
         }
         RowLayout {
-            visible: App.draft === 1 || App.draft === 3 || page.width < 650
+            visible: App.draft === 1 || App.draft === 3 || page.noRail
             Layout.fillWidth: true
             Layout.margins: 12
             ActionButton { text: "Manage game"; onClicked: App.go("Manage") }
             ActionButton { text: "Game settings"; onClicked: App.go("GameSettings") }
-            PlayButton { visible: App.state.drafts && App.draft !== 0 }
+            ActionButton {
+                visible: page.noRail && !!App.content.primary
+                enabled: !App.state.play.active
+                Layout.maximumWidth: 214
+                text: App.content.primary?.name || ""
+                onClicked: { App.send("content.select", App.content.primary.id); App.go("Character") }
+            }
+            PlayButton { visible: !page.noRail && App.state.drafts && App.draft !== 0 }
         }
         GridLayout {
             Layout.fillWidth: true
@@ -97,7 +109,8 @@ PageScroll {
                     ActionButton { text: "Patch notes"; onClicked: App.go("Patches") }
                 }
                 ActionButton {
-                    visible: !!App.cfg.pinnedWorld && page.compact
+                    visible: !!App.cfg.pinnedWorld && page.noRail
+                    Layout.fillWidth: true
                     text: App.cfg.pinnedWorld + " · " + App.content.pinned
                     onClicked: { App.send("content.revealPin"); App.go("Worlds") }
                 }
@@ -113,17 +126,19 @@ PageScroll {
                     AbstractButton {
                         id: tile
                         required property int index
-                        readonly property var feature: page.features[index]
+                        readonly property var feature: page.events[index]
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: Math.max(98, Math.min(165,(page.height * 0.44 - 62) / 2))
                         clip: true
                         hoverEnabled: true
                         Accessible.name: caption.text
-                        onClicked: Qt.openUrlExternally(feature?.url || (index ? "https://na.finalfantasyxiv.com/lodestone/community/" : "https://na.finalfantasyxiv.com/game_manual/"))
+                        onClicked: Qt.openUrlExternally(feature?.url || (index ? "https://na.finalfantasyxiv.com/jobguide/pictomancer/" : "https://na.finalfantasyxiv.com/dawntrail/patch_7_1/"))
                         Image {
                             anchors.fill: parent
-                            source: tile.feature?.image || (tile.index ? "qrc:/art/crossroads.jpg" : "qrc:/art/pictomancer.jpg")
+                            source: tile.feature?.image || (tile.index ? "qrc:/art/pictomancer.jpg" : "qrc:/art/crossroads.jpg")
+                            sourceClipRect: !tile.feature && !tile.index ? Qt.rect(1250, 0, 1310, 740) : Qt.rect(0, 0, 0, 0)
+                            horizontalAlignment: Image.AlignRight
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             scale: tile.hovered || tile.visualFocus ? 1.055 : 1
@@ -144,10 +159,10 @@ PageScroll {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 30
                             spacing: 6
-                            LabelText { text: tile.feature?.category || "LODESTONE"; size: 11; font.letterSpacing: 1.6; color: "#c4e6ff" }
+                            LabelText { text: tile.feature?.category || (tile.index ? "JOB GUIDE" : "PATCH 7.1"); size: 11; font.letterSpacing: 1.6; color: "#c4e6ff" }
                             LabelText {
                                 id: caption
-                                text: tile.feature?.title || (tile.index ? "Community" : "Game guide")
+                                text: tile.feature?.title || (tile.index ? "Pictomancer" : "Crossroads")
                                 font.family: "serif"
                                 font.weight: Font.DemiBold
                                 size: width > 268 ? 20 : 17

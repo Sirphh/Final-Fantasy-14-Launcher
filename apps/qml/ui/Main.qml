@@ -26,7 +26,7 @@ ApplicationWindow {
     palette.highlightedText: App.theme.ink
     property bool allowClose: false
     property string pickerAction
-    readonly property bool rail: !App.wizard && (width >= 920 || (App.page === "Home" && width >= 780))
+    readonly property bool rail: !App.wizard && (width >= 920 || (App.page === "Home" && width >= App.homeRailWidth))
     readonly property bool prompt: !!App.state.play.prompt
     onClosing: event => {
         if (!allowClose) {
@@ -68,9 +68,10 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !window.prompt
+        enabled: !window.prompt && (App.wizard || App.page !== "Character")
         onActivated: {
             if (App.wizard) App.send("setup.dismiss")
+            else if (App.state.cancel) App.send("cancel")
             else App.go("Home")
         }
     }

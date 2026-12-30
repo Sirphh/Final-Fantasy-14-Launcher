@@ -9,11 +9,13 @@ Rectangle {
         anchors.centerIn: parent
         width: parent.width - 28
         RowLayout {
+            Layout.fillWidth: true
             ActionButton { text: App.cfg.edition; onClicked: App.go("GameSettings") }
             ColumnLayout {
                 Layout.fillWidth: true
-                LabelText { text: App.state.stage; font.weight: Font.DemiBold }
-                LabelText { text: App.state.route; muted: true; size: 12 }
+                Layout.minimumWidth: 0
+                LabelText { Layout.fillWidth: true; elide: Text.ElideRight; text: App.state.stage; font.weight: Font.DemiBold }
+                LabelText { Layout.fillWidth: true; elide: Text.ElideRight; text: App.state.route; muted: true; size: 12 }
             }
             ActionButton {
                 visible: App.state.cancel || App.state.fallback
