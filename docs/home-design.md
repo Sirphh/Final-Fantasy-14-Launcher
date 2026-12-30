@@ -1,6 +1,6 @@
 # Home screen design
 
-Sizes and colors of the Home screen, for building the same screen in the Qt/QML frontend. The GPUI version is in `src/ui/home.rs`, `header.rs`, `news.rs` and `launch.rs`, with the pictures in `src/artwork.rs` and the colors in `src/theme.rs`.
+Sizes and colors of the Home screen, for building the same screen in the Qt/QML frontend. The GPUI version is in `src/ui/home.rs`, `header.rs`, `news.rs` and `launch.rs`, with the pictures in `src/artwork.rs` and the colors in `src/theme.rs`. The last section covers the News and Settings pages.
 
 | Full window, 1280 × 800 | Half screen, 960 × 1080 |
 | --- | --- |
@@ -51,7 +51,7 @@ Below 820 wide, the logos and "Aethergate" shrink to 76% around the point 32, 49
 
 ### Interface size
 
-**Settings → Appearance → Interface size** offers 100%, 90%, 80% and 70% for the whole app. The shared settings store it as `interface_size`, in percent. With `size` as a fraction, such as 0.8:
+**Settings → Appearance → Interface size** is a sliding bar from 70% to 100% for the whole app, with a **Reset to default** button that goes back to 100%. The shared settings store it as `interface_size`, in whole percent. Apply a new size when the player lets go of the bar, because resizing moves the bar out from under the pointer. With `size` as a fraction, such as 0.8:
 
 - Divide the window by `size` and lay Home out in that room. At 80%, a 1280 × 800 window has room for 1600 × 1000. The room decides the arrangement, and it is the `width` and `height` in every formula here.
 - Multiply the scale by `size` before keeping it between 1 and 1.5, so Home grows with the real window and not with the extra room.
@@ -213,3 +213,29 @@ While a launch is under way, the version picker and account menu can't open and 
 - Slide dots beside Learn More and the copyright credit in the bottom margin.
 - Event pictures keep more of their top, so faces stay in view. The mockups center them.
 - The artwork fades out completely at its bottom edge. The mockups leave a faint line there.
+
+## News and Settings pages
+
+Both pages sit in the middle of the space beside the Play panel. They follow the interface size but not Home's scale. Cards are `#161B26` with a `#303849` border and corners 8.
+
+| | News | Settings |
+| --- | --- | --- |
+| Width | Up to 1200 | One column up to 760 wide. With 1120 or more, two equal columns up to 1200 in total |
+| Space between cards | 14 | 12 |
+| Padding inside a card | 12 | 16 |
+
+### News cards
+
+- The promotions banner at the top is a quarter as high as the page is wide, from 224 to 300.
+- Stories form a grid of one to three columns, each at least 280 wide.
+- Stories with a Lodestone banner come first. It fills the top of the card at 720 × 188, scaled to the card's width. Keep its place with a `#1E2535` box while the pictures load.
+- The other stories follow in the same grid under "Notices", without a picture.
+- The text of a card is the category and the date in one row, then the full title 8 below, 14 px with a line height of 20. Break titles between words only. Hover fills the card with `#293247`.
+- World status shows up to four data centers side by side, each at least 210 wide.
+
+### Settings cards
+
+- Left column: General, Appearance, Home artwork and Aethergate updates. Right column: play options and game folders. A single column shows them in the same order.
+- Anything that is on or off is a 38 × 22 switch with a 14 knob at the end of its row, and the whole row flips it. On: `#1D63C4`, border `#75C7FF`, knob `#FFFFFF`. Off: `#1E2535`, border `#303849`, knob `#ADB5C8`.
+- The size bar is 6 high in a 32 high target. Its knob is 18 across, `#1D63C4` with a 2 px `#75C7FF` border. The bar is `#1D63C4` up to the knob and `#303849` after it.
+- Dragging shows the new percentage without applying it, and Esc cancels the drag. The arrow keys change the size by 5%. Home and End go to 70% and 100%.
