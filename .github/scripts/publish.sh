@@ -4,19 +4,13 @@ set -euo pipefail
 repo=$GITHUB_REPOSITORY
 tag="v$VERSION"
 source_dir="$RUNNER_TEMP/release-source"
-assets=(
-    "Aethergate-$VERSION-x86_64.AppImage"
-    "aethergate_${VERSION}-1_amd64.deb"
-    "aethergate-$VERSION-1.x86_64.rpm"
-    "Aethergate-$VERSION-windows-x86_64.exe"
-    SHA256SUMS
-)
+packages="$RUNNER_TEMP/aethergate/packages"
+names=$(python3 .github/scripts/release.py assets --version "$VERSION")
+mapfile -t assets <<<"$names"
 
-verify_assets() (
-    cd "$RUNNER_TEMP/aethergate/packages"
-    sha256sum -- "${assets[@]:0:${#assets[@]}-1}" | diff - SHA256SUMS
-    sha256sum --check --strict SHA256SUMS
-)
+verify_assets() {
+    python3 .github/scripts/release.py verify "$packages" --version "$VERSION"
+}
 
 check_release_collision() {
     local matches
@@ -64,7 +58,7 @@ case "$1" in
         gh release create "$tag" --repo "$repo" --verify-tag --draft "${create_flags[@]}" \
             --title "Aethergate $VERSION" --notes-file "$source_dir/notes.md"
 
-        cd "$RUNNER_TEMP/aethergate/packages"
+        cd "$packages"
         gh release upload "$tag" --repo "$repo" "${assets[@]/#/./}"
 
         expected=$(sha256sum -- "${assets[@]}" | jq -Rn '

@@ -1,5 +1,5 @@
 name: Build Windows executable
-description: Test the native Windows x64 launcher and upload its versioned executable and checksum.
+description: Test the native Windows x64 GPUI launcher and upload its versioned executable and checksum.
 runs:
   using: composite
   steps:
@@ -38,8 +38,8 @@ runs:
         if ($LASTEXITCODE -or $reported.Trim() -ne "Aethergate $version") { throw 'Incorrect --version output' }
         $helpText = & $asset --help | Out-String
         if ($LASTEXITCODE -or $helpText -notmatch '--offline') { throw 'Missing --offline help' }
-        $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLowerInvariant()
-        [IO.File]::WriteAllText((Join-Path $out.FullName 'SHA256SUMS.windows'), "$hash  $name`n")
+        python .github/scripts/release.py checksums $out.FullName --frontend gpui --platform windows
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
     - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
       with:

@@ -81,9 +81,14 @@ jobs:
           if-no-files-found: error
 
   check:
+    name: check (${{ matrix.suite }})
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [lint, core, gpui, qml]
     steps:
       - &checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -95,9 +100,11 @@ jobs:
           attempt: ${{ needs.prepare.outputs.attempt }}
           commit: ${{ needs.prepare.outputs.commit }}
       - uses: ./.github/actions/check
+        with:
+          suite: ${{ matrix.suite }}
       - run: git diff --exit-code HEAD
 
-  linux:
+  linux-gpui:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -107,6 +114,21 @@ jobs:
       - *checkout
       - *candidate
       - uses: ./.github/actions/linux-packages
+        with:
+          frontend: gpui
+
+  linux-qml:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - *candidate
+      - uses: ./.github/actions/linux-packages
+        with:
+          frontend: qml
 
   windows:
     needs: prepare
@@ -119,9 +141,38 @@ jobs:
       - *candidate
       - uses: ./.github/actions/windows-package
 
+  # Dry runs also assemble the release. A missing or altered package fails here.
+  assemble:
+    needs: [prepare, linux-gpui, linux-qml, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - *checkout
+      - *candidate
+      - uses: ./.github/actions/coexistence
+        with:
+          gpui-attempt: ${{ needs.linux-gpui.outputs.attempt }}
+          qml-attempt: ${{ needs.linux-qml.outputs.attempt }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: aethergate-windows-x86_64-${{ needs.windows.outputs.attempt }}
+          path: ${{ runner.temp }}/aethergate/packages
+      - name: Require every asset and write SHA256SUMS
+        run: |
+          python3 .github/scripts/release.py assemble "$RUNNER_TEMP/aethergate/packages"
+          { printf '### Verified release assets\n\n```\n'; cat "$RUNNER_TEMP/aethergate/packages/SHA256SUMS"; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: aethergate-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aethergate/packages/
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
     if: inputs.dry_run == false
-    needs: [prepare, check, linux, windows]
+    needs: [prepare, check, assemble]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -139,18 +190,8 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: aethergate-linux-x86_64-${{ needs.linux.outputs.attempt }}
+          name: aethergate-release-${{ needs.assemble.outputs.attempt }}
           path: ${{ runner.temp }}/aethergate/packages
-
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: aethergate-windows-x86_64-${{ needs.windows.outputs.attempt }}
-          path: ${{ runner.temp }}/aethergate/packages
-
-      - name: Combine the platform checksums
-        run: |
-          cd "$RUNNER_TEMP/aethergate/packages"
-          cat SHA256SUMS.windows >> SHA256SUMS
 
       - name: Verify artifacts and update Git refs
         env:
