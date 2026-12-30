@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     install::SteamFiles,
     lodestone::{Availability, DataCenter, PATCHES, WORLDS, World},
-    theme::{Palette, THEMES, translucent},
+    theme::{Palette, THEMES, mix, translucent},
 };
 
 mod character;
