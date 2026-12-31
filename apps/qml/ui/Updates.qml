@@ -7,8 +7,8 @@ ContentPanel {
     readonly property var u: App.updates
     readonly property var release: u.release ?? ({})
     readonly property var action: u.action ?? ({})
-    readonly property bool available: !!u.release && ["idle", "error"].includes(u.state)
-    readonly property bool held: App.blocked && (u.state === "ready" || (available && !!action.download))
+    readonly property bool ready: u.state === "ready"
+    readonly property bool held: App.blocked && (ready || !!action.download)
     property bool expanded: false
     title: "Aethergate updates"
     actions: ActionButton {
@@ -54,25 +54,31 @@ ContentPanel {
             onClicked: section.expanded = !section.expanded
         }
         Meter { reading: section.u.progress ?? null }
-        SetupText { visible: section.available && !!text; text: section.action.info ?? "" }
+        SetupText { visible: !!text; text: section.action.info ?? ""; color: section.action.alert ? App.theme.alert : App.theme.muted }
+        Repeater {
+            model: section.action.commands ?? []
+            SetupText { required property string modelData; text: modelData; muted: false }
+        }
+        SetupText { visible: !!text; text: section.action.note ?? "" }
         SetupText { visible: section.held; text: "Finish the active game or launcher session before continuing." }
         Flow {
+            visible: section.ready || !!section.action.download || !!section.action.url
             Layout.fillWidth: true
             spacing: 8
             ActionButton {
-                visible: section.available && !!section.action.download
+                visible: !!section.action.download
                 enabled: !App.blocked
                 text: "Download AppImage"
                 onClicked: App.send("update.download")
             }
             ActionButton {
-                visible: section.u.state === "ready"
+                visible: section.ready
                 enabled: !App.blocked
                 text: "Replace AppImage"
                 onClicked: App.send("update.install")
             }
-            ActionButton { visible: section.u.state === "ready"; text: "Discard download"; onClicked: App.send("update.discard") }
-            TextLink { visible: section.available && !!section.action.url; text: "Download Windows .exe ↗"; url: section.action.url ?? "" }
+            ActionButton { visible: section.ready; text: "Discard download"; onClicked: App.send("update.discard") }
+            TextLink { visible: !!section.action.url; text: "Download Windows .exe ↗"; url: section.action.url ?? "" }
         }
         TextLink { text: "View release on GitHub ↗"; url: section.release.page ?? "" }
     }

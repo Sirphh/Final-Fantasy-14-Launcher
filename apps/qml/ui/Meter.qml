@@ -45,7 +45,7 @@ ColumnLayout {
             if (r.remaining) pieces.push(App.bytes(r.remaining) + " remaining")
             if (r.speed) pieces.push(App.bytes(r.speed) + "/s")
             if (r.eta) pieces.push("ETA " + App.eta(r.eta))
-            return pieces.join("  ·  ")
+            return pieces.join(" · ")
         }
     }
 }
