@@ -138,16 +138,14 @@ fn stage_publish(source: &Path, data: &Path) -> Result<tempfile::TempDir, String
     validate_source(source)?;
     let stage = || -> io::Result<tempfile::TempDir> {
         let source = source.canonicalize()?;
-        fs::create_dir_all(data)?;
+        files::create_folder(data)?;
         let data = data.canonicalize()?;
         if data.starts_with(&source) {
             return Err(io::Error::other(
                 "choose a publish folder outside the install destination",
             ));
         }
-        let directory = tempfile::Builder::new()
-            .prefix(COPY_PREFIX)
-            .tempdir_in(data)?;
+        let directory = files::temporary_folder(&data, COPY_PREFIX)?;
         copy_publish(&source, directory.path())?;
         Ok(directory)
     };
@@ -451,6 +449,10 @@ mod tests {
             b"library"
         );
         assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+        // Only the player may change the program that receives the password.
+        for folder in [&data, installed.parent().unwrap()] {
+            assert_eq!(fs::metadata(folder).unwrap().mode() & 0o777, 0o700);
+        }
         install_steam(&tool, None, &bridge, true, || {
             panic!("copy should be reused")
         })

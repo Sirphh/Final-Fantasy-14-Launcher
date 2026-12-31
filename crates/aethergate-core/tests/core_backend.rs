@@ -71,6 +71,22 @@ fn empty_and_relative_config_homes_fall_back_to_the_home_directory() {
     }
 }
 
+/// Also for players whose new files are open to everyone.
+#[cfg(unix)]
+#[test]
+fn settings_are_private_to_the_player() {
+    isolated("settings_are_private_to_the_player", |root| {
+        rustix::process::umask(rustix::fs::Mode::empty());
+        LauncherConfig::default().save().unwrap();
+        let folder = root.join("config/ffxiv-native-launcher");
+        let others = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o077;
+        assert_eq!(others(&folder), 0);
+        for file in fs::read_dir(folder).unwrap() {
+            assert_eq!(others(&file.unwrap().path()), 0);
+        }
+    });
+}
+
 /// Not every filesystem can sync a folder. By then the settings are already in place, and
 /// reporting a failure would make each later save look like a conflict.
 #[cfg(unix)]

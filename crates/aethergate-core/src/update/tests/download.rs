@@ -177,6 +177,8 @@ fn only_abandoned_downloads_are_removed() {
     std::os::unix::fs::symlink(&unrelated, &link).unwrap();
     // Another launcher downloads, and a third one waits for the player's decision.
     let active = Staging::new(folder).unwrap();
+    // Nobody else may swap the file between its check and its use.
+    assert_eq!(fs::metadata(active.path()).unwrap().mode() & 0o777, 0o700);
     fs::write(active.path().join(UNFINISHED), "half").unwrap();
     let ready = stage(image.clone(), UPDATED);
 

@@ -44,9 +44,7 @@ pub(super) struct Staging {
 
 impl Staging {
     pub(super) fn new(parent: &Path) -> io::Result<Self> {
-        let directory = tempfile::Builder::new()
-            .prefix(STAGING_PREFIX)
-            .tempdir_in(parent)?;
+        let directory = crate::files::temporary_folder(parent, STAGING_PREFIX)?;
         let lock = File::open(directory.path())?;
         // Some network drives cannot lock folders. Nothing gets cleaned up there.
         let _ = lock.lock();

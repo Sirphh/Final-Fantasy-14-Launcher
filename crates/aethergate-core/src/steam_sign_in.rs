@@ -127,10 +127,7 @@ pub fn start_entry(
                 })
         })
         .ok_or("Integrated Steam sign-in needs a private XDG_RUNTIME_DIR.")?;
-    let session = tempfile::Builder::new()
-        .prefix("ag-steam-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in(runtime)
+    let session = crate::files::temporary_folder(Path::new(&runtime), "ag-steam-")
         .map_err(|e| format!("Could not create the Steam launch session. {e}"))?;
     let path = session.path().join("entry");
     let arg = path

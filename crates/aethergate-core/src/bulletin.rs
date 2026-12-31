@@ -2,7 +2,6 @@
 
 use serde_json::Value;
 use std::{
-    fs,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
@@ -223,7 +222,7 @@ fn with_snapshot<T>(
         let parsed = parse(&bytes)?;
         if let Some(path) = path
             && let Some(dir) = path.parent()
-            && fs::create_dir_all(dir).is_ok()
+            && crate::files::create_folder(dir).is_ok()
             && let Ok(mut file) = tempfile::NamedTempFile::new_in(dir)
             && file.write_all(&bytes).is_ok()
         {
@@ -251,6 +250,7 @@ pub fn fetch(offline: bool) -> Result<(Vec<Story>, bool), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     const ID: &str = "6b2b9e6e614b2c4d77f23bdfdab74974955204ef";
 

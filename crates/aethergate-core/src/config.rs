@@ -303,7 +303,7 @@ impl LauncherConfig {
         let parent = path
             .parent()
             .ok_or_else(|| io::Error::other("No config directory"))?;
-        fs::create_dir_all(parent)?;
+        crate::files::create_folder(parent)?;
         let lock = private_file()
             .create(true)
             .truncate(false)

@@ -2,7 +2,7 @@
 //! and both frontends.
 use crate::files;
 use std::{
-    fs::{self, File, TryLockError},
+    fs::{File, TryLockError},
     io,
 };
 
@@ -41,7 +41,7 @@ impl Drop for Claim {
 
 fn open() -> io::Result<File> {
     let directory = files::cache_root().ok_or(io::ErrorKind::NotFound)?;
-    fs::create_dir_all(&directory)?;
+    files::create_folder(&directory)?;
     let mut options = File::options();
     options.write(true).create(true).truncate(false);
     #[cfg(unix)]

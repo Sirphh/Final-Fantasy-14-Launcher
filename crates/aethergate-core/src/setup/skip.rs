@@ -11,7 +11,7 @@ fn skip_path() -> io::Result<PathBuf> {
 
 pub fn remember_skip() -> io::Result<()> {
     let path = skip_path()?;
-    fs::create_dir_all(path.parent().unwrap())?;
+    crate::files::create_folder(path.parent().unwrap())?;
     match fs::File::create_new(path) {
         Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),

@@ -46,10 +46,7 @@ impl Cache {
             .0
             .as_ref()
             .ok_or_else(|| io::Error::other("No cache directory"))?;
-        let mut directory = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
-        directory.recursive(true).create(root)?;
+        crate::files::create_folder(root)?;
         let mut file = tempfile::NamedTempFile::new_in(root)?;
         file.write_all(bytes)?;
         file.persist(root.join(key))?;

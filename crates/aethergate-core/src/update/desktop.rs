@@ -138,7 +138,7 @@ pub(super) fn integrate(
     }
     let applications = data.join("applications");
     let private = data.join(APPIMAGE_DIR);
-    fs::create_dir_all(&private)?;
+    crate::files::create_folder(&private)?;
     let directory = File::open(&private)?;
     directory.lock()?;
     let target = AppImage::open(image.to_owned())?;
