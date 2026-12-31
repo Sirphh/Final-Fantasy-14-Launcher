@@ -54,6 +54,15 @@ int run(bool offline, bool drafts, const QString &root) {
     app.setDesktopFileName(name);
     app.setWindowIcon(QIcon(":/art/crystal.png"));
     QQuickStyle::setStyle("Basic");
+    // Qt Quick tints the edges of letters, which shows as color on some screens. It asks
+    // the environment for plain gray ones when the first window is made. The programs
+    // that the launcher starts later don't inherit that.
+    constexpr auto smoothing = "QSG_DISTANCEFIELD_ANTIALIASING";
+    if (qEnvironmentVariableIsEmpty(smoothing)) {
+        qputenv(smoothing, "gray");
+        QQuickWindow first;
+        qunsetenv(smoothing);
+    }
 
     Backend backend;
     qmlRegisterSingletonInstance("Aethergate.Native", 1, 0, "Backend", &backend);
