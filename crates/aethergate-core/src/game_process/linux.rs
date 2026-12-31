@@ -61,6 +61,12 @@ fn identity(path: &Path, pid: u32) -> io::Result<Option<Identity>> {
     Ok(Some(Identity { pid, start_ticks }))
 }
 
+/// A process can end between two reads. Its folder is missing then, and files that are
+/// already open report that there is no such process.
+fn gone(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ESRCH)
+}
+
 fn age(root: &Path, process: Identity) -> Option<Duration> {
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     if ticks <= 0 {
@@ -77,7 +83,7 @@ fn find(root: &Path, known: Option<Identity>) -> io::Result<Option<Identity>> {
         let path = root.join(known.pid.to_string());
         match identity(&path, known.pid) {
             Ok(Some(current)) if current == known => return Ok(Some(current)),
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            Err(error) if !gone(&error) => return Err(error),
             _ => {}
         }
     }
@@ -98,12 +104,12 @@ fn find(root: &Path, known: Option<Identity>) -> io::Result<Option<Identity>> {
         match game_image(&path) {
             Ok(true) => match identity(&path, pid) {
                 Ok(Some(process)) => return Ok(Some(process)),
-                Err(error) if error.kind() != io::ErrorKind::NotFound => result = Err(error),
+                Err(error) if !gone(&error) => result = Err(error),
                 _ => {}
             },
             Err(error) if game_comm(&path).unwrap_or(false) => match identity(&path, pid) {
                 Ok(None) => {}
-                Err(stat_error) if stat_error.kind() == io::ErrorKind::NotFound => {}
+                Err(stat_error) if gone(&stat_error) => {}
                 _ => result = Err(error),
             },
             _ => {}
@@ -222,6 +228,19 @@ mod tests {
             );
             assert!(elapsed.as_secs() >= 4900);
         }
+    }
+
+    #[test]
+    fn a_process_that_ends_while_it_is_read_is_gone() {
+        let mut child = std::process::Command::new("cat")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stat = fs::File::open(format!("/proc/{}/stat", child.id())).unwrap();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        let error = stat.read_to_end(&mut Vec::new()).unwrap_err();
+        assert!(gone(&error), "{error}");
     }
 
     #[test]
