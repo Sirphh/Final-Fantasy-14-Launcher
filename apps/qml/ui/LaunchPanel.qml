@@ -99,7 +99,7 @@ PageScroll {
                     required property var modelData
                     objectName: "rail" + modelData.label.replace(" ", "")
                     Layout.fillWidth: true
-                    implicitHeight: rail.compact ? 31 : 36 * rail.factor
+                    implicitHeight: whole(rail.compact ? 31 : 36 * rail.factor)
                     padding: 0
                     leftPadding: 9
                     rightPadding: 9
@@ -108,7 +108,7 @@ PageScroll {
                     contentItem: Row {
                         spacing: 12
                         Glyph {
-                            anchors.verticalCenter: parent.verticalCenter
+                            y: row.whole((parent.height - height) / 2)
                             path: row.modelData.icon
                             size: 18 * rail.factor
                             color: App.theme.muted

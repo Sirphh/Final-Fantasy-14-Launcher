@@ -18,8 +18,8 @@ Row {
             id: button
             required property int index
             objectName: ["minimize", "maximize", "close"][index]
-            width: buttons.cell
-            height: buttons.cell
+            width: whole(buttons.cell)
+            height: width
             padding: 0
             density: buttons.density
             text: buttons.actions[index][0]
@@ -27,7 +27,8 @@ Row {
             hoverFill: index === 2 ? "#b23643" : Qt.alpha(buttons.color, 0.14)
             contentItem: Item {
                 Glyph {
-                    anchors.centerIn: parent
+                    x: button.whole((parent.width - width) / 2)
+                    y: x
                     path: buttons.actions[button.index][1]
                     size: buttons.size
                     color: buttons.color

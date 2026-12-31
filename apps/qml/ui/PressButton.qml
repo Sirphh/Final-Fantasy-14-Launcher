@@ -32,6 +32,10 @@ AbstractButton {
         if (explain) App.hinted = control
         else if (App.hinted === control) App.hinted = null
     }
+    /// The nearest length that is whole pixels of the window, for sharp icons.
+    function whole(length) {
+        return Math.round(length * density) / density
+    }
     HoverHandler { cursorShape: control.enabled ? control.cursor : Qt.ArrowCursor }
     background: Rectangle {
         radius: control.radius

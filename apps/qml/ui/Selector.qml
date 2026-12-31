@@ -21,8 +21,8 @@ PressButton {
     enabled: !locked
     opacity: down ? 0.8 : 1
     padding: 0
-    leftPadding: boxed ? 13 : 16
-    rightPadding: boxed ? 13 : 12
+    leftPadding: whole(boxed ? 13 : 16)
+    rightPadding: whole(boxed ? 13 : 12)
     radius: boxed ? 6 : 8
     edge: App.menu === selector ? App.theme.accent : boxed ? Qt.alpha(App.theme.muted, 0.34) : "transparent"
     fill: boxed ? App.theme.raised : "transparent"
@@ -33,7 +33,7 @@ PressButton {
         LabelText {
             id: label
             anchors.verticalCenter: parent.verticalCenter
-            x: selector.boxed ? 0 : (parent.width - width - (caret.visible ? caret.width : 0)) / 2
+            x: selector.boxed ? 0 : selector.whole((parent.width - width - (caret.visible ? caret.width : 0)) / 2)
             width: Math.min(implicitWidth, parent.width - (caret.visible ? caret.width : 0))
             text: selector.text
             size: selector.size
@@ -43,8 +43,8 @@ PressButton {
         Glyph {
             id: caret
             visible: !selector.locked
-            anchors.verticalCenter: parent.verticalCenter
-            x: selector.boxed ? parent.width - width : label.x + label.width
+            x: selector.whole(selector.boxed ? parent.width - width : label.x + label.width)
+            y: selector.whole((parent.height - height) / 2)
             size: selector.boxed ? 16 : 12
             color: selector.color
             density: selector.density

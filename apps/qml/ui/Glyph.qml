@@ -9,13 +9,14 @@ Item {
     // Window pixels for each of the item's own. A smaller interface keeps its
     // strokes 1.4 of them wide, as thinner ones all but vanish.
     property real density: App.zoom
-    implicitWidth: size
-    implicitHeight: size
+    implicitWidth: canvas.width / density
+    implicitHeight: implicitWidth
     Canvas {
         id: canvas
-        width: Math.ceil(glyph.size * glyph.density)
+        // As large as it appears, because scaling would blur the thin strokes.
+        width: Math.round(glyph.size * glyph.density)
         height: width
-        scale: glyph.size / width
+        scale: 1 / glyph.density
         transformOrigin: Item.TopLeft
         onPaint: {
             const context = getContext("2d")

@@ -124,11 +124,13 @@ Control {
                 }
             }
             Rectangle {
+                id: plate
+                readonly property real cell: App.frame.whole(44, header.unit)
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 16
+                anchors.margins: App.frame.whole(16, header.unit)
                 width: corner.width
-                height: 44
+                height: cell
                 radius: 8
                 color: Qt.alpha(App.scene, 0.78)
                 Row {
@@ -136,12 +138,12 @@ Control {
                     Selector {
                         objectName: "account"
                         account: true
-                        height: 44
+                        height: plate.cell
                         color: "white"
                         density: header.density
                     }
                     WindowButtons {
-                        cell: 44
+                        cell: plate.cell
                         size: 23
                         minimize: "M6.5 11.5h11"
                         color: "#f3f5fb"
