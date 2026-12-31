@@ -291,11 +291,11 @@ impl Launcher {
         let url = story.url.clone();
         let date = Date::parse(&story.date).map(Date::long).unwrap_or_default();
         let (size, pad) = (px(14.), px(12.));
-        let fonts = cx.text_system();
-        let sans = fonts.resolve_font(&font(SANS));
+        let system = cx.text_system();
+        let sans = system.resolve_font(&font(fonts::chosen().sans.clone()));
         let room = px(width) - (pad + px(1.)) * 2.;
         let title = lines(&story.title, room.into(), |letter| {
-            let advance = fonts.advance(sans, size, letter);
+            let advance = system.advance(sans, size, letter);
             advance.map_or(size, |advance| advance.width).into()
         });
         p.control(("headline", index))

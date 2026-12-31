@@ -108,7 +108,6 @@ struct Launcher {
     sign_in: Option<SignIn>,
     sign_out: Option<SignOut>,
     emblem: Arc<Image>,
-    home_fonts: ui::HomeFonts,
     backdrop: Entity<artwork::Backdrop>,
     artwork_pick: Option<Task<()>>,
     root_focus: FocusHandle,
@@ -247,7 +246,6 @@ impl Launcher {
             sign_in: None,
             sign_out: None,
             emblem: embedded(include_bytes!("../../../assets/crystal.png")),
-            home_fonts: ui::HomeFonts::new(cx),
             backdrop,
             artwork_pick: None,
             root_focus,
@@ -1050,6 +1048,12 @@ fn main() -> ExitCode {
                 cx.spawn(async move |cx| {
                     let (startup, updates) = startup.await;
                     let _ = cx.update(|cx| {
+                        if !ui::fonts::choose(cx) {
+                            eprintln!(
+                                "Aethergate found no font to show text with. Install one, such as DejaVu Sans."
+                            );
+                            std::process::exit(1);
+                        }
                         let minimum = size(px(760.), px(470.));
                         let mut initial = size(px(1280.), px(800.));
                         if let Some(display) = cx.primary_display() {

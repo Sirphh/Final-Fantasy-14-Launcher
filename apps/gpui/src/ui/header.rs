@@ -487,7 +487,7 @@ impl Launcher {
             .relative()
             .flex_none()
             .h(px(home::HEADER * s))
-            .font_family(self.home_fonts.sans)
+            .font_family(fonts::chosen().home_sans.clone())
             .child(
                 draggable()
                     .absolute()

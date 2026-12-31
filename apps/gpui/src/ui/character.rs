@@ -745,6 +745,8 @@ impl Render for Hint {
         let wraps = long(&self.title) || self.lines.iter().any(long);
         palette
             .card()
+            // A tooltip is drawn outside the window's root element.
+            .font_family(fonts::chosen().sans.clone())
             .p_3()
             .gap_1()
             .max_w(px(340.))
