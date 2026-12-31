@@ -91,7 +91,7 @@ ColumnLayout {
             SteamHint { id: hint }
             SetupText { visible: !App.state.active && notices.missing; text: App.setup.state; color: App.theme.caution }
             SetupText { visible: !App.state.active && notices.told; text: App.message; muted: false }
-            CancelButton { Layout.fillWidth: false; Layout.topMargin: 4 }
+            CancelButton { Layout.topMargin: 4 }
         }
     }
     LaunchError { }
