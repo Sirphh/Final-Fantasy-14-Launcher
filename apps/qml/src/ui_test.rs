@@ -71,6 +71,29 @@ fn sign_out_and_switch() {
 }
 
 #[test]
+fn every_page_at_every_size() {
+    scenario(
+        "every_page_at_every_size",
+        include_str!("../tests/Pages.qml"),
+        true,
+    );
+}
+
+#[test]
+fn controls_and_menus() {
+    scenario(
+        "controls_and_menus",
+        include_str!("../tests/Controls.qml"),
+        true,
+    );
+}
+
+#[test]
+fn layout_drafts() {
+    scenario("layout_drafts", include_str!("../tests/Drafts.qml"), true);
+}
+
+#[test]
 #[ignore = "contacts the public Lodestone and GitHub release services"]
 fn live_public_content() {
     scenario(
@@ -83,7 +106,9 @@ fn live_public_content() {
 fn scenario(name: &str, script: &str, saved: bool) {
     let live = name == "live_public_content";
     let steam = name == "steam_setup_and_news_recovery";
-    let offline = !live && !steam;
+    // These scenarios need Worlds, which are never saved.
+    let content = matches!(name, "every_page_at_every_size" | "controls_and_menus");
+    let offline = !live && !steam && !content;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
         let root = script
@@ -95,7 +120,7 @@ fn scenario(name: &str, script: &str, saved: bool) {
         // Exit the isolated harness on the same thread that initialized Qt.
         std::process::exit(super::bridge::ffi::run(
             offline,
-            false,
+            name == "layout_drafts",
             &root.as_str().into(),
         ));
     }
@@ -123,6 +148,8 @@ fn scenario(name: &str, script: &str, saved: bool) {
     fs::create_dir_all(dir.join("news")).unwrap();
     if steam {
         steam_fixture(home, &dir);
+    } else if content {
+        content_fixture(home, &dir);
     } else if offline {
         fs::write(
             dir.join("news/headlines.json"),
@@ -138,16 +165,23 @@ fn scenario(name: &str, script: &str, saved: bool) {
         std::os::unix::fs::symlink(curl.canonicalize().unwrap(), home.join("curl")).unwrap();
     }
     if saved && !steam {
+        let more = if content {
+            "automatic_update_checks = false\npinned_world = \"Cactuar\"\n"
+        } else {
+            ""
+        };
         fs::write(
             dir.join("config.toml"),
-            r#"edition = "Windows"
+            format!(
+                r#"edition = "Windows"
 native_backend = true
 integrated_login = true
 close_on_game_start = true
-[characters]
+{more}[characters]
 saved = [42]
 show_on_home = true
-"#,
+"#
+            ),
         )
         .unwrap();
         fs::create_dir_all(dir.join("characters/v1")).unwrap();
@@ -284,6 +318,30 @@ fn script(path: std::path::PathBuf, body: &str) {
 }
 
 const PATCH_NOTES: &str = r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#;
+
+/// Headlines and World status from a stub, and saved patch notes. All other public
+/// requests fail.
+fn content_fixture(home: &std::path::Path, config: &std::path::Path) {
+    fs::write(
+        home.join("headlines.json"),
+        include_bytes!("../tests/headlines.json"),
+    )
+    .unwrap();
+    fs::write(
+        home.join("worlds.html"),
+        include_bytes!("../tests/worlds.html"),
+    )
+    .unwrap();
+    script(
+        home.join("curl"),
+        r#"case "$*" in
+*frontier.ffxiv.com/news/headline.json*) exec /bin/cat "$HOME/headlines.json" ;;
+*/lodestone/worldstatus/) exec /bin/cat "$HOME/worlds.html" ;;
+*) exit 22 ;;
+esac"#,
+    );
+    fs::write(config.join("news/patches.html"), PATCH_NOTES).unwrap();
+}
 
 /// The free trial is installed while the full game is selected, XLM lacks hook support,
 /// and the first headline request fails. The stub answers for the public services.
