@@ -1906,15 +1906,13 @@ impl Launcher {
                     )
                     .child(self.draft_home(layout, width, size.height, palette, cx)),
             ),
-            Page::News | Page::Patches | Page::Manage | Page::GameSettings => {
-                unreachable!("only available in the main layout")
-            }
             Page::Worlds => (
                 ElementId::from("worlds-scroll"),
                 self.worlds_page(width, palette, cx),
             ),
             Page::Character => return self.character_page(size, palette, cx),
-            Page::Settings => (
+            // The drafts have no pages of their own for the rest. Settings include the game's.
+            Page::Settings | Page::GameSettings | Page::Manage | Page::News | Page::Patches => (
                 ElementId::from("settings-scroll"),
                 self.settings(width - 48., palette, cx),
             ),

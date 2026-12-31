@@ -312,26 +312,36 @@ fn every_page_at_every_size() {
                     s.feed.finish(Ok((stories.collect(), false)), false);
                 });
             }
-            for page in [
-                Page::Home,
-                Page::News,
-                Page::Patches,
-                Page::Manage,
-                Page::GameSettings,
-                Page::Worlds,
-                Page::Character,
-                Page::Settings,
-            ] {
-                ui.change(|s, cx| s.navigate(page, cx));
-                for (width, height) in [
-                    (1., 1.),
-                    (60., 900.),
-                    (900., 40.),
-                    (760., 470.),
-                    (1243., 1340.),
-                    (3840., 2160.),
+            use HomeLayout::*;
+            for draft in [Current, PlayFirst, NewsDesk, CompactConsole]
+                .map(Some)
+                .into_iter()
+                .chain([None])
+            {
+                for page in [
+                    Page::Home,
+                    Page::News,
+                    Page::Patches,
+                    Page::Manage,
+                    Page::GameSettings,
+                    Page::Worlds,
+                    Page::Character,
+                    Page::Settings,
                 ] {
-                    ui.resize(width, height);
+                    ui.change(|s, cx| {
+                        s.layout_draft = draft;
+                        s.navigate(page, cx);
+                    });
+                    for (width, height) in [
+                        (1., 1.),
+                        (60., 900.),
+                        (900., 40.),
+                        (760., 470.),
+                        (1243., 1340.),
+                        (3840., 2160.),
+                    ] {
+                        ui.resize(width, height);
+                    }
                 }
             }
         }
