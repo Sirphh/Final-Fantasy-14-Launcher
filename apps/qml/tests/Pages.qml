@@ -91,8 +91,10 @@ Main {
                 const missing = win.texts[page].filter(text => !win.shows(text))
                 const cut = win.lost()
                 const blurred = size === 100 ? win.blurred() : []
-                if (missing.length || cut.length || blurred.length) {
-                    console.error(width, "×", height, size + "%", page, "lacks", missing.join(" · "), "cuts", cut.join(" · "), "blurs", blurred.join(" · "))
+                const strays = win.strays()
+                if (missing.length || cut.length || blurred.length || strays.length) {
+                    console.error(width, "×", height, size + "%", page, "lacks", missing.join(" · "), "cuts", cut.join(" · "),
+                        "blurs", blurred.join(" · "), "has a stray scroll bar in", strays.join(" · "))
                     win.capture("page")
                     if (++win.failures > 5) { Qt.exit(4); return }
                 }

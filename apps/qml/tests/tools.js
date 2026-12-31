@@ -67,6 +67,12 @@
         }
         return Array.from(item.children).reduce((all, child) => all.concat(blurred(child)), found)
     }
+    /// Scroll bars that don't belong to anything. Qt 6.4 leaves those of its style behind.
+    function strays(item = shell) {
+        if (!item.visible) return []
+        const stray = item.policy !== undefined && item.position !== undefined && !item.size
+        return Array.from(item.children).reduce((all, child) => all.concat(strays(child)), stray ? [String(item.parent)] : [])
+    }
     function capture(name) {
         capturing = true
         shell.grabToImage(result => {

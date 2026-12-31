@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Templates as T
 
-ScrollView {
+// The template has no scroll bars. Qt 6.4 keeps those of its style beside the one here,
+// and they show near the edge.
+T.ScrollView {
     id: scroll
     /// How far the scroll bar stands outside, for pages with free room beside them.
     property real outside: 0
     padding: 0
-    background: null
     contentWidth: availableWidth
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: ScrollBar {
         id: bar
         parent: scroll
