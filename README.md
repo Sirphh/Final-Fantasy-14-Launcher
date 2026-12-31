@@ -48,7 +48,7 @@ To try one without changing the saved choice, add `--interface qt` or `--interfa
 - The **AppImage** includes Qt. The **DEB** and **RPM** install it from your distribution along with Aethergate. On Ubuntu, enable the **universe** repository.
 - If the Qt interface can’t start, for example because Qt was left out, Aethergate opens the standard one with a notice.
 - Both look and work the same. The Qt interface also has an **Activity** page with a log of the session, under **Settings → General**.
-- The Qt interface has not been tested with a real account or game session yet.
+- The Qt interface is new. It has started the game through native Steam, but not every kind of account and launcher has been tried with it.
 
 ### Linux updates and setup
 
