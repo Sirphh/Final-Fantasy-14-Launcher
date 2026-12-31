@@ -134,12 +134,11 @@ Rectangle {
         }
         Rectangle { y: panel.whole(parent.y + parent.height - 38) - parent.y; width: parent.width; height: panel.hair; color: panel.edge }
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
             y: parent.height - 38 + (38 - height) / 2
-            spacing: 28
-            TextLink { text: "The Lodestone"; suffix: "↗"; density: panel.density; url: "https://na.finalfantasyxiv.com/lodestone/news/" }
-            TextLink { text: "Play Guide"; suffix: "↗"; density: panel.density; url: "https://na.finalfantasyxiv.com/game_manual/" }
-            TextLink { text: "Community"; suffix: "↗"; density: panel.density; url: "https://na.finalfantasyxiv.com/lodestone/community/" }
+            spacing: (parent.width - guide.width - community.width - store.width) / 2
+            TextLink { id: guide; text: "Play Guide"; suffix: "↗"; density: panel.density; url: "https://na.finalfantasyxiv.com/game_manual/" }
+            TextLink { id: community; text: "Community"; suffix: "↗"; density: panel.density; url: "https://na.finalfantasyxiv.com/lodestone/community/" }
+            TextLink { id: store; text: "Store"; suffix: "↗"; density: panel.density; url: "https://store.finalfantasyxiv.com/ffxivstore/en-us/" }
         }
     }
 }
