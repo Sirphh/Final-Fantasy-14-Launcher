@@ -21,6 +21,8 @@ fn main() {
         // Qt's meta-object compiler reads these headers.
         .cpp_file("src/chooser.h")
         .cpp_file("src/paint.h")
+        // Only the tests refer to this, so the launcher is linked without it.
+        .cpp_file("tests/portal.cpp")
         .qt_module("DBus")
         .qt_module("Quick")
         .qt_module("Qml")

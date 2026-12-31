@@ -2,10 +2,17 @@
 use aethergate_core::interface::SWITCHED;
 use std::{
     env, fs,
+    io::{BufRead, BufReader, ErrorKind},
     os::unix::{fs::PermissionsExt, process::CommandExt},
-    process::Command,
+    path::Path,
+    process::{Child, Command, Stdio},
     time::UNIX_EPOCH,
 };
+
+unsafe extern "C" {
+    /// Stands in for the desktop portal as soon as Qt has started. See tests/portal.cpp.
+    safe fn aethergate_test_portal();
+}
 
 #[test]
 fn offline_window() {
@@ -102,6 +109,12 @@ fn controls_and_menus() {
     );
 }
 
+/// Only the portal may answer for a file chooser.
+#[test]
+fn file_chooser() {
+    scenario("file_chooser", include_str!("../tests/Chooser.qml"), true);
+}
+
 #[test]
 fn layout_drafts() {
     scenario("layout_drafts", include_str!("../tests/Drafts.qml"), true);
@@ -131,6 +144,9 @@ fn scenario(name: &str, script: &str, saved: bool) {
     let offline = !live && !steam && !content;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
+        if name == "file_chooser" {
+            aethergate_test_portal();
+        }
         let root = script
             .replace("@TOOLS@", include_str!("../tests/tools.js"))
             .replace(
@@ -146,6 +162,16 @@ fn scenario(name: &str, script: &str, saved: bool) {
     }
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
+    let bus = home.join("bus");
+    let _bus = if name == "file_chooser" {
+        let Some(running) = Bus::start(&bus) else {
+            eprintln!("Skipped: this test needs dbus-daemon.");
+            return;
+        };
+        Some(running)
+    } else {
+        None
+    };
     let companion = if name == "offline_window" && cfg!(target_arch = "x86_64") {
         let publish = home.join("Publish");
         fs::create_dir(&publish).unwrap();
@@ -283,7 +309,10 @@ printf ok > "$HOME/installer"
             env::var("AETHERGATE_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".into()),
         )
         // Nothing may open on the desktop of whoever runs this.
-        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", bus.display()),
+        )
         .env("QT_FORCE_STDERR_LOGGING", "1")
         .env_remove("QT_QPA_PLATFORMTHEME")
         .env_remove("QT_STYLE_OVERRIDE")
@@ -299,11 +328,7 @@ printf ok > "$HOME/installer"
         for file in fs::read_dir(home).unwrap().flatten() {
             if file.file_name() != "art.png" && file.path().extension().is_some_and(|e| e == "png")
             {
-                fs::copy(
-                    file.path(),
-                    std::path::Path::new(&path).join(file.file_name()),
-                )
-                .unwrap();
+                fs::copy(file.path(), Path::new(&path).join(file.file_name())).unwrap();
             }
         }
     }
@@ -338,6 +363,40 @@ printf ok > "$HOME/installer"
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
 }
 
+/// A session bus of its own.
+struct Bus(Child);
+
+impl Bus {
+    fn start(path: &Path) -> Option<Self> {
+        let child = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--nopidfile", "--print-address"])
+            .arg(format!("--address=unix:path={}", path.display()))
+            .stdout(Stdio::piped())
+            .spawn();
+        let mut bus = match child {
+            Ok(child) => Self(child),
+            Err(error) if error.kind() == ErrorKind::NotFound && env::var_os("CI").is_none() => {
+                return None;
+            }
+            Err(error) => panic!("dbus-daemon: {error}"),
+        };
+        // It prints this once it accepts connections.
+        let mut address = String::new();
+        BufReader::new(bus.0.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        assert!(address.starts_with("unix:"));
+        Some(bus)
+    }
+}
+
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 fn script(path: std::path::PathBuf, body: &str) {
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -347,7 +406,7 @@ const PATCH_NOTES: &str = r#"<ul><li class="major_patch"><a href="/lodestone/top
 
 /// Headlines and World status from a stub, and saved patch notes. All other public
 /// requests fail.
-fn content_fixture(home: &std::path::Path, config: &std::path::Path) {
+fn content_fixture(home: &Path, config: &Path) {
     fs::write(
         home.join("headlines.json"),
         include_bytes!("../tests/headlines.json"),
@@ -371,7 +430,7 @@ esac"#,
 
 /// The free trial is installed while the full game is selected, XLM lacks hook support,
 /// and the first headline request fails. The stub answers for the public services.
-fn steam_fixture(home: &std::path::Path, config: &std::path::Path) {
+fn steam_fixture(home: &Path, config: &Path) {
     script(home.join("steam"), "exit 0");
     script(
         home.join("curl"),

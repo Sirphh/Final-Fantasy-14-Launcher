@@ -11,7 +11,7 @@ class Chooser final : public QObject {
     Q_OBJECT
 
 public:
-    using QObject::QObject;
+    explicit Chooser(QObject *parent = nullptr);
     /// Filters look like "Pictures (*.png *.jpg)". Without any, it asks for a folder.
     Q_INVOKABLE void open(const QString &action, const QString &title, const QStringList &filters);
 
@@ -24,6 +24,14 @@ private Q_SLOTS:
     void answer(const QDBusMessage &message);
 
 private:
-    /// The action behind each open chooser, by the path of its request.
-    QHash<QString, QString> m_requests;
+    struct Request {
+        QString action;
+        /// Another window has taken the focus since. It was probably the chooser.
+        bool shown = false;
+    };
+    bool listen(const QString &path, const Request &request);
+    Request take(const QString &path);
+
+    /// The open choosers by the path of their request.
+    QHash<QString, Request> m_requests;
 };

@@ -16,7 +16,7 @@ runs:
         # The newest Qt runs in a Fedora job container without rustup.
         if command -v dnf >/dev/null; then
           test "$SUITE" = qml
-          dnf -y install curl gcc-c++ git-core qt6-qtbase-devel qt6-qtdeclarative-devel rustup
+          dnf -y install curl dbus-daemon gcc-c++ git-core qt6-qtbase-devel qt6-qtdeclarative-devel rustup
           rustup-init -y --profile minimal --component rustfmt,clippy --default-toolchain 1.100.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           exit
@@ -26,7 +26,7 @@ runs:
           core) dependencies=() ;;
           gpui) dependencies=(clang pkg-config libfontconfig1-dev libwayland-dev libx11-xcb-dev
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev) ;;
-          qml) dependencies=(qt6-base-dev qt6-declarative-dev qml6-module-qt-labs-folderlistmodel
+          qml) dependencies=(dbus-daemon qt6-base-dev qt6-declarative-dev qml6-module-qt-labs-folderlistmodel
             qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls
             qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtquick-templates
             qml6-module-qtquick-window qml6-module-qttest) ;;

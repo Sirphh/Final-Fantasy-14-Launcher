@@ -30,7 +30,9 @@ Item {
     Connections {
         target: Chooser
         function onChosen(action, url) { Backend.pick(action, url) }
-        function onUnavailable() {
+        function onUnavailable(action) {
+            // The player has asked for something else since.
+            if (action !== picker.action) return
             if (picker.folder) folders.open()
             else files.open()
         }
