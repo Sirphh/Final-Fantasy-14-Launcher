@@ -22,7 +22,7 @@ Item {
     }
     onSearchingChanged: Qt.callLater(rewind)
     function rewind() {
-        (stage.contentItem as Flickable).contentY = 0
+        stage.show(0)
     }
 
     CharacterList {

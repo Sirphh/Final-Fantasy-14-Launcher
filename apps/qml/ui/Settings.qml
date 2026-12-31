@@ -8,7 +8,7 @@ Sheet {
     readonly property bool game: App.page === "GameSettings"
     readonly property bool split: App.frame.content >= 1120
     limit: split ? 1200 : 760
-    onGameChanged: (contentItem as Flickable).contentY = 0
+    onGameChanged: show(0)
 
     SetupText {
         visible: App.state.play.active

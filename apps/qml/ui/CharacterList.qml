@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 // The saved characters.
@@ -51,15 +50,13 @@ Item {
                 onClicked: list.discover()
             }
         }
-        ScrollView {
+        PageScroll {
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical.policy: contentHeight > height + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-            clip: true
+            contentHeight: people.height
             Column {
+                id: people
                 width: scroll.availableWidth
                 spacing: 4
                 Repeater {

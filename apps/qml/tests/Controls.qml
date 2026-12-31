@@ -10,7 +10,26 @@ Main {
     height: 800
     property int step: 0
     property int elapsed: 0
+    property real place: 0
     TestCase { id: player; when: false }
+    /// Whether the page has come to rest since the last turn of the wheel.
+    function still() {
+        const last = place
+        place = currentPage.view.contentY
+        return !wheel.steps && place === last && place > 0
+    }
+    // Turns the wheel quickly.
+    Timer {
+        id: wheel
+        property int steps: 0
+        interval: 30
+        running: steps > 0
+        repeat: true
+        onTriggered: {
+            --steps
+            player.mouseWheel(win.shell, 60, 600, 0, -120)
+        }
+    }
 @TOOLS@
     Timer {
         interval: 80
@@ -72,7 +91,33 @@ Main {
                 if (win.find("confirmRemove") || !win.find("characterName") || App.page !== "Character") return
                 App.go("Settings")
                 break
-            case 11: {
+            case 11:
+                if (!win.find("interfaceSize")) return
+                wheel.steps = 3
+                break
+            case 12:
+                // Quick steps of the wheel go as far as slow ones.
+                if (!win.still()) return
+                if (win.place !== 72 * Application.styleHints.wheelScrollLines) {
+                    console.error("Three steps of the wheel went", win.place)
+                    Qt.exit(7)
+                    return
+                }
+                wheel.steps = 40
+                break
+            case 13: {
+                // And they stop at the end.
+                if (!win.still()) return
+                const view = win.currentPage.view
+                if (Math.abs(win.place - (view.contentHeight - view.height)) > 0.5) {
+                    console.error("The wheel ended at", win.place, "of", view.contentHeight - view.height)
+                    Qt.exit(8)
+                    return
+                }
+                win.currentPage.show(0)
+                break
+            }
+            case 14: {
                 const bar = win.find("interfaceSize")
                 if (!bar) return
                 // A drag shows the size, and letting go applies it.
@@ -82,80 +127,80 @@ Main {
                 player.mouseRelease(bar, bar.width / 2, bar.height / 2)
                 break
             }
-            case 12: {
+            case 15: {
                 if (App.cfg.interfaceSize !== 85) return
                 const bar = win.find("interfaceSize")
                 if (Math.abs(win.shell.scale - 0.85) > 0.001 || Math.abs(win.shell.width * 0.85 - win.width) > 0.5 || !bar.activeFocus) { Qt.exit(4); return }
                 player.keyClick(Qt.Key_Left)
                 break
             }
-            case 13:
+            case 16:
                 if (App.cfg.interfaceSize !== 80) return
                 win.find("resetSize").clicked()
                 break
-            case 14:
+            case 17:
                 if (App.cfg.interfaceSize !== 100) return
                 win.find("railVersion").forceActiveFocus(Qt.TabFocusReason)
                 player.keyClick(Qt.Key_Space)
                 break
-            case 15:
+            case 18:
                 if (!win.button("Steam · Full Game")?.activeFocus) return
                 player.keyClick(Qt.Key_Up)
                 break
-            case 16:
+            case 19:
                 // The last choice is the one above the first.
                 if (!win.button("Windows · Free Trial")?.activeFocus) return
                 player.keyClick(Qt.Key_Return)
                 break
-            case 17:
+            case 20:
                 if (!App.cfg.trial || App.menu) return
                 if (App.cfg.edition !== "Windows" || !win.find("railVersion").activeFocus) { Qt.exit(5); return }
                 win.find("account").clicked()
                 break
-            case 18:
+            case 21:
                 if (!win.button("Square Enix Windows")) return
                 // A press outside only closes the menu when nothing is below it.
                 player.mouseClick(win.shell, 20, win.shell.height - 20)
                 break
-            case 19:
+            case 22:
                 if (App.menu || win.button("Square Enix Windows")) return
                 App.go("Home")
                 break
-            case 20:
+            case 23:
                 if (!win.find("pinnedWorld")) return
                 App.send("content.region", "Europe")
                 win.find("pinnedWorld").clicked()
                 break
-            case 21:
+            case 24:
                 if (App.page !== "Worlds" || App.content.region !== "North America" || !win.shows("Cactuar")) return
                 win.button("Unpin").clicked()
                 break
-            case 22:
+            case 25:
                 if (App.cfg.pinnedWorld || win.button("Unpin")) return
                 App.go("Home")
                 break
-            case 23:
+            case 26:
                 if (!win.find("slideEndwalker")) return
                 if (win.find("pinnedWorld")) { Qt.exit(6); return }
                 win.find("slideEndwalker").clicked()
                 break
-            case 24:
+            case 27:
                 if (App.shown !== "Endwalker" || !win.shows("Beyond the Final Days")) return
                 win.find("maximize").clicked()
                 break
-            case 25:
+            case 28:
                 if (win.visibility !== Window.Maximized) return
                 win.find("maximize").clicked()
                 break
-            case 26:
+            case 29:
                 if (win.visibility !== Window.Windowed) return
                 win.find("minimize").clicked()
                 break
-            case 27:
+            case 30:
                 if (win.visibility !== Window.Minimized) return
                 win.restore()
                 break
-            case 28:
+            case 31:
                 if (win.visibility !== Window.Windowed) return
                 console.info("scenario passed")
                 win.find("close").clicked()

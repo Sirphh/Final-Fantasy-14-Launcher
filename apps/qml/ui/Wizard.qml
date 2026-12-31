@@ -21,7 +21,7 @@ Rectangle {
         : draft.waiting ? "Waiting for the external launcher to finish…"
         : request && App.state.busy ? "Close the game before you install the components." : ""
     color: App.theme.canvas
-    onSectionChanged: (page.contentItem as Flickable).contentY = 0
+    onSectionChanged: page.show(0)
 
     Rectangle {
         id: bar

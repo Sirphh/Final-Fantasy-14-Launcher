@@ -21,9 +21,7 @@ Sheet {
     function revealWorld() {
         if (!pinnedRow)
             return
-        const view = contentItem as Flickable
-        const y = pinnedRow.mapToItem(view.contentItem, 0, 0).y
-        view.contentY = Math.max(0, Math.min(y - view.height / 3, view.contentHeight - view.height))
+        show(pinnedRow.mapToItem(view.contentItem, 0, 0).y - view.height / 3)
     }
 
     PageHeading {
