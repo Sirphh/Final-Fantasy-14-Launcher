@@ -3,6 +3,11 @@
 #include <QQuickPaintedItem>
 #include <QUrl>
 
+/// The picture in the format that Qt draws. It would keep a converted copy of any other.
+QImage drawable(QImage image);
+/// Another handle to the same pixels.
+QImage share(const QImage &image);
+
 /// A picture that covers its item and has round corners. Qt Quick only rounds
 /// pictures with shaders, which need another module and a graphics card.
 class Picture : public QQuickPaintedItem {

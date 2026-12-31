@@ -1,4 +1,10 @@
-use std::{collections::HashMap, sync::Arc, thread};
+use std::{
+    collections::HashMap,
+    iter,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use aethergate_core::{
     Characters,
@@ -201,20 +207,35 @@ impl Model {
         });
         state.notice = None;
         let service = state.service.clone();
-        let (tx, rx) = async_channel::bounded(16);
+        let (tx, rx) = async_channel::bounded(64);
         state.request = Some(tx.downgrade());
         self.work(
             move || {
                 thread::scope(|scope| {
                     // Drain concurrently, and join the drain before posting finish.
                     scope.spawn(move || {
+                        // A profile has about 60 pictures, and each change builds its lists
+                        // again. The network delivers them one by one, so show a few at once.
+                        let mut slow = false;
+                        let mut waiting = Instant::now();
                         while let Ok(update) = rx.recv_blocking() {
+                            let mut updates = vec![update];
+                            if matches!(updates[0], Update::Image(..)) {
+                                slow |= waiting.elapsed() > Duration::from_millis(20);
+                                if slow {
+                                    thread::sleep(Duration::from_millis(250));
+                                    updates.extend(iter::from_fn(|| rx.try_recv().ok()));
+                                }
+                            }
                             if !sender.post(move |m| {
                                 m.content.dirty = true;
-                                m.content.characters.receive(generation, update)
+                                for update in updates {
+                                    m.content.characters.receive(generation, update);
+                                }
                             }) {
                                 break;
                             }
+                            waiting = Instant::now();
                         }
                     });
                     service.run_with_images(request, tx, images::put)

@@ -14,24 +14,27 @@ namespace {
 constexpr int WIDEST = 1800;
 
 QImage decode(const QUrl &source) {
-    QImage image;
-    if (source.scheme() == QLatin1String("image")) {
-        image = pixels(source.path().mid(1).toULongLong());
-    } else {
-        QImageReader reader(QLatin1Char(':') + source.path());
-        image = reader.read();
-    }
+    QImageReader reader(QLatin1Char(':') + source.path());
+    QImage image = reader.read();
     if (image.width() > WIDEST)
         image = image.scaledToWidth(WIDEST, Qt::SmoothTransformation);
-    return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    return drawable(std::move(image));
 }
 
-/// Pages are built again on every visit, so keep what they showed last.
+/// Pages are built again on every visit, so keep the bundled pictures they showed last.
 /// Used by the interface thread only and measured in KiB.
 QCache<QUrl, QImage> &recent() {
     static QCache<QUrl, QImage> cache(48 * 1024);
     return cache;
 }
+}
+
+QImage drawable(QImage image) {
+    return std::move(image).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
+QImage share(const QImage &image) {
+    return image;
 }
 
 Picture::Picture(QQuickItem *parent) : QQuickPaintedItem(parent) {}
@@ -41,6 +44,11 @@ void Picture::setSource(const QUrl &source) {
         return;
     m_source = source;
     Q_EMIT sourceChanged();
+    // The launcher keeps its own pictures decoded.
+    if (source.scheme() == QLatin1String("image")) {
+        show(pixels(source.path().mid(1).toULongLong()));
+        return;
+    }
     if (const auto *image = recent().object(source)) {
         show(*image);
         return;

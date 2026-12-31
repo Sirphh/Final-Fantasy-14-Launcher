@@ -102,10 +102,20 @@ Item {
         easing.type: Easing.InOutQuad
         onFinished: backdrop.back.file = ""
     }
+    // Nothing draws a hidden window, so the picture it has is enough.
+    property bool seen: true
+    Connections {
+        target: backdrop.Window.window
+        enabled: !backdrop.seen
+        function onFrameSwapped() { backdrop.seen = true }
+    }
     Timer {
         interval: 30000
-        running: App.cfg.rotate && !App.cfg.art && App.shown === App.slide
-        onTriggered: App.slide = App.slides[(App.slides.indexOf(App.slide) + 1) % App.slides.length]
+        running: App.cfg.rotate && !App.cfg.art && App.shown === App.slide && backdrop.seen
+        onTriggered: {
+            backdrop.seen = false
+            App.slide = App.slides[(App.slides.indexOf(App.slide) + 1) % App.slides.length]
+        }
     }
 
     Item {

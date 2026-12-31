@@ -11,6 +11,9 @@ pub mod ffi {
         fn run(offline: bool, drafts: bool, root: &QString) -> i32;
         #[rust_name = "copy_report"]
         fn copyReport(text: &QString);
+        include!("aethergate-qml/src/paint.h");
+        fn drawable(image: QImage) -> QImage;
+        fn share(image: &QImage) -> QImage;
     }
 
     extern "Rust" {
