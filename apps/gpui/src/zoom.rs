@@ -3,11 +3,12 @@
 
 use std::cell::Cell;
 
+use aethergate_core::LauncherConfig;
 use gpui::{Pixels, Size, Window};
 
 /// The two ends of the range on offer, in percent.
-pub const SMALLEST: u16 = 70;
-pub const DEFAULT: u16 = 100;
+pub const SMALLEST: u16 = LauncherConfig::SMALLEST_SIZE;
+pub const DEFAULT: u16 = LauncherConfig::FULL_SIZE;
 
 thread_local! {
     static ZOOM: Cell<f32> = const { Cell::new(1.) };

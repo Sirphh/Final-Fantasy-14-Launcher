@@ -114,7 +114,7 @@ pub struct LauncherConfig {
     pub custom_artwork: Option<PathBuf>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rotate_artwork: bool,
-    /// Size of the interface in percent.
+    /// Size of the interface in percent, from [`Self::SMALLEST_SIZE`] to [`Self::FULL_SIZE`].
     #[serde(skip_serializing_if = "is_full_size")]
     pub interface_size: u16,
     pub edition: Edition,
@@ -149,7 +149,7 @@ fn is_true(value: &bool) -> bool {
 }
 
 fn is_full_size(percent: &u16) -> bool {
-    *percent == 100
+    *percent == LauncherConfig::FULL_SIZE
 }
 
 fn default_companion_command(path: &Path) -> bool {
@@ -168,7 +168,7 @@ impl Default for LauncherConfig {
             artwork: None,
             custom_artwork: None,
             rotate_artwork: false,
-            interface_size: 100,
+            interface_size: Self::FULL_SIZE,
             edition: Edition::Steam,
             steam_trial: false,
             windows_trial: false,
@@ -197,6 +197,10 @@ fn private_file() -> fs::OpenOptions {
 }
 
 impl LauncherConfig {
+    /// The two ends of the interface size bar. Values outside come from edited files.
+    pub const SMALLEST_SIZE: u16 = 70;
+    pub const FULL_SIZE: u16 = 100;
+
     pub fn trial(&self) -> bool {
         match self.edition {
             Edition::Steam => self.steam_trial,
