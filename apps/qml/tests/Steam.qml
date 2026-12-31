@@ -25,6 +25,12 @@ Main {
             case 0: {
                 const retry = win.button("Retry")
                 if (!App.content.newsFailed || !retry) return
+                const notice = Array.from(retry.parent.children).find(item => item.text === App.content.newsNotice)
+                if (Math.abs(notice.y + notice.height / 2 - retry.y - retry.height / 2) > 1) {
+                    console.error("Retry isn't in line with its text")
+                    Qt.exit(8)
+                    return
+                }
                 retry.clicked()
                 break
             }

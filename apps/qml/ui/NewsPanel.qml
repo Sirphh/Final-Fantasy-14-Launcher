@@ -22,7 +22,7 @@ Rectangle {
 
     component Notice: Row {
         spacing: 8
-        LabelText { text: App.content.newsNotice; size: 12; muted: true }
+        LabelText { anchors.verticalCenter: parent.verticalCenter; text: App.content.newsNotice; size: 12; muted: true }
         TextLink {
             visible: App.content.newsFailed
             text: "Retry"
