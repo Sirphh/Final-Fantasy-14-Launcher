@@ -248,6 +248,14 @@ impl Launcher {
                             .bg(rgb(palette.primary_top)),
                     ))
                     .child(text(metrics, 13., palette.muted))
+                    .child(div().flex().child(
+                        palette.button("cancel-download", "Cancel download").on_click(
+                            cx.listener(|s, _, _, cx| {
+                                s.updates.discard();
+                                cx.notify();
+                            }),
+                        ),
+                    ))
             }
             State::Ready(staged) => actions
                 .child(text(

@@ -8,6 +8,7 @@ ContentPanel {
     readonly property var release: u.release ?? ({})
     readonly property var action: u.action ?? ({})
     readonly property bool ready: u.state === "ready"
+    readonly property bool downloading: u.state === "downloading"
     readonly property bool held: App.blocked && (ready || !!action.download)
     property bool expanded: false
     title: "Aethergate updates"
@@ -62,7 +63,7 @@ ContentPanel {
         SetupText { visible: !!text; text: section.action.note ?? "" }
         SetupText { visible: section.held; text: "Finish the active game or launcher session before continuing." }
         Flow {
-            visible: section.ready || !!section.action.download || !!section.action.url
+            visible: section.ready || section.downloading || !!section.action.download || !!section.action.url
             Layout.fillWidth: true
             spacing: 8
             ActionButton {
@@ -78,6 +79,7 @@ ContentPanel {
                 onClicked: App.send("update.install")
             }
             ActionButton { visible: section.ready; text: "Discard download"; onClicked: App.send("update.discard") }
+            ActionButton { visible: section.downloading; text: "Cancel download"; onClicked: App.send("update.discard") }
             TextLink { visible: !!section.action.url; text: "Download Windows .exe ↗"; url: section.action.url ?? "" }
         }
         TextLink { text: "View release on GitHub ↗"; url: section.release.page ?? "" }
