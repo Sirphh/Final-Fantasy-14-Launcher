@@ -648,6 +648,48 @@ fn interface_and_login_choices_are_saved_only_while_they_differ() {
     );
 }
 
+/// Dotfile managers keep the settings elsewhere and leave a link.
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_the_link_to_settings_in_another_folder() {
+    isolated(
+        "a_save_keeps_the_link_to_settings_in_another_folder",
+        |root| {
+            let dotfiles = root.join("home/dotfiles");
+            let file = dotfiles.join("aethergate.toml");
+            let link = config_path().unwrap();
+            fs::create_dir(&dotfiles).unwrap();
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            fs::write(&file, "# mine\ntheme = \"Light\"\n").unwrap();
+            std::os::unix::fs::symlink("../../home/dotfiles/aethergate.toml", &link).unwrap();
+            let save = |theme| {
+                let original = LauncherConfig::try_load().unwrap();
+                let mut changed = original.clone();
+                changed.theme = theme;
+                changed.save_setup(Some(&original)).unwrap();
+                assert_eq!(LauncherConfig::try_load().unwrap(), changed);
+            };
+            save(Theme::EmeraldGreen);
+            assert!(link.is_symlink());
+            let saved = fs::read_to_string(&file).unwrap();
+            assert!(saved.starts_with("# mine\n") && saved.contains("EmeraldGreen"));
+            assert_eq!(fs::read_dir(&dotfiles).unwrap().count(), 1);
+
+            // Root ignores these permissions and still writes behind the link.
+            fs::set_permissions(&dotfiles, fs::Permissions::from_mode(0o555)).unwrap();
+            save(Theme::Dark);
+            fs::set_permissions(&dotfiles, fs::Permissions::from_mode(0o755)).unwrap();
+            if !link.is_symlink() {
+                assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+            }
+            fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink("missing.toml", &link).unwrap();
+            assert!(LauncherConfig::default().save().is_err());
+            assert!(link.is_symlink());
+        },
+    );
+}
+
 /// Each copy of a companion takes more than 100 MB.
 #[cfg(unix)]
 #[test]

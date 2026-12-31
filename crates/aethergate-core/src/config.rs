@@ -196,6 +196,21 @@ fn private_file() -> fs::OpenOptions {
     options
 }
 
+/// Create a private file in the same folder, so that renaming it replaces the given one at once.
+fn temporary_beside(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".config.{}.{seq}.tmp", std::process::id());
+        let path = path.with_file_name(name);
+        match private_file().create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 impl LauncherConfig {
     /// The two ends of the interface size bar. Values outside come from edited files.
     pub const SMALLEST_SIZE: u16 = 70;
@@ -315,15 +330,14 @@ impl LauncherConfig {
             (Some(original), Some(text)) => self.edit_settings(original, &text)?,
             _ => toml::to_string_pretty(self).map_err(io::Error::other)?,
         };
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let (tmp, mut file) = loop {
-            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-            let tmp = parent.join(format!(".config.{}.{seq}.tmp", std::process::id()));
-            match private_file().create_new(true).open(&tmp) {
-                Ok(file) => break (tmp, file),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
+        // The file can be a link into a folder of dotfiles. Keep the link and replace the file
+        // behind it. If that folder is read-only, the new settings take the place of the link.
+        let linked = fs::symlink_metadata(&path).is_ok_and(|entry| entry.is_symlink());
+        let behind = linked.then(|| path.canonicalize()).transpose()?;
+        let staged = behind.and_then(|path| Some((temporary_beside(&path).ok()?, path)));
+        let ((tmp, mut file), path) = match staged {
+            Some(staged) => staged,
+            None => (temporary_beside(&path)?, path),
         };
         let publish = file
             .write_all(text.as_bytes())
@@ -341,7 +355,9 @@ impl LauncherConfig {
         // The settings are in place now. This only makes the rename itself outlast a power
         // cut, and not every filesystem can do it, so it never fails the save.
         #[cfg(unix)]
-        let _ = fs::File::open(parent).and_then(|folder| folder.sync_all());
+        let _ = path
+            .parent()
+            .map(|folder| fs::File::open(folder).and_then(|folder| folder.sync_all()));
         Ok(())
     }
 
