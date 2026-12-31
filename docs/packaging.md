@@ -40,7 +40,7 @@ Both programs are built on Debian 12, with glibc 2.36, and run on that release o
 - The **DEB** recommends the Qt libraries, the QML modules the launcher imports, `folderlistmodel` for file dialogs without a desktop portal, and `qt6-wayland`. It is tested with Qt 6.4 on Debian 12 and Ubuntu 24.04, Qt 6.8 on Debian 13, and Qt 6.10 on Ubuntu 26.04. On Ubuntu the modules come from the **universe** repository.
 - The **RPM** recommends `qt6-qtbase-gui`, `qt6-qtdeclarative` and `qt6-qtwayland`, using Fedora's package names. It is tested on Fedora 44 with Qt 6.11.
 - Both also recommend `curl`, `xdg-open`, the desktop portal and keyboard layout data.
-- The **AppImage** bundles Debian's Qt 6.4 libraries, those QML modules with the Basic style, JPEG support, input methods, and the Wayland and X11 plugins. Graphics drivers, fonts, GLib, FreeType, HarfBuzz and the X11 and Wayland client libraries come from the host. Qt is located through relative run paths and `qt.conf`, not environment variables, so Steam, Wine and other programs started from the launcher never see it. A few libraries that a desktop can lack are in `usr/lib/fallback`, and `AppRun` uses them for the standard interface only if the host has none. License texts are under `usr/share/doc`.
+- The **AppImage** bundles Debian's Qt 6.4 libraries, those QML modules with the Basic style, JPEG support, input methods, and the Wayland and X11 plugins. Graphics drivers, fonts, GLib, FreeType, HarfBuzz and the X11 and Wayland client libraries come from the host. Qt is located through relative run paths and `qt.conf`, not environment variables, so Steam, Wine and other programs started from the launcher never see it. A few libraries that a desktop can lack are in `usr/lib/fallback`, and `AppRun` uses them for the standard interface only if the host has none. License texts are under `usr/share/doc`. Qt uses the ICU library only to sort names in its own file dialog, so the packaging script keeps the sorting rules of all languages and removes the other 28 MB of ICU's data.
 
 ## Build packages locally
 
@@ -55,7 +55,7 @@ bash packaging/package-linux.sh debian 0.5.0 target/release dist
 bash packaging/package-linux.sh rpm 0.5.0 target/release dist
 ```
 
-The `debian` step writes a DEB and an AppImage and downloads the pinned AppImage tools.
+The `debian` step writes a DEB and an AppImage and downloads the pinned AppImage tools. Set `SOURCE_DATE_EPOCH` to a fixed time to get identical packages from identical programs. The workflow uses the time of the commit.
 
 The verification script installs packages as root. Run it only in a disposable container. Use `appimage` or `rpm` with a matching image for the other formats.
 
@@ -77,6 +77,8 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/packages:ro" debian:12-slim \
 
 **Publish Release** lists the commits since the last release under the notes you enter. If your notes have `###` sections of their own, they replace that list.
 
+The two images that build and package the programs are pinned by digest in [linux-packages](../.github/actions/linux-packages/action.yml). The images that only test packages follow their tag, so they show problems with system updates.
+
 A release is all or nothing.
 
 1. Each package job writes checksums for its own files, `SHA256SUMS.linux` or `SHA256SUMS.windows`.
@@ -91,7 +93,7 @@ A failure in the experimental Qt interface therefore also stops a release. This 
 
 - **The Qt interface is not available on Windows.** The updater expects one executable, but Qt needs its libraries and modules beside it. It has been cross-compiled and opened under Wine, but not on real Windows. Settings there shows no interface choice.
 - **Only x86-64 Linux is packaged.**
-- **The AppImage is about 56 MB**, up from 18 MB in 0.5.0, because it contains Qt.
+- **The AppImage is about 41 MB**, up from 18 MB in 0.5.0, because it contains Qt.
 - **The AppImage uses Qt 6.4.** Newer Qt features and fixes reach the DEB and RPM through the distribution, not the AppImage.
 - **The RPM uses Fedora's names.** Other RPM distributions name the Qt packages differently. The standard interface works there. Install Qt yourself or use the AppImage for the Qt one.
 - **Packages are unsigned.** `SHA256SUMS` detects a damaged download, not a compromised release.

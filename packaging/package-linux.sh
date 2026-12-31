@@ -78,7 +78,7 @@ Homepage: https://github.com/Sirphh/Final-Fantasy-14-Launcher
 Description: Native FINAL FANTASY XIV launcher front end
  Starts the game through your configured external launcher.
 EOF
-    dpkg-deb --root-owner-group --build "$root" "$output/aethergate_${version}-1_amd64.deb"
+    dpkg-deb --root-owner-group -Zxz -z9 -Sextreme --build "$root" "$output/aethergate_${version}-1_amd64.deb"
 }
 
 library_path() {
@@ -125,6 +125,44 @@ EOF
         install -m644 "$(library_path "$soname")" "$root/usr/lib/fallback/$soname"
         install -Dm644 "/usr/share/doc/$package/copyright" "$root/usr/share/doc/$package/copyright"
     done
+}
+
+# Qt needs ICU only to sort names, in its own file dialog. Keep the sorting rules of every
+# language and drop 28 MB of translated units, currencies and time zones, character sets and
+# dictionaries.
+reduce_icu_data() {
+    local library=$1 libraries soname icu data="$work/icu"
+    libraries=$(dirname "$library")
+    soname=$(basename "$library")
+    icu=${soname##*.}
+    mkdir -p "$data/reduced"
+    objcopy -O binary --only-section=.rodata "$library" "$data/icudt${icu}l.dat"
+    icupkg --list "$data/icudt${icu}l.dat" | grep -v '^coll/' > "$data/remove.txt"
+    # The items inside are named after the file, so it needs the original name.
+    icupkg --remove "$data/remove.txt" "$data/icudt${icu}l.dat" "$data/reduced/icudt${icu}l.dat"
+    gcc -shared -nostdlib -Wl,-soname,"$soname" -x assembler -o "$library" - <<EOF
+.section .rodata
+.balign 16
+.globl icudt${icu}_dat
+.type icudt${icu}_dat, @object
+icudt${icu}_dat:
+.incbin "$data/reduced/icudt${icu}l.dat"
+.size icudt${icu}_dat, . - icudt${icu}_dat
+.section .note.GNU-stack, "", @progbits
+EOF
+    # Without its data, ICU opens no collator. Swedish sorts these letters unlike German.
+    gcc -o "$data/check" -x c - -x none "$libraries/libicui18n.so.$icu" -Wl,-rpath,"$libraries" <<EOF
+void *ucol_open_$icu(const char *, int *);
+int ucol_strcoll_$icu(const void *, const __CHAR16_TYPE__ *, int, const __CHAR16_TYPE__ *, int);
+static int order(const char *locale) {
+    int error = 0;
+    void *collator = ucol_open_$icu(locale, &error);
+    return error > 0 || !collator ? 0 : ucol_strcoll_$icu(collator, u"\u00e4", 1, u"z", 1);
+}
+int main(void) { return order("de") >= 0 || order("sv") <= 0; }
+EOF
+    "$data/check" || { printf 'The reduced ICU data cannot sort names\n' >&2; return 1; }
+    chmod 644 "$library"
 }
 
 # Bundle Qt, the QML modules the launcher imports and the display plugins.
@@ -208,6 +246,7 @@ bundle_qt() {
         done
         patchelf --set-rpath "\$ORIGIN/$relative" "$file"
     done
+    reduce_icu_data "$root"/usr/lib/libicudata.so.*
 
     # Debian records licenses per package. Qt is used under the LGPL.
     for file in "${sources[@]}"; do
@@ -242,8 +281,9 @@ ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool
 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $runtime
 EOF
     chmod +x "$tool"
-    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$version" "$tool" \
-        --runtime-file "$runtime" "$root" "$output/Aethergate-$version-x86_64.AppImage"
+    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$version" "$tool" --runtime-file "$runtime" \
+        --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
+        "$root" "$output/Aethergate-$version-x86_64.AppImage"
 }
 
 build_rpm() {
@@ -252,8 +292,13 @@ build_rpm() {
     install -d "$root/usr/share/aethergate"
     printf 'rpm\n' > "$root/usr/share/aethergate/package-format"
     install -Dm644 "$repo/LICENSE" "$root/usr/share/licenses/aethergate/LICENSE"
+    # The window of level 22 spans both programs, which contain the same artwork.
+    # The header would otherwise name the moment of the build and its container.
     rpmbuild -bb --target x86_64 \
         --define "_topdir $top" \
+        --define "_binary_payload w22.zstdio" \
+        --define "use_source_date_epoch_as_buildtime 1" \
+        --define "_buildhost reproducible" \
         --define "aethergate_version $native_version" \
         --define "aethergate_files $root" "$repo/packaging/aethergate.spec"
     cp "$top/RPMS/x86_64/aethergate-$native_version-1.x86_64.rpm" "$output/aethergate-$version-1.x86_64.rpm"

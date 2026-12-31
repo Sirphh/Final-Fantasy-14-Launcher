@@ -3,11 +3,18 @@ description: Build both interfaces, package them as one AppImage, DEB and RPM, t
 runs:
   using: composite
   steps:
+    # The packages carry the time of the commit, so the same programs give the same files.
+    # Only these two images build what players install, so they are pinned. To update one, take the
+    # digest from `docker buildx imagetools inspect` with its tag.
     - name: Read package version
       shell: bash
       run: |
         version=$(python3 .github/scripts/release.py check)
-        printf 'VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+        {
+          printf 'VERSION=%s\nSOURCE_DATE_EPOCH=%s\n' "$version" "$(git log -1 --format=%ct)"
+          echo RUST_IMAGE=rust:1.100-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+          echo FEDORA_IMAGE=fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+        } >> "$GITHUB_ENV"
         mkdir -p "$RUNNER_TEMP/aethergate/bin" "$RUNNER_TEMP/aethergate/packages"
 
     # Debian 12 has the oldest C library and Qt that the packages support.
@@ -17,7 +24,7 @@ runs:
       run: |
         docker run --rm -e CARGO_TARGET_DIR=/tmp/target \
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
-          rust:1.100-bookworm bash -euo pipefail -c '
+          "$RUST_IMAGE" bash -euo pipefail -c '
             apt-get update
             apt-get install -y --no-install-recommends build-essential ca-certificates clang pkg-config \
               libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev \
@@ -29,12 +36,12 @@ runs:
     - name: Build the Qt interface and package both on Debian 12
       shell: bash
       run: |
-        docker run --rm -e VERSION -e CARGO_TARGET_DIR=/tmp/target \
+        docker run --rm -e VERSION -e SOURCE_DATE_EPOCH -e CARGO_TARGET_DIR=/tmp/target \
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
-          rust:1.100-bookworm bash -euo pipefail -c '
+          "$RUST_IMAGE" bash -euo pipefail -c '
             apt-get update
             apt-get install -y --no-install-recommends build-essential ca-certificates curl \
-              desktop-file-utils dpkg-dev file libxkbcommon-x11-0 patchelf pkg-config \
+              desktop-file-utils dpkg-dev file icu-devtools libxkbcommon-x11-0 patchelf pkg-config \
               qt6-base-dev qt6-declarative-dev qt6-wayland \
               qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-workerscript qml6-module-qtquick \
               qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
@@ -48,9 +55,9 @@ runs:
     - name: Build RPM on Fedora 44
       shell: bash
       run: |
-        docker run --rm -e VERSION \
+        docker run --rm -e VERSION -e SOURCE_DATE_EPOCH \
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
-          fedora:44 bash -euo pipefail -c '
+          "$FEDORA_IMAGE" bash -euo pipefail -c '
             dnf -y install rpm-build
             bash packaging/package-linux.sh rpm "$VERSION" /out/bin /out/packages
           '
