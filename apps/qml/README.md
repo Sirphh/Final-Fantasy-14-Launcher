@@ -101,11 +101,12 @@ changes with that version, not only with your system's Qt.
 ### Sharp and complete at every size
 
 Windows and the interface size can have any value, so most lengths end within a pixel.
-The `every_page_at_every_size` test reports both of these mistakes.
+The `every_page_at_every_size` test reports blurred edges and shortened texts.
 
-- Outlines, thin lines and icons between two pixels are blurred. Round their places
-  and sizes with `App.frame.whole()`, or with `whole()` inside a button. Letters don't
-  need that.
+- Outlines, thin lines, icons and letters between two pixels are blurred.
+  [align.cpp](src/align.cpp) moves them onto whole pixels before each frame, so pages
+  need nothing special. Panels that hold many things should still have whole sizes from
+  `App.frame.whole()`, or everything inside gets stretched along with them.
 - A text with `elide` is shortened as soon as it lacks a fraction of a pixel. Round the
   room for it up. Layouts round `Layout.maximumWidth` down.
 
@@ -160,7 +161,8 @@ Each receiver has one Rust consumer. Workers post results to the QObject's
 owning thread, which processes events in order and coalesces property updates.
 The [Qt host](src/host.cpp) applies high-DPI policy, runs the event loop and
 provides the clipboard and asynchronous image provider. [paint.cpp](src/paint.cpp)
-draws pictures with round corners. The presentation lives in [ui](ui/).
+draws pictures with round corners, and [align.cpp](src/align.cpp) keeps edges sharp.
+The presentation lives in [ui](ui/).
 [Main.qml](ui/Main.qml) scales all of it by the interface size, and
 [Geometry.qml](ui/Geometry.qml) has the formulas for Home and the header. Keep [tooling metadata](tooling/Aethergate/Native/backend.qmltypes)
 in sync with the public QObject interface.

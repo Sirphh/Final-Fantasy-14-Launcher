@@ -46,6 +46,7 @@ One `Backend` QObject owns a Rust `Model`, which holds the shared controller, up
 | [`bridge.rs`](../apps/qml/src/bridge.rs) | CXX-Qt `Backend` QObject, the `Sender` used by workers, and publishing. |
 | [`host.cpp`](../apps/qml/src/host.cpp), `host.h` | Qt application, unrounded display scaling, Basic control style, asynchronous image provider, clipboard and the one-second tick. On Qt 6.4 it also [arranges layouts once more](../apps/qml/README.md#working-with-qt-64) before each frame. |
 | [`paint.cpp`](../apps/qml/src/paint.cpp), `paint.h` | The `Picture` item, which crops a picture to its focus and rounds its corners. |
+| [`align.cpp`](../apps/qml/src/align.cpp), `align.h` | Moves outlines, icons and letters onto whole pixels of the screen before each frame. |
 | [`play.rs`](../apps/qml/src/play.rs) | Play, Steam retry, external fallback, companion prompts, patch progress and signing out. |
 | [`settings.rs`](../apps/qml/src/settings.rs) | Ordered queue of checked saves, path validation and custom artwork. |
 | [`setup.rs`](../apps/qml/src/setup.rs), `setup/linux.rs` | First-run wizard, companion approval, installation diagnostics and file checks. |
@@ -238,7 +239,7 @@ These defects came up along the way and are fixed.
 | With Qt 6.4, buttons and texts could sit too low after a card or window changed its width. | Arrange the layouts once more before each frame. |
 | With Qt 6.4, a quick turn of the mouse wheel jumped to the end of the page. Pages also ran past their ends. | Every step moves the page 72 pixels, and it stops at both ends. |
 | With Qt 6.4, a scroll bar of Qt's own style left a gray mark at the edge of the window. | Build pages from Qt's template, which has no scroll bars. |
-| Letters had colored edges. Outlines, lines and small icons were blurred at most window sizes. | Smooth letters in gray, and place the rest on whole pixels. |
+| Letters had colored edges. Outlines, lines and small icons were blurred at most window sizes, and at every interface size below 100%. | Smooth letters in gray, and move everything with edges onto whole pixels before each frame. |
 | The sign-in form and the menus had the typeface of the other pages when they were on Home. | Take the typeface from the place they open in. |
 | About half of the World names lost their end when pinned to Home, and so did a few links and buttons at some sizes. | Never round the room for a text down. |
 
@@ -413,7 +414,8 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 | `trial_setup_and_portrait_artwork` | Free Trial setup, its installer link and whole portrait artwork. |
 | `steam_setup_and_news_recovery` | News retry, Steam edition switch, latest patch link, companion guide and hook guidance. Added in the integration review. |
 | `sign_out_and_switch` | Signing out, the saved login and the way back to the standard interface. Added with the single package. |
-| `every_page_at_every_size` | Each page at five window sizes and two interface sizes. Nothing is missing, cut off, shortened or between pixels, there is one scroll bar, and Home's formulas fit every size. Added with the new look, like the next three. |
+| `every_page_at_every_size` | Each page at five window sizes and two interface sizes. Nothing is missing, cut off, shortened or between pixels, there is one scroll bar, and Home's formulas fit every size. Added with the new look, like the next four. |
+| `pages_on_a_scaled_display` | The same pages at 85% interface size on a display with 125% scaling. |
 | `resized_pages` | A page that stays open while the window changes looks like one opened at that size. |
 | `controls_and_menus` | Menus, tooltips, the size bar, the mouse wheel, the character page, a pinned world, slides and the window buttons, with the pointer and the keyboard. |
 | `layout_drafts` | The three alternative layouts of `--layout-drafts`. |

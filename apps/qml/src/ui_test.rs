@@ -80,6 +80,15 @@ fn every_page_at_every_size() {
 }
 
 #[test]
+fn pages_on_a_scaled_display() {
+    scenario(
+        "pages_on_a_scaled_display",
+        &include_str!("../tests/Pages.qml").replace("[100, 70]", "[85]"),
+        true,
+    );
+}
+
+#[test]
 fn resized_pages() {
     scenario("resized_pages", include_str!("../tests/Resize.qml"), true);
 }
@@ -114,7 +123,10 @@ fn scenario(name: &str, script: &str, saved: bool) {
     // These scenarios need Worlds, which are never saved.
     let content = matches!(
         name,
-        "every_page_at_every_size" | "controls_and_menus" | "resized_pages"
+        "every_page_at_every_size"
+            | "pages_on_a_scaled_display"
+            | "controls_and_menus"
+            | "resized_pages"
     );
     let offline = !live && !steam && !content;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
@@ -248,6 +260,9 @@ printf ok > "$HOME/installer"
     }
     if env::var_os("AETHERGATE_TEST_PLATFORM").is_none() {
         child.env("QT_QUICK_BACKEND", "software");
+    }
+    if name == "pages_on_a_scaled_display" {
+        child.env("QT_SCALE_FACTOR", "1.25");
     }
     let output = child
         .args([
