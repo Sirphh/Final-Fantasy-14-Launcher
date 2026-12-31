@@ -51,7 +51,6 @@ int run(bool offline, bool drafts, const QString &root) {
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QGuiApplication app(argc, argv);
     app.setApplicationName(name);
-    app.setApplicationDisplayName("Aethergate");
     app.setDesktopFileName(name);
     app.setWindowIcon(QIcon(":/art/crystal.png"));
     QQuickStyle::setStyle("Basic");
