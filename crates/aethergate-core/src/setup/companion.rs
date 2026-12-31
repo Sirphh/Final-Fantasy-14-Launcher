@@ -190,7 +190,7 @@ fn install_steam(
     }
     let owned_directory = |path: &Path| -> io::Result<()> {
         let meta = fs::symlink_metadata(path)?;
-        if meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } {
+        if meta.is_dir() && meta.uid() == rustix::process::geteuid().as_raw() {
             Ok(())
         } else {
             Err(io::Error::other(format!(

@@ -22,7 +22,7 @@ use rustix::{
         RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
         SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
     },
-    process::{Pid, PidfdFlags, pidfd_open},
+    process::{Pid, PidfdFlags, geteuid, pidfd_open},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -117,8 +117,7 @@ pub fn start_entry(
     app: &str,
     responses: &Receiver<Response>,
 ) -> Result<Option<UnixStream>, String> {
-    // SAFETY: geteuid has no arguments or preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = geteuid().as_raw();
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .filter(|value| {
             let path = Path::new(value);

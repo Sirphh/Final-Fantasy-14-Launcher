@@ -68,10 +68,7 @@ fn gone(error: &io::Error) -> bool {
 }
 
 fn age(root: &Path, process: Identity) -> Option<Duration> {
-    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    if ticks <= 0 {
-        return None;
-    }
+    let ticks = rustix::param::clock_ticks_per_second();
     let uptime = fs::read_to_string(root.join("uptime")).ok()?;
     let seconds = uptime.split_whitespace().next()?.parse::<f64>().ok()?;
     Duration::try_from_secs_f64((seconds - process.start_ticks as f64 / ticks as f64).max(0.)).ok()

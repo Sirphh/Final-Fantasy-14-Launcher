@@ -2,17 +2,23 @@
 //! send progress and one final result, without holding a lock across UI work.
 use super::{Installation, Release, check};
 #[cfg(unix)]
-use super::{Progress, Staged, desktop, download};
+use super::{
+    Progress, Staged, desktop,
+    download::{download, remove_unfinished},
+};
 use async_channel::Receiver;
 use blocking::unblock;
 #[cfg(unix)]
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub struct Updater {
     installation: Installation,
     offline: bool,
     release: Option<Release>,
     state: State,
+    /// The worker stops once this is gone.
+    #[cfg(unix)]
+    download: Option<Arc<()>>,
 }
 
 pub enum State {
@@ -41,20 +47,26 @@ pub enum UpdateEvent {
 }
 
 impl Updater {
-    /// Detect the installed package and repair its AppImage shortcut, even in
-    /// offline mode.
+    /// Detect the installed package. For an AppImage, repair its shortcut and remove
+    /// what an interrupted update left behind, even in offline mode.
     pub fn new(offline: bool) -> Self {
         let installation = Installation::detect();
         #[cfg(unix)]
         if let Installation::AppImage(Ok(target)) = &installation {
             let path = target.path.clone();
-            unblock(move || desktop::repair(&path)).detach();
+            unblock(move || {
+                desktop::repair(&path);
+                remove_unfinished(&path);
+            })
+            .detach();
         }
         Self {
             installation,
             offline,
             release: None,
             state: State::Idle,
+            #[cfg(unix)]
+            download: None,
         }
     }
 
@@ -142,21 +154,29 @@ impl Updater {
         let release = release.clone();
         let target = target.clone();
         self.state = State::Downloading(Progress::default());
+        let active = Arc::new(());
+        let wanted = Arc::downgrade(&active);
+        self.download = Some(active);
         let (tx, rx) = async_channel::bounded(1);
         unblock(move || {
             let result = download(&release, target, |reading| {
                 // A slow consumer can skip intermediate samples, never the result.
                 let _ = tx.try_send(UpdateEvent::Progress(reading));
+                wanted.strong_count() > 0
             });
-            let _ = tx.send_blocking(UpdateEvent::Downloaded(result));
+            if wanted.strong_count() > 0 {
+                let _ = tx.send_blocking(UpdateEvent::Downloaded(result));
+            }
         })
         .detach();
         Some(rx)
     }
 
+    /// Stop a running download or drop a verified one. Either way its file is removed.
     #[cfg(unix)]
     pub fn discard(&mut self) {
-        if matches!(self.state, State::Ready(_)) {
+        if matches!(self.state, State::Downloading(_) | State::Ready(_)) {
+            self.download = None;
             self.state = State::Idle;
         }
     }
@@ -182,6 +202,10 @@ impl Updater {
 
     /// Apply each event from the active operation in order on the owning thread.
     pub fn apply(&mut self, event: UpdateEvent) {
+        #[cfg(unix)]
+        if matches!(event, UpdateEvent::Downloaded(_)) {
+            self.download = None;
+        }
         self.state = match (&self.state, event) {
             (State::Checking, UpdateEvent::Checked(result)) => match result {
                 Ok(Some(release)) => {
@@ -293,6 +317,30 @@ mod tests {
         assert!(matches!(updater.state(), State::Installed(backup) if backup.is_file()));
         assert_eq!(fs::read(&target.path).unwrap(), UPDATED);
         assert_eq!(desktop::shortcut_target(), Shortcut::Target(target.path));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discarding_stops_a_download_and_drops_a_late_result() {
+        use crate::update::tests::{UPDATED, fake_image, stage};
+
+        let root = tempfile::tempdir().unwrap();
+        let image = fake_image(root.path());
+        let mut updater = Updater::new(false);
+        let active = Arc::new(());
+        let wanted = Arc::downgrade(&active);
+        updater.download = Some(active);
+        updater.state = State::Downloading(Progress::default());
+        updater.discard();
+        assert!(matches!(updater.state(), State::Idle));
+        assert!(!updater.in_progress());
+        assert_eq!(wanted.strong_count(), 0);
+
+        // The worker finished just before the player's click.
+        updater.apply(UpdateEvent::Downloaded(Ok(stage(image, UPDATED))));
+        assert!(matches!(updater.state(), State::Idle));
+        assert!(updater.start_install().is_none());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod download;
 mod updater;
 pub use updater::{State, UpdateEvent, Updater};
 
@@ -6,10 +8,18 @@ pub mod desktop;
 
 #[cfg(unix)]
 use crate::interface;
+#[cfg(unix)]
+use download::{BACKUP, Staging, UNFINISHED};
 use reqwest::{
     StatusCode,
-    blocking::{Client, Response},
+    blocking::{Client, RequestBuilder, Response},
     redirect::Policy,
+};
+#[cfg(unix)]
+use rustix::{
+    fs::{CWD, RenameFlags, fstatvfs, renameat_with},
+    io::Errno,
+    process::geteuid,
 };
 use semver::Version;
 use serde::Deserialize;
@@ -17,22 +27,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::{
-    ffi::CString,
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, Write},
-    os::{
-        fd::AsRawFd,
-        unix::{
-            ffi::OsStrExt,
-            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-        },
-    },
+    io,
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    time::Instant,
 };
 use std::{io::Read, time::Duration};
-#[cfg(unix)]
-use tempfile::TempDir;
 use url::Url;
 
 pub const INSTALLED_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -43,8 +43,8 @@ const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 #[cfg(unix)]
 const SUMS_LIMIT: u64 = 64 * 1024;
 const METADATA_TIMEOUT: Duration = Duration::from_secs(20);
-#[cfg(unix)]
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Ends a download that receives nothing. A slow one can take as long as it needs.
+const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Package {
@@ -245,7 +245,8 @@ fn client() -> Result<Client, String> {
         .https_only(true)
         .user_agent(concat!("Aethergate/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
-        .timeout(METADATA_TIMEOUT)
+        // For the answer and then for each read. Only a limit on the request covers both.
+        .timeout(STALL_TIMEOUT)
         .redirect(Policy::custom(|attempt| {
             if let [source] = attempt.previous()
                 && trusted_redirect(source, attempt.url())
@@ -258,15 +259,19 @@ fn client() -> Result<Client, String> {
         .map_err(|error| format!("Could not initialize the update connection: {error}"))
 }
 
-fn request(client: &Client, url: Url, timeout: Duration) -> Result<Response, String> {
-    let response = client.get(url).timeout(timeout).send().map_err(|error| {
+fn metadata(client: &Client, url: Url) -> Result<Response, String> {
+    request(client.get(url).timeout(METADATA_TIMEOUT))
+}
+
+fn request(request: RequestBuilder) -> Result<Response, String> {
+    let response = request.send().map_err(|error| {
         format!(
             "Could not reach GitHub. Check your connection and try again. ({})",
             error.without_url()
         )
     })?;
     match response.status() {
-        StatusCode::OK => Ok(response),
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT => Ok(response),
         StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
             Err("GitHub temporarily refused the update request. Try again later.".into())
         }
@@ -348,7 +353,7 @@ fn check_since(installed: &Version, package: Option<Package>) -> Result<Option<R
             "{API}/repos/{REPO}/releases?per_page=100&page={page}"
         ))
         .unwrap();
-        let body = limited_body(request(&client, url, METADATA_TIMEOUT)?, METADATA_LIMIT)?;
+        let body = limited_body(metadata(&client, url)?, METADATA_LIMIT)?;
         let releases: Vec<GitHubRelease> = serde_json::from_slice(&body)
             .map_err(|error| format!("Could not read the GitHub release list: {error}"))?;
         let last_page = releases.len() < 100;
@@ -409,7 +414,7 @@ impl AppImage {
     fn open(path: PathBuf) -> io::Result<Self> {
         let mut file = open_image(&path)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } {
+        if !metadata.is_file() || metadata.uid() != geteuid().as_raw() {
             return Err(io::Error::other(
                 "the AppImage must be a file owned by your account",
             ));
@@ -452,11 +457,7 @@ fn verify_image_type(file: &mut File) -> io::Result<()> {
 
 #[cfg(unix)]
 fn free_space(directory: &File) -> io::Result<u64> {
-    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    if unsafe { libc::fstatvfs(directory.as_raw_fd(), stats.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let stats = unsafe { stats.assume_init() };
+    let stats = fstatvfs(directory)?;
     let bytes = u128::from(stats.f_bavail) * u128::from(stats.f_frsize);
     Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
 }
@@ -521,130 +522,32 @@ impl Progress {
 #[cfg(unix)]
 pub struct Staged {
     target: AppImage,
-    directory: TempDir,
+    staging: Staging,
     expected: [u8; 32],
     size: u64,
 }
 
 #[cfg(unix)]
-fn download(
-    release: &Release,
-    target: AppImage,
-    mut report: impl FnMut(Progress),
-) -> Result<Staged, String> {
-    let (Some(asset), Some(sums)) = (&release.package, &release.sums) else {
-        return Err("The AppImage or SHA256SUMS is unavailable. Try again later.".into());
-    };
-    if asset.name != Package::AppImage.asset_name(&release.version) || sums.size > SUMS_LIMIT {
-        return Err("The GitHub release has unexpected AppImage metadata.".into());
+fn exchange(stage: &Path, target: &Path) -> io::Result<()> {
+    match renameat_with(CWD, stage, CWD, target, RenameFlags::EXCHANGE) {
+        // NTFS, network drives and others have no such step.
+        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => exchange_by_link(stage, target),
+        result => Ok(result?),
     }
-    target
-        .current_file()
-        .map_err(|error| format!("Could not open the current AppImage: {error}"))?;
-    let parent = target.path.parent().unwrap();
-    let available = File::open(parent)
-        .and_then(|directory| free_space(&directory))
-        .map_err(|error| storage_error("Could not check available storage", error))?;
-    if available < asset.size {
-        return Err(
-            "There is not enough storage beside the AppImage. Free space and try again.".into(),
-        );
-    }
-    let directory = tempfile::Builder::new()
-        .prefix(".aethergate-update-")
-        .tempdir_in(parent)
-        .map_err(|error| storage_error("Could not stage the update beside the AppImage", error))?;
-    let stage = directory.path().join("previous.AppImage");
-    let mut file = File::options()
-        .write(true)
-        .create_new(true)
-        .open(&stage)
-        .map_err(|error| storage_error("Could not create the staged update", error))?;
-
-    let client = client()?;
-    let manifest = limited_body(
-        request(&client, sums.browser_download_url.clone(), METADATA_TIMEOUT)?,
-        SUMS_LIMIT,
-    )?;
-    if manifest.len() as u64 != sums.size {
-        return Err("SHA256SUMS did not match the published download size.".into());
-    }
-    let manifest = std::str::from_utf8(&manifest).map_err(|_| "SHA256SUMS is not valid text.")?;
-    let expected = checksum(manifest, &asset.name)?;
-    let mut response = request(
-        &client,
-        asset.browser_download_url.clone(),
-        DOWNLOAD_TIMEOUT,
-    )?;
-    if response
-        .content_length()
-        .is_some_and(|size| size != asset.size)
-    {
-        return Err("The AppImage response did not match the published download size.".into());
-    }
-    let mut hash = Sha256::new();
-    let mut bytes = 0;
-    let mut sample = (Instant::now(), 0);
-    let mut buffer = [0; 64 * 1024];
-    loop {
-        let length = response
-            .read(&mut buffer)
-            .map_err(|error| format!("The AppImage download was interrupted: {error}"))?;
-        if length == 0 {
-            break;
-        }
-        bytes += length as u64;
-        if bytes > asset.size {
-            return Err("The AppImage exceeded the published download size.".into());
-        }
-        file.write_all(&buffer[..length])
-            .map_err(|error| storage_error("Could not write the AppImage download", error))?;
-        hash.update(&buffer[..length]);
-        let elapsed = sample.0.elapsed();
-        if elapsed >= Duration::from_millis(250) || bytes == asset.size {
-            report(Progress {
-                bytes,
-                bytes_per_second: ((bytes - sample.1) as f64 / elapsed.as_secs_f64()) as u64,
-            });
-            sample = (Instant::now(), bytes);
-        }
-    }
-    if bytes != asset.size {
-        return Err("The AppImage download ended before reaching the published size.".into());
-    }
-    if <[u8; 32]>::from(hash.finalize()) != expected {
-        return Err("The download failed SHA-256 verification. Download the update again.".into());
-    }
-    file.sync_all()
-        .map_err(|error| storage_error("Could not save the AppImage download", error))?;
-    verify_image_type(&mut File::open(&stage).map_err(|error| error.to_string())?).map_err(
-        |error| format!("The verified package could not be opened as an AppImage: {error}"),
-    )?;
-    Ok(Staged {
-        target,
-        directory,
-        expected,
-        size: asset.size,
-    })
 }
 
+/// The same result in three steps. `target` names a complete AppImage after each of them.
 #[cfg(unix)]
-fn exchange(left: &Path, right: &Path) -> io::Result<()> {
-    let left = CString::new(left.as_os_str().as_bytes())?;
-    let right = CString::new(right.as_os_str().as_bytes())?;
-    if unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            left.as_ptr(),
-            libc::AT_FDCWD,
-            right.as_ptr(),
-            libc::RENAME_EXCHANGE,
-        )
-    } != 0
-    {
-        return Err(io::Error::last_os_error());
+fn exchange_by_link(stage: &Path, target: &Path) -> io::Result<()> {
+    let original = stage.with_extension("original");
+    fs::hard_link(target, &original)?;
+    if let Err(error) = fs::rename(stage, target) {
+        let _ = fs::remove_file(&original);
+        return Err(error);
     }
-    Ok(())
+    fs::rename(&original, stage).inspect_err(|_| {
+        let _ = fs::rename(&original, target);
+    })
 }
 
 #[cfg(unix)]
@@ -679,9 +582,11 @@ impl Staged {
 
     fn install_with(self, sync: impl Fn(&File) -> io::Result<()>) -> Result<PathBuf, String> {
         let target = &self.target.path;
-        let stage = self.directory.path().join("previous.AppImage");
+        // The exchange leaves the original here.
+        let stage = self.staging.path().join(BACKUP);
         let prepare = || -> io::Result<_> {
-            let mut file = open_image(&stage)?;
+            let unfinished = self.staging.path().join(UNFINISHED);
+            let mut file = open_image(&unfinished)?;
             if file.metadata()?.len() != self.size {
                 return Err(io::Error::other("the staged AppImage changed size"));
             }
@@ -697,12 +602,13 @@ impl Staged {
             ))?;
             file.sync_all()?;
             let parent = File::open(target.parent().unwrap())?;
-            let staging = File::open(self.directory.path())?;
+            let staging = File::open(self.staging.path())?;
             let current = self.target.current_file()?;
             // Keep both inodes locked through the exchange and any rollback.
             let file = LockedImage::acquire(file)?;
             let current = LockedImage::acquire(current)?;
             self.target.current_file()?;
+            fs::rename(unfinished, &stage)?;
             staging.sync_all()?;
             parent.sync_all()?;
             Ok((parent, staging, current, file))
@@ -721,7 +627,7 @@ impl Staged {
         let sync_directories = || sync(&staging).and_then(|()| sync(&parent));
         if let Err(error) = sync_directories() {
             if let Err(rollback) = exchange(&stage, target) {
-                let backup = self.directory.keep().join("previous.AppImage");
+                let backup = self.staging.keep();
                 return Err(format!(
                     "Could not save the replacement ({error}) or restore it ({rollback}). The original AppImage is at {}.",
                     backup.display()
@@ -737,7 +643,7 @@ impl Staged {
                 )),
             };
         }
-        Ok(self.directory.keep().join("previous.AppImage"))
+        Ok(self.staging.keep())
     }
 }
 
@@ -745,6 +651,8 @@ impl Staged {
 mod tests {
     #[cfg(unix)]
     mod desktop_integration;
+    #[cfg(unix)]
+    mod download;
     mod packages;
 
     use super::*;
@@ -917,11 +825,11 @@ mod tests {
 
     #[cfg(unix)]
     pub(super) fn stage(target: AppImage, bytes: &[u8]) -> Staged {
-        let directory = tempfile::tempdir_in(target.path.parent().unwrap()).unwrap();
-        fs::write(directory.path().join("previous.AppImage"), bytes).unwrap();
+        let staging = Staging::new(target.path.parent().unwrap()).unwrap();
+        fs::write(staging.path().join(UNFINISHED), bytes).unwrap();
         Staged {
             target,
-            directory,
+            staging,
             expected: Sha256::digest(UPDATED).into(),
             size: UPDATED.len() as u64,
         }
@@ -968,13 +876,13 @@ mod tests {
         let mut corrupt = UPDATED.to_vec();
         *corrupt.last_mut().unwrap() ^= 1;
         let staged = stage(target.clone(), &corrupt);
-        let directory = staged.directory.path().to_owned();
+        let directory = staged.staging.path().to_owned();
         assert!(staged.install().unwrap_err().contains("SHA-256"));
         assert!(!directory.exists());
         assert_eq!(fs::read(&target.path).unwrap(), ORIGINAL);
 
         let staged = stage(target.clone(), UPDATED);
-        let directory = staged.directory.path().to_owned();
+        let directory = staged.staging.path().to_owned();
         let failed = std::cell::Cell::new(false);
         let result = staged.install_with(|file| {
             if failed.replace(true) {
@@ -1017,7 +925,8 @@ mod tests {
             });
         }
         let release = release_details(release, version, Some(package)).unwrap();
-        let Err(error) = download(&release, target.clone(), |_| {}) else {
+        let Err(error) = crate::update::download::download(&release, target.clone(), |_| true)
+        else {
             panic!("download unexpectedly succeeded");
         };
         assert!(error.contains("not enough storage"));
@@ -1036,7 +945,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let target = fake_image(root.path());
         let mut bytes = 0;
-        let staged = download(&release, target.clone(), |progress| bytes = progress.bytes).unwrap();
+        let staged = crate::update::download::download(&release, target.clone(), |progress| {
+            bytes = progress.bytes;
+            true
+        })
+        .unwrap();
         assert_eq!(bytes, release.package.unwrap().size);
         assert_eq!(fs::read(&target.path).unwrap(), ORIGINAL);
         let backup = staged.install().unwrap();

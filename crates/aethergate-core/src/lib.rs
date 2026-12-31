@@ -1,4 +1,6 @@
 //! UI-independent services shared by Aethergate frontends.
+#![cfg_attr(all(unix, not(test)), forbid(unsafe_code))]
+
 pub mod artwork;
 pub mod bulletin;
 mod command;

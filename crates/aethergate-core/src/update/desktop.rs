@@ -52,7 +52,7 @@ fn read_shortcut(data: &Path) -> io::Result<Option<PathBuf>> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(data.join("applications").join(ID))?;
     let metadata = file.metadata()?;
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if !metadata.is_file() || metadata.uid() != uid || metadata.len() > ENTRY_LIMIT {
         return Ok(None);
     }
@@ -218,7 +218,7 @@ fn shortcuts(applications: &Path, home: Option<&Path>) -> io::Result<Option<Shor
             None
         };
         if let Some(contents) = entry.as_ref()
-            && metadata.uid() == unsafe { libc::geteuid() }
+            && metadata.uid() == rustix::process::geteuid().as_raw()
             && (name.starts_with("aethergate") || name == "ffxiv-native-launcher.desktop")
             && can_migrate(contents, path == primary, home)
         {
