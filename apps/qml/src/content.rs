@@ -7,10 +7,10 @@ use std::{collections::HashMap, time::Instant};
 
 use aethergate_core::{
     bulletin,
+    date::Date,
     lodestone::{self, Availability, DataCenter},
     worlds::WorldFeed,
 };
-use chrono::NaiveDate;
 use serde_json::{Value, json};
 
 use crate::{
@@ -173,14 +173,11 @@ impl Model {
             .iter()
             .map(|s| {
                 let image = c.thumbnails.get(&s.url).map(Image::url);
-                let day = NaiveDate::parse_from_str(&s.date, "%Y-%m-%d").ok();
-                let date = |format| {
-                    day.map(|d| d.format(format).to_string())
-                        .unwrap_or_default()
-                };
+                let day = Date::parse(&s.date);
                 json!({
                     "title": s.title, "category": s.category_label(), "url": s.url, "date": s.date,
-                    "day": date("%b %-d"), "fullDate": date("%b %-d, %Y"),
+                    "day": day.map(Date::short).unwrap_or_default(),
+                    "fullDate": day.map(Date::long).unwrap_or_default(),
                     // Topics keep a place for their banners while those load.
                     "banner": image.is_some() || c.thumbnails_loading && s.category == "Topics",
                     "image": image.unwrap_or_default(),

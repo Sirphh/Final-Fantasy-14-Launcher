@@ -13,7 +13,7 @@ use reqwest::{StatusCode, blocking::Client, header::RETRY_AFTER, redirect::Polic
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{bulletin::read_body, lodestone::decode_artwork};
+use crate::{bulletin::read_body, date, lodestone::decode_artwork};
 
 const HOUR: u64 = 3600;
 const PAGE_LIMIT: u64 = 1024 * 1024;
@@ -57,8 +57,8 @@ fn fresh(profile: &Profile, time: u64) -> bool {
 fn retry_after(value: Option<&str>) -> Duration {
     let seconds = value.and_then(|text| {
         text.parse::<u64>().ok().or_else(|| {
-            let date = chrono::DateTime::parse_from_rfc2822(text).ok()?;
-            Some((date.timestamp() as u64).saturating_sub(now()))
+            let time = u64::try_from(date::from_http(text)?).ok()?;
+            Some(time.saturating_sub(now()))
         })
     });
     Duration::from_secs(seconds.unwrap_or(60).clamp(1, 86400))
@@ -763,7 +763,15 @@ mod tests {
             assert!(service.summary(ID).is_none());
         }
         assert_eq!(retry_after(Some("75")), Duration::from_secs(75));
-        assert_eq!(retry_after(None), Duration::from_secs(60));
+        for unknown in [None, Some("soon")] {
+            assert_eq!(retry_after(unknown), Duration::from_secs(60));
+        }
+        for (date, wait) in [
+            ("Sun, 06 Nov 1994 08:49:37 GMT", 1),
+            ("Fri, 31 Dec 9999 23:59:59 GMT", 86400),
+        ] {
+            assert_eq!(retry_after(Some(date)), Duration::from_secs(wait));
+        }
     }
 
     #[test]

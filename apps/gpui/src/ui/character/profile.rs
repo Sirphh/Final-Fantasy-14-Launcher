@@ -1,6 +1,6 @@
 use super::*;
+use aethergate_core::date::{self, Date};
 use character::{History, Job, Role, Section};
-use chrono::DateTime;
 
 struct Layout {
     inset: f32,
@@ -79,12 +79,6 @@ fn count(number: u32) -> String {
     } else {
         format!("{},{:03}", count(number / 1000), number % 1000)
     }
-}
-
-fn timestamp(seconds: i64, format: &str) -> String {
-    DateTime::from_timestamp(seconds, 0)
-        .map(|time| time.format(format).to_string())
-        .unwrap_or_else(|| "—".into())
 }
 
 fn role_category(role: &Role) -> usize {
@@ -800,7 +794,9 @@ impl Launcher {
                             .flex_1(),
                     )
                     .when_some(recent.date, |row, seconds| {
-                        row.child(text(timestamp(seconds, "%Y-%m-%d"), 13., palette.muted))
+                        let day = Date::from_unix(seconds)
+                            .map_or_else(|| "—".into(), |day| day.to_string());
+                        row.child(text(day, 13., palette.muted))
                     }),
             );
         }
@@ -828,7 +824,7 @@ impl Launcher {
         } else {
             "Lodestone"
         };
-        let date = timestamp(profile.updated as i64, "%Y-%m-%d %H:%M UTC");
+        let date = date::minute(profile.updated).unwrap_or_else(|| "—".into());
         let fields = div()
             .flex()
             .flex_col()

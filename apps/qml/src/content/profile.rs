@@ -2,10 +2,10 @@
 //! in image and item fields. QML never receives those strings as URLs.
 use std::collections::HashMap;
 
-use aethergate_core::lodestone::character::{
-    self, History, Identity, Profile, Role, Section, profile_url,
+use aethergate_core::{
+    date::{self, Date},
+    lodestone::character::{self, History, Identity, Profile, Role, Section, profile_url},
 };
-use chrono::DateTime;
 use serde_json::{Value, json};
 
 use crate::images::Image;
@@ -22,12 +22,6 @@ pub(super) fn identity(person: &Identity, avatar: Option<&Image>) -> Value {
         "id": person.id.to_string(), "name": person.name, "world": person.world, "job": job,
         "image": avatar.map(Image::url).unwrap_or_default(),
     })
-}
-
-fn timestamp(seconds: i64, format: &str) -> String {
-    DateTime::from_timestamp(seconds, 0)
-        .map(|date| date.format(format).to_string())
-        .unwrap_or_default()
 }
 
 fn section_notice<T>(section: &Section<T>, name: &str, loading: bool) -> String {
@@ -49,7 +43,7 @@ fn history(section: &Section<History>, loading: bool) -> Value {
         .map(|entry| {
             json!({
                 "name": entry.name, "category": entry.category,
-                "date": entry.date.map(|d| timestamp(d, "%Y-%m-%d")),
+                "date": entry.date.and_then(Date::from_unix).map(|day| day.to_string()),
             })
         })
         .collect();
@@ -155,12 +149,9 @@ pub(super) fn view(
         .iter()
         .filter_map(|url| images.get(url).map(Image::url))
         .collect();
-    let updated = i64::try_from(profile.updated)
-        .ok()
-        .map(|t| timestamp(t, "%Y-%m-%d %H:%M UTC"));
     result["details"] = json!({
         "race": profile.race, "company": profile.company, "insignia": pictures.get(&profile.insignia),
-        "guild": profile.guild, "crest": crest, "fields": profile.details, "updated": updated,
+        "guild": profile.guild, "crest": crest, "fields": profile.details, "updated": date::minute(profile.updated),
         "incomplete": profile.incomplete, "average": profile.average(),
         "active": {
             "name": person.job, "level": person.level,

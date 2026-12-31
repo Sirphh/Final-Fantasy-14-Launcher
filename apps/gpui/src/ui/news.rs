@@ -1,7 +1,7 @@
 use super::*;
 use crate::artwork::{Bundled, TileArt};
+use aethergate_core::date::Date;
 use bulletin::Story;
-use chrono::NaiveDate;
 
 /// Widest that the News page gets.
 pub(super) const WIDTH: f32 = 1200.;
@@ -166,8 +166,8 @@ impl Launcher {
                 .child(self.resource_links(p));
         }
         for (index, story) in self.feed.stories.iter().take(rows).enumerate() {
-            let date = NaiveDate::parse_from_str(&story.date, "%Y-%m-%d")
-                .map(|d| d.format("%b %-d").to_string())
+            let date = Date::parse(&story.date)
+                .map(Date::short)
                 .unwrap_or_default();
             let url = story.url.clone();
             card = card.when(index > 0, |card| card.child(line())).child(
@@ -289,9 +289,7 @@ impl Launcher {
         cx: &App,
     ) -> Stateful<Div> {
         let url = story.url.clone();
-        let date = NaiveDate::parse_from_str(&story.date, "%Y-%m-%d")
-            .map(|date| date.format("%b %-d, %Y").to_string())
-            .unwrap_or_default();
+        let date = Date::parse(&story.date).map(Date::long).unwrap_or_default();
         let (size, pad) = (px(14.), px(12.));
         let fonts = cx.text_system();
         let sans = fonts.resolve_font(&font(SANS));

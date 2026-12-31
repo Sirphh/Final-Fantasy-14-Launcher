@@ -5,6 +5,7 @@ pub mod artwork;
 pub mod bulletin;
 mod command;
 mod config;
+pub mod date;
 mod files;
 pub mod game_process;
 pub mod install;
