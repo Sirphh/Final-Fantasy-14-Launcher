@@ -5,6 +5,8 @@ if [ "$1" = "--IsAutologin=false" ]; then
     shift
 fi
 [ "$1" = "--aethergate-stdin" ]
+# The window is closed meanwhile.
+if [ "$AETHERGATE_TEST_CASE" = "close_while_signing_out" ]; then /bin/sleep 0.6; fi
 account='{"type":"account","id":37}'
 capabilities='"login","patch","cancel_prompt"'
 if [ "$AETHERGATE_TEST_CASE" = "sign_out_and_switch" ]; then

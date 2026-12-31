@@ -43,9 +43,11 @@ cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --no-default-features
+cargo test --locked -p ffxiv-native-launcher --features ui-tests
 bash .github/scripts/check.sh qml   # needs the Qt 6 SDK
 ```
 
 - The default `gui` feature builds the GPUI-dependent binary. `--no-default-features` checks the core library and backend integration tests. See [vendor/README.md](vendor/README.md) for the local `xattr` workaround when updating GPUI or its dependencies.
 - For route or settings regressions, use the existing `isolated` helper in `crates/aethergate-core/tests/core_backend.rs`. It runs each scenario in a child process with a temporary home, config directory, and `PATH` containing stub executables. The standard test suite runs without a display, game installation, or account.
+- For regressions in the standard interface, add a test to `apps/gpui/src/ui_test.rs`. With the `ui-tests` feature it draws the real window on GPUI's test platform, without a display. The Qt counterpart is `apps/qml/src/ui_test.rs`. Both use the stand-in companion `crates/aethergate-core/tests/companion.sh`.
 - For UI smoke tests on Wayland or X11, use `cargo run --locked -- --offline`. Use a temporary `XDG_CONFIG_HOME` when exercising settings. Test Browse with a working desktop portal. The optional `cargo test --locked live_fetch -- --ignored` contacts the public news service.

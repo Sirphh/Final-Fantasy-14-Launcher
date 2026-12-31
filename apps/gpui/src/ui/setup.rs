@@ -68,6 +68,11 @@ impl Wizard {
         Engine::selected(&self.draft)
     }
 
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub(crate) fn scanned(&self) -> bool {
+        self.detection.is_some()
+    }
+
     fn recommend(&mut self) {
         if let Some(detected) = &self.detection {
             detected.apply_recommendation(&mut self.draft);
@@ -258,12 +263,12 @@ impl Launcher {
         };
         wizard.activity = Activity::Installing;
         wizard.notice = None;
-        let job = cx
-            .background_executor()
-            .spawn(async move { approval.install() });
+        self.begin_write(cx);
+        let job = unblock(move || approval.install());
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
+                s.finish_write(result.is_ok(), cx);
                 let wizard = s.wizard.as_mut().unwrap();
                 wizard.activity = Activity::Idle;
                 match result {
@@ -445,7 +450,9 @@ impl Launcher {
                                             row.child(
                                                 palette.button("setup-back", "Back").on_click(
                                                     cx.listener(|s, _, _, cx| {
-                                                        let wizard = s.wizard.as_mut().unwrap();
+                                                        let Some(wizard) = &mut s.wizard else {
+                                                            return;
+                                                        };
                                                         wizard.step = if wizard.step == Step::Review
                                                         {
                                                             Step::Launcher
@@ -535,7 +542,7 @@ impl Launcher {
                 wizard.edition_confirmed && wizard.draft.edition == edition,
             )
             .on_click(cx.listener(move |s, _, _, cx| {
-                let wizard = s.wizard.as_mut().unwrap();
+                let Some(wizard) = &mut s.wizard else { return };
                 if !wizard.edition_confirmed || wizard.draft.edition != edition {
                     wizard.draft.edition = edition;
                     wizard.edition_confirmed = true;
@@ -560,7 +567,7 @@ impl Launcher {
                 wizard.account_confirmed && wizard.draft.trial() == trial,
             )
             .on_click(cx.listener(move |s, _, _, cx| {
-                let wizard = s.wizard.as_mut().unwrap();
+                let Some(wizard) = &mut s.wizard else { return };
                 wizard.suggest_route |= !wizard.account_confirmed || wizard.draft.trial() != trial;
                 wizard.draft.set_trial(trial);
                 wizard.account_confirmed = true;
@@ -639,7 +646,7 @@ impl Launcher {
                     )
                     .child(text(description, 13., palette.muted))
                     .on_click(cx.listener(move |s, _, _, cx| {
-                        let wizard = s.wizard.as_mut().unwrap();
+                        let Some(wizard) = &mut s.wizard else { return };
                         engine.apply(&mut wizard.draft);
                         wizard.notice = None;
                         cx.notify();
@@ -690,7 +697,7 @@ impl Launcher {
                         palette
                             .pair(label, wizard.draft.steam_client == client)
                             .on_click(cx.listener(move |s, _, _, cx| {
-                                let wizard = s.wizard.as_mut().unwrap();
+                                let Some(wizard) = &mut s.wizard else { return };
                                 wizard.draft.steam_client = client;
                                 wizard.notice = None;
                                 cx.notify();
@@ -846,7 +853,8 @@ impl Launcher {
             palette
                 .button("wizard-open-xiv", "Open XIVLauncher.Core")
                 .on_click(cx.listener(move |s, _, _, cx| {
-                    let draft = s.wizard.as_ref().unwrap().draft.clone();
+                    let Some(wizard) = &s.wizard else { return };
+                    let draft = wizard.draft.clone();
                     if patched {
                         s.launch_planned(External::configure_companion(draft), cx);
                     } else {
@@ -923,7 +931,9 @@ impl Launcher {
                                                 "Use this prefix",
                                             )
                                             .on_click(cx.listener(move |s, _, _, cx| {
-                                                let wizard = s.wizard.as_mut().unwrap();
+                                                let Some(wizard) = &mut s.wizard else {
+                                                    return;
+                                                };
                                                 found.apply(&mut wizard.draft);
                                                 s.scan_setup(cx);
                                             })),
@@ -947,8 +957,8 @@ impl Launcher {
             .when(detected.installer_ready && !self.launch.busy(), |card| {
                 card.child(div().flex().child(palette.button("wizard-run-setup", "Run FFXIV installer").on_click(
                     cx.listener(|s, _, _, cx| {
-                        let draft = s.wizard.as_ref().unwrap().draft.clone();
-                        s.launch_config(draft, LaunchMode::Installer, cx);
+                        let Some(wizard) = &s.wizard else { return };
+                        s.launch_config(wizard.draft.clone(), LaunchMode::Installer, cx);
                     }),
                 )))
             });
@@ -1034,8 +1044,10 @@ impl Launcher {
                     .when_some(request, |row, request| {
                         row.child(palette.button("prepare-companion-install", "Review component install…").on_click(
                             cx.listener(move |s, _, _, cx| {
-                                s.wizard.as_mut().unwrap().approval = Some(request.clone());
-                                cx.notify();
+                                if let Some(wizard) = &mut s.wizard {
+                                    wizard.approval = Some(request.clone());
+                                    cx.notify();
+                                }
                             }),
                         ))
                     }),
@@ -1202,8 +1214,10 @@ impl Launcher {
                             palette
                                 .button("setup-use-recommendation", "Use recommended settings")
                                 .on_click(cx.listener(|s, _, _, cx| {
-                                    s.wizard.as_mut().unwrap().recommend();
-                                    s.scan_setup(cx);
+                                    if let Some(wizard) = &mut s.wizard {
+                                        wizard.recommend();
+                                        s.scan_setup(cx);
+                                    }
                                 })),
                         )
                     }),

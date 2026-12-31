@@ -146,6 +146,8 @@ impl Launcher {
         );
     }
 
+    /// The window stays open until `finish_write`, for settings and whatever else must
+    /// not end halfway.
     pub(super) fn begin_write(&mut self, cx: &mut Context<Self>) {
         self.settings.pending += 1;
         cx.notify();
@@ -228,6 +230,9 @@ impl Launcher {
             });
         }
         let pinned_world_changed = self.cfg.pinned_world != next.pinned_world;
+        if next.uses_integrated_sign_in() != self.cfg.uses_integrated_sign_in() {
+            self.menu = None; // It was opened with other items.
+        }
         self.cfg = next;
         self.settings.has_config = true;
         if pinned_world_changed && !route_changed {

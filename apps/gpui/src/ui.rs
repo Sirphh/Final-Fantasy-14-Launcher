@@ -100,7 +100,10 @@ impl Palette {
     }
 
     fn control(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+        let id = id.into();
         div()
+            // Tests find it by this name. It costs nothing elsewhere.
+            .debug_selector(|| id.to_string())
             .id(id)
             .tab_index(0)
             .cursor_pointer()

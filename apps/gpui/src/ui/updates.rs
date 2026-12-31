@@ -23,6 +23,7 @@ impl Launcher {
         if !self.play_blocked()
             && let Some(events) = self.updates.start_install()
         {
+            self.begin_write(cx);
             self.watch_updates(events, cx);
         }
     }
@@ -33,6 +34,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
+        let installing = self.updates.installing();
         cx.spawn(async move |view, cx| {
             while let Ok(event) = events.recv().await {
                 if view
@@ -44,6 +46,12 @@ impl Launcher {
                 {
                     break;
                 }
+            }
+            if installing {
+                let _ = view.update(cx, |s, cx| {
+                    let failed = matches!(s.updates.state(), State::Failed(_));
+                    s.finish_write(!failed, cx);
+                });
             }
         })
         .detach();

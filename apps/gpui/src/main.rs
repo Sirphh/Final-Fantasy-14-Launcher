@@ -6,6 +6,8 @@ mod settings;
 mod sign_in;
 mod theme;
 mod ui;
+#[cfg(all(test, unix, feature = "ui-tests"))]
+mod ui_test;
 mod zoom;
 
 use aethergate_core::integrated::Response;
@@ -212,6 +214,9 @@ impl Launcher {
             backdrop
         });
         cx.observe(&backdrop, |_, _, cx| cx.notify()).detach();
+        // Keys go nowhere once the focused control is gone, such as a prompt after Enter.
+        cx.on_focus_lost(window, |s, window, _| window.focus(&s.root_focus))
+            .detach();
         let world_scroll = ScrollHandle::new();
         let mut view = Self {
             cfg,
@@ -864,9 +869,9 @@ impl Launcher {
             return;
         }
         self.sign_out = Some(SignOut::Working);
-        cx.notify();
+        self.begin_write(cx);
         let cfg = self.cfg.clone();
-        let job = cx.background_spawn(async move { integrated::sign_out(&cfg) });
+        let job = unblock(move || integrated::sign_out(&cfg));
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
@@ -874,7 +879,10 @@ impl Launcher {
                 s.sign_out = None;
                 let outcome = match result {
                     Ok(outcome) => outcome,
-                    Err(error) => return s.status(error, true, cx),
+                    Err(error) => {
+                        s.finish_write(false, cx);
+                        return s.status(error, true, cx);
+                    }
                 };
                 let ask = outcome.ask_for_account();
                 let report = move |s: &mut Self, cx: &mut Context<Self>| {
@@ -885,6 +893,7 @@ impl Launcher {
                 } else {
                     s.set_cfg_then(move |cfg| cfg.ask_for_account = ask, None, report, cx);
                 }
+                s.finish_write(true, cx);
             });
         })
         .detach();

@@ -35,6 +35,9 @@ case "${1:-}" in
     gpui)
         reject_dependencies ffxiv-native-launcher '^(cxx-qt|qt-build)'
         check_package ffxiv-native-launcher
+        # These draw the interface without a display. The feature never reaches a release.
+        cargo clippy --locked -p ffxiv-native-launcher --all-targets --features ui-tests -- -D warnings
+        cargo test --locked -p ffxiv-native-launcher --features ui-tests
         cargo test --locked -p ffxiv-native-launcher --no-default-features
         ;;
     qml)

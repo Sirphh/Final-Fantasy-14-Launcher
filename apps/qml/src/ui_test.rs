@@ -181,7 +181,11 @@ fn scenario(name: &str, script: &str, saved: bool) {
     } else {
         home.join("xivlauncher-core-aethergate")
     };
-    fs::write(&companion, include_str!("../tests/companion.sh")).unwrap();
+    fs::write(
+        &companion,
+        include_str!("../../../crates/aethergate-core/tests/companion.sh"),
+    )
+    .unwrap();
     fs::set_permissions(&companion, fs::Permissions::from_mode(0o700)).unwrap();
     let external = home.join("xivlauncher-core");
     fs::write(

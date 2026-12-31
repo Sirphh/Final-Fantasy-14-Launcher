@@ -64,7 +64,8 @@ impl Input {
             ("a", true) => self.selection = 0..self.value.len(),
             ("v", true) => {
                 if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    let value = Zeroizing::new(value);
+                    let mut value = Zeroizing::new(value);
+                    self.tidy(&mut value);
                     self.replace_text_in_range(None, &value, window, cx);
                 }
             }
@@ -101,6 +102,15 @@ impl Input {
         self.marked = None;
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Copied text often ends with a line break, and some apps group the digits of a code.
+    fn tidy(&self, text: &mut String) {
+        if self.digits {
+            text.retain(|letter| !letter.is_whitespace());
+        } else {
+            text.truncate(text.trim_end_matches(['\r', '\n']).len());
+        }
     }
 
     fn to_utf16(&self, offset: usize) -> usize {
