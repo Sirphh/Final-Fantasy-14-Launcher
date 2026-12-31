@@ -13,6 +13,9 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QVersionNumber>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace {
 class Artwork final : public QQuickImageProvider {
@@ -45,6 +48,12 @@ void copyReport(const QString &text) {
 }
 
 int run(bool offline, bool drafts, const QString &root) {
+#ifdef __GLIBC__
+    // Pictures and pages are read on many short-lived threads. Each of them would leave a
+    // memory pool of its own behind.
+    if (qEnvironmentVariableIsEmpty("MALLOC_ARENA_MAX"))
+        mallopt(M_ARENA_MAX, 2);
+#endif
     int argc = 1;
     // Both interfaces share one desktop entry, icon and window class.
     char name[] = "aethergate";
