@@ -3,6 +3,18 @@ import QtQuick.tooling 1.2
 // Editor and qmllint description of the Rust-backed instance registered in host.cpp.
 Module {
     Component {
+        name: "Picture"
+        prototype: "QQuickPaintedItem"
+        exports: ["Aethergate.Native/Picture 1.0"]
+        Property { name: "source"; type: "QUrl"; read: "source"; write: "setSource"; notify: "sourceChanged" }
+        Property { name: "ready"; type: "bool"; isReadonly: true; read: "ready"; notify: "readyChanged" }
+        Property { name: "keep"; type: "QPointF"; notify: "keepChanged" }
+        Property { name: "reach"; type: "double"; notify: "reachChanged" }
+        Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Property { name: "roundBottom"; type: "bool"; notify: "roundBottomChanged" }
+        Property { name: "density"; type: "double"; notify: "densityChanged" }
+    }
+    Component {
         name: "Backend"
         prototype: "QObject"
         exports: ["Aethergate.Native/Backend 1.0"]

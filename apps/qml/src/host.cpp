@@ -1,5 +1,6 @@
 #include "aethergate-qml/src/bridge.cxxqt.h"
 #include "aethergate-qml/src/host.h"
+#include "aethergate-qml/src/paint.h"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QIcon>
@@ -40,6 +41,7 @@ int run(bool offline, bool drafts, const QString &root) {
 
     Backend backend;
     qmlRegisterSingletonInstance("Aethergate.Native", 1, 0, "Backend", &backend);
+    qmlRegisterType<Picture>("Aethergate.Native", 1, 0, "Picture");
     QQmlApplicationEngine engine;
     engine.addImageProvider("artwork", new Artwork);
     QObject::connect(&backend, &Backend::ready, &engine, [&] {
