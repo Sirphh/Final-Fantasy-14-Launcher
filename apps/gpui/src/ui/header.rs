@@ -1,5 +1,6 @@
 use super::*;
 use crate::artwork::Bundled;
+use aethergate_core::Theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Menu {
@@ -413,6 +414,7 @@ impl Launcher {
                 || (page == Page::Settings
                     && matches!(self.page, Page::Manage | Page::GameSettings));
             let disabled = self.sign_in.is_some() && page == Page::Character;
+            let update = page == Page::Settings && self.updates.waiting();
             tabs = tabs.child(
                 p.control(("nav", page as usize))
                     .relative()
@@ -449,6 +451,16 @@ impl Launcher {
                                 .rounded_t(px(2.))
                                 .h(px(3. * s))
                                 .bg(rgb(underline)),
+                        )
+                    })
+                    // A new version of Aethergate waits in the settings.
+                    .when(update, |b| {
+                        b.child(
+                            p.dot(Palette::for_theme(Theme::Dark).caution)
+                                .size(px(7. * s))
+                                .absolute()
+                                .right(px(10. * s - 1.))
+                                .top(px(13. * s - 1.)),
                         )
                     })
                     .when(disabled, |b| {

@@ -664,7 +664,7 @@ mod tests {
     #[cfg(unix)]
     pub(super) const UPDATED: &[u8] = b"\x7fELF\0\0\0\0AI\x02updated";
 
-    fn github_release(tag: &str) -> GitHubRelease {
+    pub(super) fn github_release(tag: &str) -> GitHubRelease {
         GitHubRelease {
             tag_name: tag.into(),
             html_url: Url::parse(&format!("{GITHUB}/{REPO}/releases/tag/{tag}")).unwrap(),

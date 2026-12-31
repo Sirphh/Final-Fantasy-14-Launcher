@@ -72,7 +72,7 @@ Control {
                         required property var modelData
                         readonly property string page: modelData[0]
                         readonly property bool chosen: App.page === page || (page === "Settings" && ["Manage", "GameSettings", "Activity"].includes(App.page))
-                        readonly property bool update: page === "Settings" && !!App.updates.release && App.updates.state !== "installed"
+                        readonly property bool update: page === "Settings" && App.updates.waiting
                         objectName: "nav" + page
                         text: modelData[1]
                         enabled: !(App.state.play.active && page === "Character")

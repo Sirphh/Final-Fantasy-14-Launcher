@@ -82,6 +82,15 @@ impl Updater {
         &self.state
     }
 
+    /// A newer version was found and isn't installed yet.
+    pub fn waiting(&self) -> bool {
+        #[cfg(unix)]
+        if matches!(self.state, State::Installed(_)) {
+            return false;
+        }
+        self.release.is_some()
+    }
+
     #[cfg(windows)]
     pub fn installing(&self) -> bool {
         false
@@ -266,8 +275,10 @@ mod tests {
         use crate::update::{
             AppImage,
             desktop::Shortcut,
-            tests::{UPDATED, fake_image, stage},
+            release_details,
+            tests::{UPDATED, fake_image, github_release, stage},
         };
+        use semver::Version;
         use std::{env, fs, os::unix::process::CommandExt, process::Command};
 
         // Model AppRun invoking the loader with the mounted executable in argv[0].
@@ -310,11 +321,17 @@ mod tests {
         assert!(matches!(updater.state(), State::Failed(_)));
         assert!(updater.start_install().is_none());
 
+        assert!(!updater.waiting());
+        let release = release_details(github_release("v9.0.0"), Version::new(9, 0, 0), None);
+        updater.state = State::Checking;
+        updater.apply(UpdateEvent::Checked(release.map(Box::new).map(Some)));
+        assert!(updater.waiting());
         updater.state = State::Downloading(Progress::default());
         updater.apply(UpdateEvent::Downloaded(Ok(stage(target.clone(), UPDATED))));
         let events = updater.start_install().unwrap();
         updater.apply(events.recv_blocking().unwrap());
         assert!(matches!(updater.state(), State::Installed(backup) if backup.is_file()));
+        assert!(!updater.waiting());
         assert_eq!(fs::read(&target.path).unwrap(), UPDATED);
         assert_eq!(desktop::shortcut_target(), Shortcut::Target(target.path));
     }

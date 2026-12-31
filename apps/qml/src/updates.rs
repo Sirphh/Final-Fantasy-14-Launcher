@@ -52,7 +52,7 @@ impl Model {
 
     pub(super) fn update_view(&self) -> Value {
         let u = &self.updates;
-        let mut view = json!({"version":update::INSTALLED_VERSION, "canCheck":u.can_check()});
+        let mut view = json!({"version":update::INSTALLED_VERSION, "canCheck":u.can_check(), "waiting":u.waiting()});
         let (state, message): (&str, String) = match u.state() {
             State::Idle if self.offline => ("idle", "Updates are paused in offline mode.".into()),
             State::Idle => ("idle", String::new()),

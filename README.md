@@ -52,7 +52,7 @@ To try one without changing the saved choice, add `--interface qt` or `--interfa
 
 ### Linux updates and setup
 
-**Settings → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
+**Settings → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. A dot on the **Settings** tab means that a newer version is waiting. Offline mode pauses both kinds of checks.
 
 - For an **AppImage**, select **Download AppImage**. After an interruption the download continues where it stopped, and **Cancel download** ends it. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
 - For a **DEB** or **RPM** installation, follow the verification and package manager commands in Settings. Run those commands yourself in a terminal.
