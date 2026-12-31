@@ -1,5 +1,75 @@
+diff --git a/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisition.cs b/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisition.cs
+index 77906ff..c340680 100644
+--- a/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisition.cs
++++ b/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisition.cs
+@@ -17,8 +17,43 @@ public class AriaPatchAcquisition(FileInfo logFile) : IPatchAcquisition, IDispos
+ {
+     private Process? ariaProcess;
+     private AriaManager? manager;
++    private string? privateConfig;
+ 
+     public async Task StartIfNeededAsync(long speedLimitBps)
++    {
++        try
++        {
++            await StartAsync(speedLimitBps).ConfigureAwait(false);
++        }
++        finally
++        {
++            // aria2 only reads it while it starts.
++            if (this.privateConfig is not null)
++                File.Delete(this.privateConfig);
++        }
++    }
++
++    /// <summary>
++    ///     Other users can read the arguments of a program, and with the secret they could make aria2 write files.
++    ///     Pass it in a file that only this user can read, after the settings that aria2 would normally use.
++    /// </summary>
++    private static string WritePrivateConfig(string secret)
++    {
++        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
++        var settings = Path.Combine(home, ".aria2", "aria2.conf");
++
++        if (!File.Exists(settings))
++        {
++            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
++            settings = Path.Combine(string.IsNullOrEmpty(xdg) ? Path.Combine(home, ".config") : xdg, "aria2", "aria2.conf");
++        }
++
++        var path = Path.GetTempFileName();
++        File.WriteAllText(path, $"{(File.Exists(settings) ? File.ReadAllText(settings) : string.Empty)}\nrpc-secret={secret}\n");
++        return path;
++    }
++
++    private async Task StartAsync(long speedLimitBps)
+     {
+         if (ariaProcess == null || ariaProcess.HasExited)
+         {
+@@ -41,17 +76,20 @@ public class AriaPatchAcquisition(FileInfo logFile) : IPatchAcquisition, IDispos
+             var secret = BitConverter.ToString(MD5.Create().ComputeHash(Encoding.UTF8.GetBytes($"{rng.Next()}{rng.Next()}{rng.Next()}{rng.Next()}")));
+ 
+             var ariaPath = Path.Combine(Paths.ResourcesPath, "aria2c-xl.exe");
++            var ariaSecret = $"--rpc-secret={secret}";
+ 
+             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+             {
+                 ariaPath = "aria2c";
++                this.privateConfig = WritePrivateConfig(secret);
++                ariaSecret = $"--conf-path=\"{this.privateConfig}\"";
+             }
+ 
+             var ariaPort = PlatformHelpers.GetAvailablePort();
+             var ariaHost = $"http://localhost:{ariaPort}/jsonrpc";
+ 
+             var ariaArgs =
+-                $"--enable-rpc --rpc-secret={secret} --rpc-listen-port={ariaPort} --log=\"{logFile.FullName}\" --log-level=notice --max-overall-download-limit={speedLimitBps} --max-connection-per-server=8 --auto-file-renaming=false --allow-overwrite=true";
++                $"--enable-rpc {ariaSecret} --rpc-listen-port={ariaPort} --log=\"{logFile.FullName}\" --log-level=notice --max-overall-download-limit={speedLimitBps} --max-connection-per-server=8 --auto-file-renaming=false --allow-overwrite=true";
+ 
+             Log.Verbose($"[ARIA] Aria process not there, creating from {ariaPath} {ariaArgs}...");
+ 
 diff --git a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs b/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
-index 8e225d61..c177dd71 100644
+index 8e225d6..c177dd7 100644
 --- a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
 +++ b/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
 @@ -12,7 +12,7 @@ using XIVLauncher.Common.Util;
@@ -26,7 +96,7 @@ index 8e225d61..c177dd71 100644
  
                  default:
 diff --git a/src/XIVLauncher.Common/Game/Patch/PatchManager.cs b/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
-index ab15a5e4..a8a03892 100644
+index ab15a5e..12a8ebb 100644
 --- a/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
 +++ b/src/XIVLauncher.Common/Game/Patch/PatchManager.cs
 @@ -69,15 +69,17 @@ namespace XIVLauncher.Common.Game.Patch
@@ -58,7 +128,18 @@ index ab15a5e4..a8a03892 100644
  
              if (!this.patchStore.Exists)
                  this.patchStore.Create();
-@@ -188,21 +191,10 @@ namespace XIVLauncher.Common.Game.Patch
+@@ -146,8 +149,9 @@ namespace XIVLauncher.Common.Game.Patch
+ 
+         public void StartCancellation()
+         {
+-            this.CancelAllDownloads();
++            // The queue would otherwise start more downloads while these are being cancelled.
+             this.IsCancelling = true;
++            this.CancelAllDownloads();
+         }
+ 
+         public async Task SetSpeedLimitAsync(long bytesPerSecond)
+@@ -188,21 +192,10 @@ namespace XIVLauncher.Common.Game.Patch
  
              acquisitionTask.Complete += (_, args) =>
              {
@@ -81,7 +162,7 @@ index ab15a5e4..a8a03892 100644
                      return;
                  }
  
-@@ -225,7 +217,8 @@ namespace XIVLauncher.Common.Game.Patch
+@@ -225,7 +218,8 @@ namespace XIVLauncher.Common.Game.Patch
                  if (checkResult != HashCheckResult.Pass)
                  {
                      Log.Error("CheckPatchValidity failed with {Result} for {VersionId} after DL", checkResult, download.Patch.VersionId);
@@ -91,7 +172,7 @@ index ab15a5e4..a8a03892 100644
                      return;
                  }
  
-@@ -245,6 +238,24 @@ namespace XIVLauncher.Common.Game.Patch
+@@ -245,6 +239,24 @@ namespace XIVLauncher.Common.Game.Patch
              await acquisitionTask.StartAsync();
          }
  
@@ -116,7 +197,7 @@ index ab15a5e4..a8a03892 100644
          private void CancelAllDownloads()
          {
              foreach (var task in this.AcquisitionTasks)
-@@ -302,7 +313,9 @@ namespace XIVLauncher.Common.Game.Patch
+@@ -302,7 +314,9 @@ namespace XIVLauncher.Common.Game.Patch
                          catch (Exception ex)
                          {
                              Log.Error(ex, "Exception in DownloadPatchAsync");
@@ -127,7 +208,7 @@ index ab15a5e4..a8a03892 100644
                          }
                      });
                  }
-@@ -359,13 +372,14 @@ namespace XIVLauncher.Common.Game.Patch
+@@ -359,13 +373,14 @@ namespace XIVLauncher.Common.Game.Patch
  
                  while (this.installer.State != PatchInstaller.InstallerState.Ready)
                  {

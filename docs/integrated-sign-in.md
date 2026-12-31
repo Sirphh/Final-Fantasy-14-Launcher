@@ -18,7 +18,14 @@ XIVLauncher.Core keeps the account in its own files and the password in your Sec
 
 - Auto-login needs the keyring to be unlocked. The companion only uses a saved account that matches your edition, and asks for a one-time password if that account needs one.
 - **Stay signed in** appears only if XIVLauncher.Core can reach a keyring.
-- **Companions built for Aethergate 0.5.0 or earlier cannot sign out or save a login.** With one of these, **Sign out…** switches to **Ask every time** instead and says that the password is still saved. Build the companion again, update it in the setup wizard and sign out once more.
+- XIVLauncher.Core can also keep passwords in `~/.xlcore/secrets.json` when XLM starts it with that option. Signing out removes the account's password from this file too.
+- **Some companions built for Aethergate 0.5.0 or earlier cannot sign out or save a login.** With one of these, **Sign out…** switches to **Ask every time** instead and says that the password is still saved. Build the companion again, update it in the setup wizard and sign out once more.
+
+## Game updates
+
+Aethergate shows the progress of each game update. **Cancel** stops it: a patch that is already being installed finishes first, and the next **Play** continues the downloads where they stopped. Closing Aethergate does the same.
+
+Companions built before this was added have no **Cancel** for updates and download every patch even if you close Aethergate. They also stay in memory after an update. Aethergate ends them once the game has closed, unless it closed first. Build the companion again and update it in the setup wizard to avoid both.
 
 ## Launch and packaging combinations
 
@@ -82,7 +89,7 @@ Both interfaces use the same bridge, companion and hook. A working bridge is kep
 
 ## Local protocol, version 2
 
-The frontend creates an anonymous Unix-domain socket pair and passes its peer endpoint to the selected companion on standard input. There is no listening pathname. The companion checks the kernel-reported peer PID and effective UID against its parent and sets the descriptor to close on exec before starting other programs. Responses are newline-delimited UTF-8 JSON, with a limit of 8,192 bytes per frame including the newline.
+The frontend creates an anonymous Unix-domain socket pair and passes its peer endpoint to the selected companion on standard input. There is no listening pathname. The companion moves it to a descriptor that closes on exec, so the programs it starts get an empty standard input, and checks the kernel-reported peer PID and effective UID against its parent. Responses are newline-delimited UTF-8 JSON, with a limit of 8,192 bytes per frame including the newline.
 
 | Sender | Message type | Fields and behavior |
 | --- | --- | --- |
@@ -92,13 +99,13 @@ The frontend creates an anonymous Unix-domain socket pair and passes its peer en
 | Companion | `status` | `stage` is `preparing`, `checking`, `signing_in`, or `starting_game`. |
 | Companion → Aethergate → Companion | `account` | The companion sends an `id`, and `can_save: true` if it can keep the login. The response echoes the `id` with `username`, `password`, `use_otp`, `free_trial`, and `save`. |
 | Companion → Aethergate → Companion | `otp` | The companion sends an `id`. The response echoes it with a six-digit `code`. |
-| Companion | `patch` | Optional `progress` from 0 through 1, `remaining_bytes`, and `bytes_per_second`. Aethergate derives ETA when both byte counts and a positive speed are available. |
-| Aethergate → Companion | `cancel` | Available before the connection or while the companion is waiting for a prompt response. `cancelled` ends the session. |
+| Companion | `patch` | Optional `progress` from 0 through 1, `remaining_bytes`, and `bytes_per_second`. Aethergate derives ETA when both byte counts and a positive speed are available. `can_cancel: true` if the companion can stop the update. |
+| Aethergate → Companion | `cancel` | Available before the connection, while the companion is waiting for a prompt response, and during an update with `can_cancel`. `cancelled` ends the session. |
 | Companion | `signed_out` | The saved login is gone. This ends the session. |
 | Companion | `error` | An allowlisted `code` ends the session, such as `keyring` when the password could not be removed. The UI supplies the error text without displaying raw upstream responses. |
 | Companion | `game_started`, `finished` | The backend obtained a running game process, then the game session ended. A disconnect before game start is an error. |
 
-The companion keeps account responses in memory. It writes a password to the keyring only after a successful login with `save`, and deletes one only for `sign_out`. **Ask every time** adds `--IsAutologin=false` to its command line, which overrides the saved setting for that launch. The companion avoids the upstream UID cache and launcher log sinks. Aethergate stores its route preferences only. Closing Aethergate disconnects the session. The companion checks the connection before starting the game. An in-progress patch is allowed to finish, and a game already started continues running.
+The companion keeps account responses in memory. It writes a password to the keyring only after a successful login with `save`, and deletes one only for `sign_out`. **Ask every time** adds `--IsAutologin=false` to its command line, which overrides the saved setting for that launch. The companion avoids the upstream UID cache and launcher log sinks. Aethergate stores its route preferences only. Closing Aethergate disconnects the session. The companion checks the connection before starting the game. It keeps partial downloads, lets a patch finish that it is already installing, and leaves a running game alone. Its last message comes after all of its work, so Aethergate ends a companion that has not exited five seconds later.
 
 ## Verification
 

@@ -1,9 +1,9 @@
 diff --git a/src/XIVLauncher.Core/CompanionSession.cs b/src/XIVLauncher.Core/CompanionSession.cs
 new file mode 100644
-index 0000000..8481443
+index 0000000..bbadc17
 --- /dev/null
 +++ b/src/XIVLauncher.Core/CompanionSession.cs
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,357 @@
 +/* SPDX-License-Identifier: GPL-3.0-only */
 +using System.Net.Sockets;
 +using System.Runtime.InteropServices;
@@ -25,8 +25,7 @@ index 0000000..8481443
 +    internal const string StdinOption = "--aethergate-stdin";
 +    internal const string SteamAppOption = "--aethergate-steam-app=";
 +    private const int Stdin = 0;
-+    private const int SetFd = 2;
-+    private const int CloseOnExec = 1;
++    private const int DuplicateCloseOnExec = 1030;
 +    private const int SocketLevel = 1;
 +    private const int PeerCredentialsOption = 17;
 +
@@ -42,7 +41,10 @@ index 0000000..8481443
 +    private static extern int getsockopt(int fd, int level, int name, out PeerCredentials value, ref uint size);
 +
 +    [DllImport("libc", ExactSpelling = true)]
-+    private static extern int fcntl(int fd, int command, int flags);
++    private static extern int fcntl(int fd, int command, int lowest);
++
++    [DllImport("libc", ExactSpelling = true)]
++    private static extern int dup2(int from, int to);
 +
 +    [DllImport("libc", ExactSpelling = true)]
 +    private static extern int getppid();
@@ -82,12 +84,17 @@ index 0000000..8481443
 +                appId = parsed;
 +            }
 +
-+            // Aethergate duped the private socket onto stdin for this process only.
-+            // Prevent the descriptor from reaching Wine, patch workers, or the game.
-+            using var handle = new SafeSocketHandle((IntPtr)Stdin, ownsHandle: true);
++            // Aethergate duped the private socket onto stdin for this process only. Move it to a
++            // descriptor that Wine, patch workers, or the game never get. They start with an empty input.
++            var connection = fcntl(Stdin, DuplicateCloseOnExec, Stdin + 1);
++            using var handle = new SafeSocketHandle((IntPtr)connection, ownsHandle: true);
++            using (var empty = File.OpenHandle("/dev/null"))
++            {
++                if (connection < 0 || dup2((int)empty.DangerousGetHandle(), Stdin) != Stdin)
++                    return 2;
++            }
 +            var size = (uint)Marshal.SizeOf<PeerCredentials>();
-+            if (fcntl(Stdin, SetFd, CloseOnExec) != 0
-+                || getsockopt(Stdin, SocketLevel, PeerCredentialsOption, out var peer, ref size) != 0
++            if (getsockopt(connection, SocketLevel, PeerCredentialsOption, out var peer, ref size) != 0
 +                || size != (uint)Marshal.SizeOf<PeerCredentials>() || peer.Pid <= 0
 +                || peer.Pid != getppid() || peer.Uid != geteuid())
 +                return 2;
@@ -195,6 +202,9 @@ index 0000000..8481443
 +        return code;
 +    }
 +
++    /// <summary>The player cancelled, or Aethergate closed.</summary>
++    public bool IsStopping => stop.IsCancellationRequested;
++
 +    public void Checkpoint() => stop.Token.ThrowIfCancellationRequested();
 +
 +    public void Status(string stage, string failureCode)
@@ -217,6 +227,7 @@ index 0000000..8481443
 +            progress = remainingBytes.HasValue && total > 0 ? (double?)1 - (double)remaining / total : null,
 +            remaining_bytes = remainingBytes,
 +            bytes_per_second = double.IsFinite(speed) && speed > 0 && speed <= long.MaxValue ? (long?)speed : null,
++            can_cancel = true,
 +        });
 +    }
 +
@@ -351,7 +362,7 @@ index 0000000..8481443
 +    public string Code { get; } = code;
 +}
 diff --git a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
-index 3943c15..abf62a9 100644
+index 3943c15..c181a74 100644
 --- a/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
 +++ b/src/XIVLauncher.Core/Components/MainPage/MainPage.cs
 @@ -27,15 +27,18 @@ namespace XIVLauncher.Core.Components.MainPage;
@@ -605,7 +616,7 @@ index 3943c15..abf62a9 100644
          Program.Patcher.OnFail += PatcherOnFail;
          installer.OnFail += this.InstallerOnFail;
  
-@@ -1012,6 +1071,36 @@ public class MainPage : Page
+@@ -1012,6 +1071,40 @@ public class MainPage : Page
          return false;
      }
  
@@ -619,14 +630,18 @@ index 3943c15..abf62a9 100644
 +            var install = Task.Run(() => patcher.PatchAsync(false));
 +            while (!install.IsCompleted)
 +            {
++                // This keeps partial downloads for the next launch. A patch that is being installed finishes.
++                if (App.Companion!.IsStopping && !patcher.IsCancelling)
++                    patcher.StartCancellation();
 +                App.Companion!.Progress(patcher);
 +                await Task.WhenAny(install, Task.Delay(500)).ConfigureAwait(false);
 +            }
 +
-+            if (!await install.ConfigureAwait(false) || installerFailure.Task.IsCompleted)
++            var complete = await install.ConfigureAwait(false);
++            App.Companion!.Checkpoint();
++            if (!complete || installerFailure.Task.IsCompleted)
 +                throw new CompanionFailure("patch");
-+            App.Companion!.Progress(patcher);
-+            App.Companion.Checkpoint();
++            App.Companion.Progress(patcher);
 +            return true;
 +        }
 +        catch (NotEnoughSpaceException)
@@ -791,7 +806,7 @@ index 7799452..f3cd26f 100644
          this.LoadingPage.Line1 = line1;
          this.LoadingPage.Line2 = line2;
 diff --git a/src/XIVLauncher.Core/Program.cs b/src/XIVLauncher.Core/Program.cs
-index 97b2e67..66f9142 100644
+index 97b2e67..b937990 100644
 --- a/src/XIVLauncher.Core/Program.cs
 +++ b/src/XIVLauncher.Core/Program.cs
 @@ -6,6 +6,8 @@ using Config.Net;
@@ -811,7 +826,7 @@ index 97b2e67..66f9142 100644
  using XIVLauncher.Core.Accounts.Secrets;
  using XIVLauncher.Core.Accounts.Secrets.Providers;
  using XIVLauncher.Core.Components.LoadingPage;
-@@ -178,7 +181,106 @@ sealed class Program
+@@ -178,7 +181,114 @@ sealed class Program
          };
      }
  
@@ -819,7 +834,10 @@ index 97b2e67..66f9142 100644
 +    private static int Main(string[] args)
 +    {
 +        if (args.Contains(CompanionSession.StdinOption, StringComparer.Ordinal))
-+            return CompanionSession.Run(args).GetAwaiter().GetResult();
++        {
++            // The patch installer leaves a thread behind that would keep the process running after Main.
++            Environment.Exit(CompanionSession.Run(args).GetAwaiter().GetResult());
++        }
 +
 +        RunGui(args);
 +        return 0;
@@ -872,6 +890,11 @@ index 97b2e67..66f9142 100644
 +        var accounts = new AccountManager(storage.GetFile("accounts.json"));
 +        if (accounts.CurrentAccount?.UserName is not { } name)
 +            return;
++
++        // XLM can start XIVLauncher.Core with XL_SECRET_PROVIDER=FILE. It then keeps passwords in this file.
++        var secrets = storage.GetFile(Environment.GetEnvironmentVariable("XL_SECRETS_FILE_PATH") ?? "secrets.json");
++        if (secrets.Exists)
++            new FileSecretProvider(secrets).DeletePassword(name);
 +
 +        var keyring = new KeychainSecretProvider();
 +        if (!keyring.IsAvailable)
