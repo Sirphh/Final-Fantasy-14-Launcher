@@ -24,6 +24,8 @@ const VERSION: u32 = 2;
 const MAX_FRAME: usize = 8192;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_INTERVAL: Duration = Duration::from_millis(120);
+/// The player has nothing left to answer once the game runs, which can take hours.
+const GAME_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -176,14 +178,15 @@ enum WriteError {
 }
 
 fn send_request(stream: &mut UnixStream, request: &Request<'_>) -> Result<(), WriteError> {
-    let mut data = Zeroizing::new(Vec::with_capacity(MAX_FRAME));
-    serde_json::to_writer(&mut *data, request)
-        .map_err(|_| WriteError::Other("Could not encode launcher response.".into()))?;
-    if data.len() >= MAX_FRAME {
-        return Err(WriteError::Other("Launcher response was too long.".into()));
-    }
-    data.push(b'\n');
-    stream.write_all(&data).map_err(|error| {
+    // A growing buffer would leave copies of a password behind in freed memory.
+    let mut frame = Zeroizing::new([0; MAX_FRAME]);
+    let mut free = &mut frame[..MAX_FRAME - 1];
+    // Requests always encode, so only a full buffer can fail.
+    serde_json::to_writer(&mut free, request)
+        .map_err(|_| WriteError::Other("Launcher response was too long.".into()))?;
+    let length = MAX_FRAME - 1 - free.len();
+    frame[length] = b'\n';
+    stream.write_all(&frame[..=length]).map_err(|error| {
         if matches!(
             error.kind(),
             io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
@@ -335,7 +338,10 @@ fn exchange(
                 }
                 Event::Otp { id } if !started && !cancelling => prompt = Some((id, true)),
                 Event::Account { .. } | Event::Otp { .. } => continue,
-                Event::GameStarted => started = true,
+                Event::GameStarted => {
+                    started = true;
+                    let _ = stream.set_read_timeout(Some(GAME_INTERVAL));
+                }
                 _ => {}
             }
             let terminal = event.is_terminal();
@@ -687,6 +693,27 @@ printf '%s\n' '{answer}' >&0"#
                 code: Failure::PatchSpace
             })
         );
+    }
+
+    #[test]
+    fn an_answer_fills_a_frame_or_is_refused_before_any_part_is_sent() {
+        let answer = |length| Response::Otp {
+            id: 1,
+            code: Zeroizing::new("x".repeat(length)),
+        };
+        let overhead = r#"{"type":"otp","id":1,"code":""}"#.len();
+        let largest = MAX_FRAME - 1 - overhead;
+        let (mut stream, peer) = UnixStream::pair().unwrap();
+        let mut peer = BufReader::new(peer);
+        write_request(&mut stream, &answer(largest).request()).unwrap();
+        let mut line = String::new();
+        assert_eq!(peer.read_line(&mut line).unwrap(), MAX_FRAME);
+        for length in [largest + 1, MAX_FRAME * 3] {
+            let error = write_request(&mut stream, &answer(length).request()).unwrap_err();
+            assert!(error.contains("too long"), "{error}");
+        }
+        drop(stream);
+        assert_eq!(peer.read_line(&mut line).unwrap(), 0);
     }
 
     #[test]
