@@ -27,6 +27,8 @@ use rustix::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(40);
+/// The bridge answers at once, but the system is busy while a game starts.
+const CONFIRM_TIMEOUT: Duration = Duration::from_secs(3);
 
 // Steam holds this connection open while the companion runs. No traffic from
 // this socket is ever forwarded to the companion or the sign-in form.
@@ -83,6 +85,8 @@ fn hold_session(mut stream: UnixStream, app: u32) -> io::Result<()> {
 // to the exact companion, never a numeric PID or the sign-in socket.
 pub fn handoff(mut stream: &UnixStream, child: &Child) -> io::Result<()> {
     let mut byte = [0];
+    // Sent together with the Steam entry. An older bridge never sends it.
+    stream.set_read_timeout(Some(POLL_INTERVAL))?;
     stream.read_exact(&mut byte)?;
     if byte != [PIDFD_SUPPORT] {
         return Err(io::Error::other("Unsupported Steam bridge"));
@@ -100,6 +104,7 @@ pub fn handoff(mut stream: &UnixStream, child: &Child) -> io::Result<()> {
         &mut control,
         SendFlags::NOSIGNAL,
     )?;
+    stream.set_read_timeout(Some(CONFIRM_TIMEOUT))?;
     stream.read_exact(&mut byte)?;
     if byte != [PIDFD_SUPPORT] {
         return Err(io::Error::other("Steam bridge did not confirm handoff"));
@@ -214,6 +219,25 @@ mod tests {
         drop(companion.stdin.take());
         assert!(companion.wait().unwrap().success());
         worker.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_busy_system_can_confirm_the_handoff_late() {
+        let (frontend, mut bridge) = UnixStream::pair().unwrap();
+        // start_entry leaves this short limit on the connection.
+        frontend.set_read_timeout(Some(POLL_INTERVAL)).unwrap();
+        let worker = thread::spawn(move || {
+            bridge.write_all(&[PIDFD_SUPPORT]).unwrap();
+            bridge.read_exact(&mut [0]).unwrap();
+            thread::sleep(POLL_INTERVAL * 5);
+            bridge.write_all(&[PIDFD_SUPPORT]).unwrap();
+        });
+        let mut companion = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        let result = handoff(&frontend, &companion);
+        drop(companion.stdin.take());
+        companion.wait().unwrap();
+        worker.join().unwrap();
+        result.unwrap();
     }
 
     #[test]
