@@ -20,7 +20,7 @@ Main {
         Home: ["Learn More", "News", "Newest topic", "Crossroads", "Pictomancer", "Play", "Manage Game", "Test Profile"],
         News: ["News & Topics", "Newest topic", "Second notice", "Aether", "All worlds ›"],
         Patches: ["Patch 7.5 Notes", "Full archive ↗"],
-        Worlds: ["Adamantoise", "Partial maintenance", "Cactuar", "Unpin"],
+        Worlds: ["Adamantoise", "Partial maintenance", "Gilgamesh", "Unpin"],
         Character: ["Test Profile", "Job Levels", "Sage", "Equipment", "5 pts", "Nameday"],
         Settings: ["General", "Interface size", "Home artwork", "Play options", "Aethergate updates"],
         GameSettings: ["Play options", "Windows edition"],

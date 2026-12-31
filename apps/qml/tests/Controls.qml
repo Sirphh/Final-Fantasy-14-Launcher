@@ -172,7 +172,7 @@ Main {
                 win.find("pinnedWorld").clicked()
                 break
             case 24:
-                if (App.page !== "Worlds" || App.content.region !== "North America" || !win.shows("Cactuar")) return
+                if (App.page !== "Worlds" || App.content.region !== "North America" || !win.shows("Gilgamesh")) return
                 win.button("Unpin").clicked()
                 break
             case 25:

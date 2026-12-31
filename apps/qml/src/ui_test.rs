@@ -174,7 +174,8 @@ fn scenario(name: &str, script: &str, saved: bool) {
     }
     if saved && !steam {
         let more = if content {
-            "automatic_update_checks = false\npinned_world = \"Cactuar\"\n"
+            // The name of this World ends within a pixel, so rounding shows in the layout.
+            "automatic_update_checks = false\npinned_world = \"Gilgamesh\"\n"
         } else {
             ""
         };

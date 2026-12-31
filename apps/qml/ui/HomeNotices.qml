@@ -63,7 +63,8 @@ ColumnLayout {
             RowLayout {
                 spacing: 8
                 Dot { color: App.theme[world.status.color] }
-                LabelText { text: world.text; elide: Text.ElideRight; Layout.fillWidth: true; Layout.maximumWidth: implicitWidth }
+                // The layout rounds this limit down to whole pixels, which would shorten the name.
+                LabelText { text: world.text; elide: Text.ElideRight; Layout.fillWidth: true; Layout.maximumWidth: Math.ceil(implicitWidth) }
                 LabelText { text: world.status.status; size: 12; color: App.theme[world.status.color] }
                 Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
             }
