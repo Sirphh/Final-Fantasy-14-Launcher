@@ -20,8 +20,9 @@ AbstractButton {
     readonly property bool lit: hovered || visualFocus
     readonly property bool explain: enabled && lit && !!hint
     padding: 1
-    // Rounded up to whole pixels of the window. Text ends in the middle of one.
-    implicitWidth: Math.ceil((implicitContentWidth + leftPadding + rightPadding) * density - 0.01) / density
+    // Rounded up to whole pixels of the window. A text that lacks the smallest part of
+    // its width is shortened.
+    implicitWidth: Math.ceil((implicitContentWidth + leftPadding + rightPadding) * density) / density
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     opacity: !enabled ? 0.55 : down ? 0.8 : 1

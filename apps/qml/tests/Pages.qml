@@ -14,6 +14,8 @@ Main {
             for (const [width, height] of [[1280, 800], [960, 1080], [760, 470], [1243, 1340], [2510, 1340]])
                 for (const page of Object.keys(texts))
                     all.push({ size, width, height, page })
+        // A link here ends just after a whole pixel.
+        all.push({ size: 90, width: 1280, height: 800, page: "News" })
         return all
     }
     readonly property var texts: ({
