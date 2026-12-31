@@ -41,5 +41,7 @@ runs:
       shell: bash
       env:
         RUSTUP_TOOLCHAIN: 1.100.0
+        # Rust's own linker, as in the release. cxx-qt would choose GNU gold for Qt 6.4.
+        RUSTFLAGS: -Clink-arg=-fuse-ld=lld
         SUITE: ${{ inputs.suite }}
       run: bash .github/scripts/check.sh "$SUITE"

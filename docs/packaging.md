@@ -57,6 +57,8 @@ bash packaging/package-linux.sh rpm 0.5.0 target/release dist
 
 The `debian` step writes a DEB and an AppImage and downloads the pinned AppImage tools. Set `SOURCE_DATE_EPOCH` to a fixed time to get identical packages from identical programs. The workflow uses the time of the commit.
 
+`cargo build -p aethergate-qml` may link with GNU gold, which is no longer maintained. Releases use the linker that comes with Rust: `RUSTFLAGS=-Clink-arg=-fuse-ld=lld`.
+
 The verification script installs packages as root. Run it only in a disposable container. Use `appimage` or `rpm` with a matching image for the other formats.
 
 ```sh
