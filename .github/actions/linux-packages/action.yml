@@ -19,10 +19,11 @@ runs:
 
     # Debian 12 has the oldest C library and Qt that the packages support.
     # This container has no Qt, so the standard interface cannot depend on it.
+    # The fixed seed replaces random numbers that a dependency of GPUI compiles into the program.
     - name: Build the standard interface on Debian 12
       shell: bash
       run: |
-        docker run --rm -e CARGO_TARGET_DIR=/tmp/target \
+        docker run --rm -e CARGO_TARGET_DIR=/tmp/target -e CONST_RANDOM_SEED=aethergate \
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/aethergate:/out" -w /src \
           "$RUST_IMAGE" bash -euo pipefail -c '
             apt-get update

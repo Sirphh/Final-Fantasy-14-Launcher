@@ -30,4 +30,9 @@ fn main() {
         .qrc("assets.qrc")
         .qrc_resources(ui)
         .build();
+    // cxx-qt names the Qt libraries in a random order. The last mention of each one counts,
+    // so this order makes builds of the same source identical.
+    for library in ["DBus", "QuickControls2", "Quick", "Qml", "Gui", "Core"] {
+        println!("cargo::rustc-link-lib=Qt6{library}");
+    }
 }
