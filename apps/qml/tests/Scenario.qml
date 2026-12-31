@@ -98,6 +98,12 @@ Main {
                 break
             case 12:
                 if (!win.currentPage) return
+                // Offline pages say why they lack content, next to their titles.
+                if (win.lost().length) {
+                    console.error(App.page, "cuts", win.lost().join(" · "))
+                    Qt.exit(10)
+                    return
+                }
                 if (win.destinations.length) {
                     App.go(win.destinations.shift())
                     return

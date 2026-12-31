@@ -60,13 +60,14 @@ Item {
         id: attribute
         property string text: ""
         default property alias icon: place.data
+        property bool pictured: place.children.length > 0
         visible: !!text
         width: profile.compact ? parent.width : profile.roomy ? 305 : 254
         height: Math.max(26, implicitHeight)
         spacing: 8
         Item {
             id: place
-            visible: children.length > 0
+            visible: attribute.pictured
             implicitWidth: 28
             implicitHeight: 28
         }
@@ -143,6 +144,7 @@ Item {
                             }
                             Attribute {
                                 text: profile.details.guild ?? ""
+                                pictured: !!profile.details.crest?.length
                                 Repeater {
                                     model: profile.details.crest ?? []
                                     Symbol { required property string modelData; source: modelData; size: 28 }

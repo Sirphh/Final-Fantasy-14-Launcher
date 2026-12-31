@@ -11,10 +11,12 @@ RowLayout {
     property bool plain: false
     /// Put the notice next to the title where both fit.
     property bool beside: false
-    readonly property bool fits: beside && name.implicitWidth + note.implicitWidth + corner.implicitWidth + 2 * spacing <= width
+    readonly property bool fits: beside && !!notice && name.implicitWidth + note.implicitWidth + corner.implicitWidth + 2 * spacing <= width
     Layout.fillWidth: true
     spacing: 12
     ColumnLayout {
+        // The notice beside the title takes the rest of the line.
+        Layout.fillWidth: !heading.fits
         spacing: 4
         LabelText {
             id: name
@@ -29,9 +31,8 @@ RowLayout {
     }
     LabelText {
         id: note
-        visible: !!text && heading.fits
+        visible: heading.fits
         Layout.fillWidth: true
-        Layout.preferredWidth: heading.width
         text: heading.notice
         size: 13
         muted: true
