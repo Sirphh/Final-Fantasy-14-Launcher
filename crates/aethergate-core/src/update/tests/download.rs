@@ -196,10 +196,11 @@ fn only_abandoned_downloads_are_removed() {
     assert_eq!(fs::read(first).unwrap(), ORIGINAL);
     assert_eq!(fs::read(&image.path).unwrap(), UPDATED);
 
-    // The lock ends with its process, or here with the handle.
+    // The lock normally ends with its process. Closing the handle is not enough here,
+    // because a program that another test starts can still hold a copy of it.
     let Staging { directory, _lock } = active;
     let directory = directory.keep();
-    drop(_lock);
+    _lock.unlock().unwrap();
     remove_unfinished(&image.path);
     assert!(!directory.exists());
 }
