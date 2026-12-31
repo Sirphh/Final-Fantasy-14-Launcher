@@ -262,7 +262,6 @@ impl Model {
                     },
                 );
             }
-            "dismiss" => self.status("", false),
             "interface" => self.choose_interface(value),
             #[cfg(unix)]
             "signOut" => self.sign_out(),
@@ -326,7 +325,7 @@ impl Model {
             "fallback": self.launch.can_fallback(),"waiting":matches!(session, Session::WaitingForFfxiv(_)),
             "cancel":self.launch.can_cancel(),"cancelUpdate":self.launch.can_cancel_update(),
             "play":self.play.view(),"route":self.route_label(),
-            "wizard":self.wizard_open(),"closing":self.closing.is_some(),
+            "closing":self.closing.is_some(),
             "busy":self.launch.blocks_play(),
             "standard":self.standard,"canSwitch":self.can_switch_interface(),
         })
