@@ -139,7 +139,7 @@ impl Session {
             Self::Running { .. } => "Game running",
             Self::Exited(_) => "Game exited",
             Self::Failed => "Launch failed",
-            Self::Cancelled => "Sign-in cancelled",
+            Self::Cancelled => "Launch cancelled",
             Self::Unknown => "Game status unknown",
         }
     }
@@ -443,6 +443,7 @@ mod tests {
                     progress: None,
                     remaining_bytes: Some(1024),
                     bytes_per_second: None,
+                    can_cancel: false,
                 },
                 Session::Downloading,
             ),
@@ -451,6 +452,7 @@ mod tests {
                     progress: None,
                     remaining_bytes: Some(0),
                     bytes_per_second: None,
+                    can_cancel: false,
                 },
                 Session::Applying,
             ),

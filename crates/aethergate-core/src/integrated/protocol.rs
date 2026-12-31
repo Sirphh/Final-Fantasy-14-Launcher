@@ -25,6 +25,9 @@ pub enum Event {
         progress: Option<f64>,
         bytes_per_second: Option<u64>,
         remaining_bytes: Option<u64>,
+        /// The companion stops the update on request. Older ones install every patch first.
+        #[serde(default)]
+        can_cancel: bool,
     },
     Error {
         code: Failure,

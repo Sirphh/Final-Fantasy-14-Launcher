@@ -2033,7 +2033,9 @@ impl Render for Launcher {
                         }
                         cx.stop_propagation()
                     }
-                    "escape" if s.launch.can_cancel() => s.cancel_sign_in(cx),
+                    "escape" if s.launch.can_cancel() && !s.launch.can_cancel_update() => {
+                        s.cancel_sign_in(cx)
+                    }
                     "escape" if s.sign_out == Some(SignOut::Confirm) => s.dismiss_sign_out(cx),
                     "enter"
                         if s.sign_in

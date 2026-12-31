@@ -27,6 +27,17 @@ if [ "$account" = '{"type":"cancel"}' ]; then
 fi
 case "$account" in *'"id":37'*'"fixture-user"'*'"fixture-password"'*) ;; *) exit 1 ;; esac
 if [ "$AETHERGATE_TEST_CASE" = "cancel_and_retry_externally" ]; then
+    if [ ! -e "$HOME/updating" ]; then
+        : > "$HOME/updating"
+        printf '%s\n' '{"type":"patch","progress":0.25,"can_cancel":true}' >&0
+        IFS= read -r cancel
+        [ "$cancel" = '{"type":"cancel"}' ]
+        # The patch that it is installing finishes first.
+        printf '%s\n' '{"type":"patch","progress":0.5,"can_cancel":true}' >&0
+        /bin/sleep 0.6
+        printf '%s\n' '{"type":"cancelled"}' >&0
+        exit 0
+    fi
     printf '%s\n' '{"type":"error","code":"login"}' >&0
     exit 0
 fi

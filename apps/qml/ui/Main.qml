@@ -83,7 +83,7 @@ ApplicationWindow {
         onActivated: {
             if (App.menu) menu.close()
             else if ((page.item as Character)?.back()) return
-            else if (App.state.cancel) App.send("cancel")
+            else if (App.state.cancel && !App.state.cancelUpdate) App.send("cancel")
             else if (App.askSignOut) App.askSignOut = false
             else if (App.wizard) App.send("setup.dismiss")
             else App.go("Home")

@@ -746,6 +746,7 @@ impl Launcher {
                 progress,
                 bytes_per_second,
                 remaining_bytes,
+                ..
             } => {
                 let patch =
                     integrated::PatchProgress::new(progress, bytes_per_second, remaining_bytes);
@@ -827,10 +828,10 @@ impl Launcher {
 
     fn cancel_sign_in(&mut self, cx: &mut Context<Self>) {
         if let Some(session) = &mut self.sign_in
-            && self.launch.respond(Response::Cancel)
+            && let Some(message) = self.launch.cancel()
         {
             session.prompt = None;
-            self.status("Cancelling sign-in…", false, cx);
+            self.status(message, false, cx);
         }
     }
 

@@ -100,10 +100,10 @@ impl Model {
             return;
         }
         match action {
-            "cancel" if self.launch.can_cancel() => {
-                if self.launch.respond(Response::Cancel) {
+            "cancel" => {
+                if let Some(message) = self.launch.cancel() {
                     self.play.prompt = None;
-                    self.status("Cancelling sign-in…", false);
+                    self.status(message, false);
                 }
             }
             "steam" => {
@@ -259,6 +259,7 @@ impl Model {
                 progress,
                 bytes_per_second,
                 remaining_bytes,
+                ..
             } => {
                 self.play.progress = Some(DownloadProgress::new(
                     progress,

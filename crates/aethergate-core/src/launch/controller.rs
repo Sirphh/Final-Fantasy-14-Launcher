@@ -40,6 +40,8 @@ enum Input {
     Connecting,
     Account(u32),
     Otp(u32),
+    /// The companion installs an update that it can stop.
+    Updating,
     Working,
     Cancelling,
 }
@@ -285,12 +287,30 @@ impl Controller {
     }
 
     pub fn can_cancel(&self) -> bool {
-        self.conversation.as_ref().is_some_and(|c| {
-            matches!(
-                c.input,
-                Input::Connecting | Input::Account(_) | Input::Otp(_)
-            )
-        })
+        self.can_cancel_update()
+            || self.conversation.as_ref().is_some_and(|c| {
+                matches!(
+                    c.input,
+                    Input::Connecting | Input::Account(_) | Input::Otp(_)
+                )
+            })
+    }
+
+    /// Cancel would stop an update, so a key that also closes prompts must not do it.
+    pub fn can_cancel_update(&self) -> bool {
+        self.conversation
+            .as_ref()
+            .is_some_and(|c| c.input == Input::Updating)
+    }
+
+    /// Stop what the companion is doing. Returns what to tell the player until it has.
+    pub fn cancel(&mut self) -> Option<&'static str> {
+        let message = if self.can_cancel_update() {
+            "Stopping the update. A patch that is already being installed finishes first."
+        } else {
+            "Cancelling sign-in…"
+        };
+        self.respond(Response::Cancel).then_some(message)
     }
 
     /// Reject a stale prompt, a duplicate submission or cancellation during work.
@@ -299,9 +319,10 @@ impl Controller {
             return false;
         };
         let input = match (&conversation.input, &response) {
-            (Input::Connecting | Input::Account(_) | Input::Otp(_), Response::Cancel) => {
-                Input::Cancelling
-            }
+            (
+                Input::Connecting | Input::Account(_) | Input::Otp(_) | Input::Updating,
+                Response::Cancel,
+            ) => Input::Cancelling,
             (
                 Input::Account(expected),
                 Response::Account {
@@ -323,7 +344,8 @@ impl Controller {
     }
 
     /// Apply events in order. A queued prompt overtaken by Cancel must never
-    /// reopen the input form. Keep tracking a game that won a cancellation race.
+    /// reopen the input form, and progress must not replace the message about it.
+    /// Keep tracking a game that won a cancellation race.
     #[cfg(unix)]
     pub fn companion(&mut self, update: &SignInEvent) -> bool {
         let Some(conversation) = &mut self.conversation else {
@@ -331,13 +353,19 @@ impl Controller {
         };
         let cancelling = conversation.input == Input::Cancelling;
         if cancelling {
-            if matches!(update.event, Event::Account { .. } | Event::Otp { .. }) {
+            if matches!(
+                update.event,
+                Event::Account { .. } | Event::Otp { .. } | Event::Patch { .. }
+            ) {
                 return false;
             }
         } else {
             conversation.input = match update.event {
                 Event::Account { id, .. } => Input::Account(id),
                 Event::Otp { id } => Input::Otp(id),
+                Event::Patch {
+                    can_cancel: true, ..
+                } => Input::Updating,
                 _ => Input::Working,
             };
         }
@@ -526,6 +554,56 @@ mod tests {
         let mut controller = Controller::default();
         assert!(controller.begin_tool() && !controller.begin_tool());
         controller.finish_tool();
+        assert!(!controller.blocks_play());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_update_can_only_be_cancelled_if_the_companion_can_stop_it() {
+        let patch = |can_cancel| SignInEvent {
+            event: Event::Patch {
+                progress: Some(0.5),
+                bytes_per_second: None,
+                remaining_bytes: Some(1),
+                can_cancel,
+            },
+            steam_handoff_failed: false,
+        };
+        let status = |event| SignInEvent {
+            event,
+            steam_handoff_failed: false,
+        };
+        let (responses, input) = mpsc::channel();
+        let mut controller = Controller {
+            session: Session::StartingLauncher,
+            conversation: Some(Conversation {
+                config: LauncherConfig::default(),
+                responses,
+                input: Input::Connecting,
+            }),
+            ..Controller::default()
+        };
+        assert!(controller.can_cancel() && !controller.can_cancel_update());
+        assert!(controller.companion(&patch(false)));
+        assert!(!controller.can_cancel() && !controller.respond(Response::Cancel));
+        assert!(controller.companion(&patch(true)));
+        assert!(controller.can_cancel() && controller.can_cancel_update());
+        // Between two updates there is a check that nothing can stop.
+        assert!(controller.companion(&status(Event::Status {
+            stage: integrated::Stage::Checking
+        })));
+        assert!(!controller.can_cancel());
+        assert!(controller.companion(&patch(true)));
+        assert!(controller.cancel().unwrap().contains("update"));
+        assert!(matches!(input.try_recv(), Ok(Response::Cancel)));
+        assert!(!controller.can_cancel() && !controller.can_cancel_update());
+        assert_eq!(controller.cancel(), None);
+        // The patch being installed still reports its progress.
+        assert!(!controller.companion(&patch(true)));
+        assert_eq!(controller.session(), Session::Downloading);
+        assert!(controller.companion(&status(Event::Cancelled)));
+        controller.finish_sign_in(false);
+        assert_eq!(controller.session(), Session::Cancelled);
         assert!(!controller.blocks_play());
     }
 

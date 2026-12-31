@@ -9,7 +9,7 @@ use std::{
     io::{self, Read, Write},
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::Path,
-    process::Stdio,
+    process::{Child, Stdio},
     sync::mpsc::{Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -26,6 +26,8 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_INTERVAL: Duration = Duration::from_millis(120);
 /// The player has nothing left to answer once the game runs, which can take hours.
 const GAME_INTERVAL: Duration = Duration::from_secs(1);
+/// How long a companion gets to exit after its last message. It has nothing left to do then.
+const EXIT_GRACE: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 5000 });
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -102,7 +104,7 @@ pub fn run_with_child(
     mut plan: CommandSpec,
     steam_lease: Option<UnixStream>,
     responses: Receiver<Response>,
-    mut publish: impl FnMut(Event, &std::process::Child, Option<&UnixStream>) -> bool,
+    mut publish: impl FnMut(Event, &Child, Option<&UnixStream>) -> bool,
 ) -> Result<(), String> {
     if config.ask_for_account {
         // This overrides the companion's saved choice for one launch and works with
@@ -111,12 +113,14 @@ pub fn run_with_child(
     }
     let (stream, mut child, app_id) = start_companion(config, plan)?;
     let mut ready = false;
+    let mut over = false;
     let result = exchange(
         stream,
         app_id,
         &mut ready,
         responses,
         |mut event| {
+            over = event.is_terminal();
             if let Event::Account { can_save, .. } = &mut event {
                 *can_save &= !config.ask_for_account;
             }
@@ -129,10 +133,24 @@ pub fn run_with_child(
         let _ = child.kill();
     }
     thread::spawn(move || {
+        if over {
+            end_after_grace(&mut child);
+        }
         let _ = child.wait();
         drop(steam_lease);
     });
     result
+}
+
+/// Companions built for Aethergate 0.5.0 or earlier stay in memory once they have installed
+/// a patch, and keep the game's Steam entry active. Only end one that reported the end of
+/// its session. After any other disconnect it can still be installing a patch.
+fn end_after_grace(child: &mut Child) {
+    let deadline = Instant::now() + EXIT_GRACE;
+    while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+        thread::sleep(IO_INTERVAL);
+    }
+    let _ = child.kill();
 }
 
 /// Verify an explicitly selected companion. Close the socket after Hello, before
@@ -156,7 +174,7 @@ pub fn verify_companion(config: &LauncherConfig, plan: CommandSpec) -> Result<()
 fn start_companion(
     config: &LauncherConfig,
     mut plan: CommandSpec,
-) -> Result<(UnixStream, std::process::Child, Option<u32>), String> {
+) -> Result<(UnixStream, Child, Option<u32>), String> {
     let (stream, peer) = UnixStream::pair()
         .map_err(|e| format!("Could not create a private launcher connection. {e}"))?;
     plan.args.push("--aethergate-stdin".into());
@@ -527,6 +545,48 @@ printf '%s\n' '{{"type":"game_started"}}' '{{"type":"finished"}}' >&0"#
     }
 
     #[test]
+    fn a_companion_is_only_ended_after_its_last_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let done = directory.path().join("done");
+        // An older companion stays after the first message. The second one is still
+        // installing when the player closes Aethergate.
+        for (message, work, finishes) in [
+            (r#"{"type":"finished"}"#, "60", false),
+            (r#"{"type":"patch"}"#, "1", true),
+        ] {
+            let config = script(
+                directory.path(),
+                "--aethergate-stdin",
+                &format!(
+                    r#"printf '%s\n' '{HELLO}' >&0
+IFS= read -r start
+printf '%s\n' '{{"type":"game_started"}}' '{message}' >&0
+[ {work} = 60 ] && exec sleep 60
+sleep {work}
+: > '{}'"#,
+                    done.display()
+                ),
+            );
+            let (lease, mut bridge) = UnixStream::pair().unwrap();
+            bridge
+                .set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+            let (_responses, input) = mpsc::channel();
+            run_with_child(
+                &config,
+                companion(&config.companion_command).unwrap(),
+                Some(lease),
+                input,
+                |event, _, _| event == Event::GameStarted,
+            )
+            .unwrap();
+            // The Steam entry stays active for as long as the companion runs.
+            assert_eq!(bridge.read(&mut [0]).unwrap(), 0);
+            assert_eq!(done.exists(), finishes, "{message}");
+        }
+    }
+
+    #[test]
     fn asking_every_time_skips_the_saved_login_and_never_offers_to_save() {
         let directory = tempfile::tempdir().unwrap();
         let body = format!(
@@ -605,7 +665,7 @@ printf '%s\n' '{answer}' >&0"#
                 backend.start();
                 backend.send(r#"{"type":"status","stage":"signing_in"}"#);
                 backend.send(r#"{"type":"patch","progress":0.5,"remaining_bytes":2048,"bytes_per_second":512}"#);
-                backend.send(r#"{"type":"patch","remaining_bytes":0}"#);
+                backend.send(r#"{"type":"patch","remaining_bytes":0,"can_cancel":true}"#);
                 backend.send(r#"{"type":"status","stage":"starting_game"}"#);
                 backend.send(r#"{"type":"game_started"}"#);
                 backend.send(r#"{"type":"finished"}"#);
@@ -622,12 +682,14 @@ printf '%s\n' '{answer}' >&0"#
                 Event::Patch {
                     progress: Some(0.5),
                     remaining_bytes: Some(2048),
-                    bytes_per_second: Some(512)
+                    bytes_per_second: Some(512),
+                    can_cancel: false,
                 },
                 Event::Patch {
                     progress: None,
                     remaining_bytes: Some(0),
-                    bytes_per_second: None
+                    bytes_per_second: None,
+                    can_cancel: true,
                 },
                 Event::Status {
                     stage: Stage::StartingGame
