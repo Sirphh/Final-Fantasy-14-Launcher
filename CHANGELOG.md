@@ -2,6 +2,38 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [1.0.0] - 2026-12-31
+
+Aethergate 1.0.0 has a new look, an adjustable interface size and a way to sign out. On Linux it also comes with a second, experimental interface built with Qt. Your settings carry over, and Aethergate opens in the standard interface until you choose the other one.
+
+### Added
+
+- **Interface size.** Shrink everything down to 70% with a sliding bar in **Settings → Appearance**.
+- **Sign out.** Choose **Sign out…** in the account menu to change accounts, and **Stay signed in** to save the new login. Both need integrated sign-in on Linux and a companion built from this version. Update it in the setup wizard. With an older companion, Aethergate asks for your account each time, but the saved password stays.
+- **Qt interface (experimental, Linux only).** Choose it under **Settings → Appearance → Interface**. It has the same pages and uses the same settings and login. The AppImage includes Qt, and the DEB and RPM install it from your distribution. If it can't start, Aethergate opens the standard interface. It has started the game through native Steam, but not every kind of account and launcher has been tried with it. If something goes wrong, switch back in the same place.
+- **Session log.** The Qt interface has an **Activity** page under **Settings → General**.
+
+### Changed
+
+- **Home** shows the expansion artwork across the window, with Play, the newest headlines and current events on top. It adapts to wide, half-screen and small windows.
+- **All pages** share one header with the artwork behind it.
+- **News** shows stories as a grid of cards, and **Settings** is arranged in slim columns.
+- The AppImage is about 56 MB instead of 18 MB, because it contains Qt.
+
+### Fixed
+
+- Two open launchers can no longer start the game twice or overwrite each other's settings.
+- The setup wizard accepts companions built as documented and can update an installed one.
+- Closing the window on X11 no longer risks a crash.
+- An empty or relative `XDG_CONFIG_HOME` no longer changes where settings are stored.
+- Long text in the setup wizard and in tooltips stays inside its box.
+
+### Security
+
+- Update `serde_json`, `zbus` and `zvariant` to versions with published security fixes.
+
+**Full changelog:** [v0.5.0...v1.0.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v0.5.0...v1.0.0)
+
 ## [0.6.0-beta.1] - 2026-12-31
 
 Aethergate has a new look, an adjustable interface size and a way to sign out. On Linux it also comes with a second, experimental interface built with Qt.
