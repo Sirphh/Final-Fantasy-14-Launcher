@@ -1,6 +1,6 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md), which the Qt interface has followed since. Phases 1 to 7 are on `main`, and phase 8 is on its own branch. None of it has been released, and the workspace version is still `0.5.0`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md), which the Qt interface has followed since. Everything is on `main`. None of it has been released, and the workspace version is still `0.5.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
@@ -12,9 +12,9 @@
 | 5. Integration review | `test/multi-frontend` at `9e586b9` | Fixes and regression tests from a [review of the earlier phases](#integration-review). |
 | 6. One package | `test/multi-frontend` at `61e65dc` | Both interfaces in [one package](packaging.md), a choice between them in Settings, sign-out and saved logins. See the [new APIs](#interface-switch-and-saved-login) and [results](#one-package-and-sign-out). |
 | 7. New look | `new-ui` at `7ae7c82`, merged into `main` | A new Home, one header for all pages, slimmer News and Settings, and an interface size setting, all in GPUI. See the [merge and its results](#merge-with-the-new-look). |
-| 8. New look in Qt | `feat/qml-new-look` | `aethergate-qml` has the same look, title bar and interface size. See the [results](#the-new-look-in-qt). |
+| 8. New look in Qt | `feat/qml-new-look` at `3eb6d88`, merged into `main` | `aethergate-qml` has the same look, title bar and interface size. See the [results](#the-new-look-in-qt). |
 
-**Start here.** Work from `feat/qml-new-look`, which contains every phase, or from `main` once it is merged. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `main`, which contains every phase. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
 - [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates, and the [interface switch and saved login](#interface-switch-and-saved-login).
