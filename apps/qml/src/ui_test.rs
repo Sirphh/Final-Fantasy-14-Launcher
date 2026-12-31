@@ -6,6 +6,7 @@ use std::{
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::Path,
     process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     time::UNIX_EPOCH,
 };
 
@@ -157,6 +158,9 @@ fn scenario(name: &str, script: &str, saved: bool) {
         if name == "file_chooser" {
             aethergate_test_portal();
         }
+        if steam || content {
+            public_services(steam);
+        }
         let root = script
             .replace("@TOOLS@", include_str!("../tests/tools.js"))
             .replace(
@@ -209,20 +213,13 @@ fn scenario(name: &str, script: &str, saved: bool) {
     if steam {
         steam_fixture(home, &dir);
     } else if content {
-        content_fixture(home, &dir);
+        fs::write(dir.join("news/patches.html"), PATCH_NOTES).unwrap();
     } else if offline {
         fs::write(
             dir.join("news/headlines.json"),
             r#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Offline headline"}]}"#,
         )
         .unwrap();
-    } else {
-        // The Unix Lodestone client uses curl. Keep game launchers off PATH.
-        let curl = env::split_paths(&env::var_os("PATH").unwrap())
-            .map(|path| path.join("curl"))
-            .find(|path| path.is_file())
-            .expect("live_public_content requires curl");
-        std::os::unix::fs::symlink(curl.canonicalize().unwrap(), home.join("curl")).unwrap();
     }
     if saved && !steam {
         let more = if content {
@@ -411,47 +408,36 @@ impl Drop for Bus {
     }
 }
 
-fn script(path: std::path::PathBuf, body: &str) {
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-}
-
 const PATCH_NOTES: &str = r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#;
 
-/// Headlines and World status from a stub, and saved patch notes. All other public
-/// requests fail.
-fn content_fixture(home: &Path, config: &Path) {
-    fs::write(
-        home.join("headlines.json"),
-        include_bytes!("../tests/headlines.json"),
-    )
-    .unwrap();
-    fs::write(
-        home.join("worlds.html"),
-        include_bytes!("../tests/worlds.html"),
-    )
-    .unwrap();
-    script(
-        home.join("curl"),
-        r#"case "$*" in
-*frontier.ffxiv.com/news/headline.json*) exec /bin/cat "$HOME/headlines.json" ;;
-*/lodestone/worldstatus/) exec /bin/cat "$HOME/worlds.html" ;;
-*) exit 22 ;;
-esac"#,
-    );
-    fs::write(config.join("news/patches.html"), PATCH_NOTES).unwrap();
+/// Answers for public requests: headlines and, except for Steam, the World status. Steam's
+/// first request for headlines fails, and so does every other request.
+fn public_services(steam: bool) {
+    let fails = AtomicBool::new(steam);
+    aethergate_core::stand_in(move |url| {
+        let answer: &[u8] = if url.starts_with("https://frontier.ffxiv.com/news/headline.json") {
+            if fails.swap(false, Ordering::Relaxed) {
+                return None;
+            }
+            if steam {
+                br#"{"news":[{"id":"1111111111111111111111111111111111111111","title":"Recovered headline"}]}"#
+            } else {
+                include_bytes!("../tests/headlines.json")
+            }
+        } else if !steam && url.ends_with("/lodestone/worldstatus/") {
+            include_bytes!("../tests/worlds.html")
+        } else {
+            return None;
+        };
+        Some(answer.to_vec())
+    });
 }
 
-/// The free trial is installed while the full game is selected, XLM lacks hook support,
-/// and the first headline request fails. The stub answers for the public services.
+/// The free trial is installed while the full game is selected, and XLM lacks hook support.
 fn steam_fixture(home: &Path, config: &Path) {
-    script(home.join("steam"), "exit 0");
-    script(
-        home.join("curl"),
-        r#"case "$*" in *frontier.ffxiv.com/news/headline.json*) ;; *) exit 22 ;; esac
-if [ ! -e "$HOME/first-request" ]; then : > "$HOME/first-request"; exit 22; fi
-printf '%s' '{"news":[{"id":"1111111111111111111111111111111111111111","title":"Recovered headline"}]}'"#,
-    );
+    let steam = home.join("steam");
+    fs::write(&steam, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(steam, fs::Permissions::from_mode(0o700)).unwrap();
     let root = home.join(".steam/root");
     let library = root.join("steamapps");
     let game = library.join("common/FINAL FANTASY XIV - Free Trial/game");

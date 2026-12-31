@@ -39,7 +39,7 @@ Both programs are built on Debian 12, with glibc 2.36, and run on that release o
 
 - The **DEB** recommends the Qt libraries, the QML modules the launcher imports, `folderlistmodel` for file dialogs without a desktop portal, and `qt6-wayland`. It is tested with Qt 6.4 on Debian 12 and Ubuntu 24.04, Qt 6.8 on Debian 13, and Qt 6.10 on Ubuntu 26.04. On Ubuntu the modules come from the **universe** repository.
 - The **RPM** recommends `qt6-qtbase-gui`, `qt6-qtdeclarative` and `qt6-qtwayland`, using Fedora's package names. It is tested on Fedora 44 with Qt 6.11.
-- Both also recommend `curl`, `xdg-open`, the desktop portal and keyboard layout data.
+- Both also recommend CA certificates, `xdg-open`, the desktop portal and keyboard layout data.
 - The **AppImage** bundles Debian's Qt 6.4 libraries, those QML modules with the Basic style, JPEG support, input methods, and the Wayland and X11 plugins. Graphics drivers, fonts, GLib, FreeType, HarfBuzz and the X11 and Wayland client libraries come from the host. Qt is located through relative run paths and `qt.conf`, not environment variables, so Steam, Wine and other programs started from the launcher never see it. A few libraries that a desktop can lack are in `usr/lib/fallback`, and `AppRun` uses them for the standard interface only if the host has none. License texts are under `usr/share/doc`. Qt uses the ICU library only to sort names in its own file dialog, so the packaging script keeps the sorting rules of all languages and removes the other 28 MB of ICU's data.
 
 ## Build packages locally

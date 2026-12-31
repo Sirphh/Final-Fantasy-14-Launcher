@@ -39,8 +39,6 @@ sudo apt install qt6-base-dev qt6-declarative-dev qt6-wayland \
 **Browse…** asks the desktop portal for the desktop's own file chooser, like the
 standard interface. Without a portal, Qt draws one in the window, which needs
 `Qt.labs.folderlistmodel`.
-Install `curl` on Linux for the public news, patch and world feeds. The core
-uses its own HTTPS client for character profiles and launcher updates.
 
 Run from the workspace root.
 

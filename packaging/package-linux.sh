@@ -64,7 +64,7 @@ EOF
     recommends+=', qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs'
     recommends+=', qml6-module-qtquick-layouts, qml6-module-qtquick-templates'
     recommends+=', qml6-module-qtquick-window, qt6-wayland'
-    recommends+=', curl, xdg-desktop-portal, xdg-utils, xkb-data'
+    recommends+=', ca-certificates, xdg-desktop-portal, xdg-utils, xkb-data'
     cat > "$root/DEBIAN/control" <<EOF
 Package: aethergate
 Version: $native_version-1

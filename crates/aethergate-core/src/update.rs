@@ -243,6 +243,8 @@ fn trusted_redirect(from: &Url, to: &Url) -> bool {
 fn client() -> Result<Client, String> {
     Client::builder()
         .https_only(true)
+        // A resumed download counts the bytes as they are stored.
+        .no_gzip()
         .user_agent(concat!("Aethergate/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         // For the answer and then for each read. Only a limit on the request covers both.

@@ -6,9 +6,15 @@ use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use serde_json::Value;
 use url::Url;
 
-use crate::bulletin::{Story, article_url, get};
+use crate::{
+    bulletin::{Story, article_url},
+    http::get,
+};
 
+mod cache;
 pub mod character;
+
+use cache::{Cache, IMAGE_AGE, IMAGE_LIMIT, image_key};
 
 const BASE: &str = "https://na.finalfantasyxiv.com";
 pub const WORLDS: &str = "https://na.finalfantasyxiv.com/lodestone/worldstatus/";
@@ -18,6 +24,8 @@ const HOME: &str = "https://na.finalfantasyxiv.com/lodestone/";
 const BANNERS: &str =
     "https://frontier.ffxiv.com/v2/topics/en-us/banner.json?lang=en-us&media=pcapp";
 const PAGE_LIMIT: u64 = 512 * 1024;
+const PICTURES: &str = "news/pictures";
+const PICTURES_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub type Artwork = image::RgbaImage;
 
@@ -200,12 +208,31 @@ fn first_image(node: &Handle) -> Option<String> {
 }
 
 fn artwork(url: &str, width: u32) -> Option<Artwork> {
-    let bytes = get(url, 2 * 1024 * 1024).ok()?;
-    decode_artwork(bytes, width)
+    let fetch = || get(url, IMAGE_LIMIT).ok();
+    cached_artwork(&Cache::new(PICTURES), url, width, fetch)
 }
 
-fn decode_artwork(bytes: Vec<u8>, width: u32) -> Option<Artwork> {
-    let format = image::guess_format(&bytes).ok()?;
+fn cached_artwork(
+    cache: &Cache,
+    url: &str,
+    width: u32,
+    fetch: impl FnOnce() -> Option<Vec<u8>>,
+) -> Option<Artwork> {
+    let key = image_key(url);
+    let cached = |age| decode_artwork(&cache.read(&key, IMAGE_LIMIT, age)?, width);
+    let download = || {
+        let bytes = fetch()?;
+        let image = decode_artwork(&bytes, width)?;
+        let _ = cache.write(&key, &bytes);
+        Some(image)
+    };
+    cached(Some(IMAGE_AGE))
+        .or_else(download)
+        .or_else(|| cached(None))
+}
+
+fn decode_artwork(bytes: &[u8], width: u32) -> Option<Artwork> {
+    let format = image::guess_format(bytes).ok()?;
     if !matches!(format, ImageFormat::Png | ImageFormat::Jpeg) {
         return None;
     }
@@ -441,6 +468,7 @@ pub fn promotions(offline: bool) -> Promotions {
             .filter_map(|job| job.join().ok().flatten())
             .collect()
     });
+    Cache::new(PICTURES).prune(PICTURES_LIMIT);
     Promotions {
         features,
         patches: archive.notes,

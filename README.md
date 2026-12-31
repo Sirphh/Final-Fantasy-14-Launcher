@@ -114,7 +114,7 @@ To try the native layout drafts from the checkout, run `cargo run --locked -- --
 
 Use the dots beside **Learn More** to browse expansions and any custom image for this session. **Learn More** opens the official expansion site or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
 
-Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
+Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. It keeps their pictures there as well, up to 16 MiB, so they are not downloaded again at each start. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
 
 ### Lodestone character profiles
 
@@ -149,7 +149,7 @@ Turn off automatic closing to choose **Stay open** or **Minimize**. **Restore on
 
 ### Linux requirements
 
-- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**. Install `curl` for Lodestone news and world status. Character profiles use the launcher's built-in HTTPS client.
+- Linux desktop on Wayland or X11, with a working Vulkan driver and fonts. Install `xdg-desktop-portal` and a file chooser backend for **Browse**.
 - For building, use a current stable Rust toolchain, a C/C++ toolchain, `pkg-config`, and Linux graphics development headers. On Debian/Ubuntu these include `build-essential`, `clang`, `pkg-config`, `libfontconfig1-dev`, `libwayland-dev`, `libx11-xcb-dev`, `libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libssl-dev`, and `libzstd-dev`. The first GPUI build downloads and compiles a large dependency tree. Qt is not required.
 - Building the Qt interface needs Rust, a C++17 compiler and Qt 6.4 or later instead of the headers above. On Debian/Ubuntu install `qt6-base-dev`, `qt6-declarative-dev`, `qt6-wayland` and the `qml6-module-*` packages listed in the [Qt build guide](apps/qml/README.md#build-and-run). On Fedora install `gcc-c++`, `qt6-qtbase-devel`, `qt6-qtdeclarative-devel` and `qt6-qtwayland`.
 - Steam + Proton, Wine, or XIVLauncher.Core/XLM is needed **only for the corresponding route**. Run the launcher and installer as your normal user.

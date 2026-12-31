@@ -45,6 +45,7 @@ All paths below are relative to [the library source](../crates/aethergate-core/s
 | `report` | `LaunchReport::new` captures allowlisted metadata. Run `collect` on a worker and let the frontend copy the result. |
 | `bulletin`, `lodestone`, `worlds` | Validated news and promotional links, patch notes, world status and last-known state. `lodestone::character` handles public profile lookup, cache policy and incremental updates. |
 | `artwork`, private `files` | Size-limited custom image decoding, platform-specific safe reads and cache roots. The public pixel format is RGBA8. |
+| private `http` | One HTTPS client for all public pages and pictures, on Linux and Windows. Interface tests use `stand_in` to answer in place of the network. |
 
 ## Operation and event ownership
 

@@ -12,7 +12,7 @@ URL:            https://github.com/Sirphh/Final-Fantasy-14-Launcher
 Requires:       libfontconfig.so.1()(64bit), libvulkan.so.1()(64bit), libwayland-client.so.0()(64bit)
 # Qt's libraries, QML modules, image formats and its Wayland and X11 platform plugins.
 Recommends:     qt6-qtbase-gui%{?_isa}, qt6-qtdeclarative%{?_isa}, qt6-qtwayland%{?_isa}
-Recommends:     /usr/bin/curl, /usr/bin/xdg-open, xdg-desktop-portal, xkeyboard-config
+Recommends:     ca-certificates, /usr/bin/xdg-open, xdg-desktop-portal, xkeyboard-config
 
 %description
 Aethergate starts FINAL FANTASY XIV through your configured external launcher.

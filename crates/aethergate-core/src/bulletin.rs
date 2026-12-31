@@ -1,13 +1,13 @@
 //! Public NA launcher headlines. Only validated public responses enter the disk cache.
 
 use serde_json::Value;
-#[cfg(unix)]
-use std::process::{Command, Stdio};
 use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
+
+use crate::http::get;
 
 const FEED: &str = "https://frontier.ffxiv.com/news/headline.json?lang=en-us&media=pcapp";
 const MAX_BYTES: u64 = 128 * 1024;
@@ -248,75 +248,6 @@ pub fn fetch(offline: bool) -> Result<(Vec<Story>, bool), String> {
     cached_feed("headlines.json", FEED, MAX_BYTES, offline, parse_feed)
 }
 
-#[cfg(windows)]
-pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    use reqwest::{blocking::Client, redirect::Policy};
-    use std::{sync::OnceLock, time::Duration};
-    // Avoid a console window and external curl.exe lookup on Windows.
-    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
-    let client = CLIENT
-        .get_or_init(|| {
-            Client::builder()
-                .https_only(true)
-                .redirect(Policy::none())
-                .connect_timeout(Duration::from_secs(4))
-                .timeout(Duration::from_secs(6))
-                .user_agent(concat!("Aethergate/", env!("CARGO_PKG_VERSION")))
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
-    let response = client
-        .get(url)
-        .send()
-        .map_err(|e| e.without_url().to_string())?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "Could not load the public feed ({})",
-            response.status()
-        ));
-    }
-    read_body(response, limit)
-}
-
-#[cfg(unix)]
-pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    // -q must come first: never load user curlrc options (cookies, proxies with flags, etc.).
-    let mut child = Command::new("curl")
-        .args([
-            "-q",
-            "--globoff",
-            "--proto",
-            "=https",
-            "--fail",
-            "--silent",
-            "--connect-timeout",
-            "4",
-            "--max-time",
-            "6",
-            "--max-filesize",
-            &limit.to_string(),
-            "--",
-            url,
-        ])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Could not start curl: {e}"))?;
-    let result = read_body(child.stdout.take().expect("piped stdout"), limit);
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let bytes = result?;
-    if !status.success() {
-        return Err(format!("Could not load the public feed ({status})"));
-    }
-    Ok(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_stdout_even_without_a_content_length() {
+    fn caps_an_answer_even_without_a_content_length() {
         use std::io::{Read, repeat};
         assert_eq!(
             read_body(repeat(0).take(MAX_BYTES), MAX_BYTES)

@@ -1,23 +1,27 @@
 use std::{
     collections::HashSet,
-    fs,
-    io::{self, Write},
-    path::PathBuf,
-    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
+    fs, io,
+    sync::{Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use async_channel::Sender;
-use reqwest::{StatusCode, blocking::Client, header::RETRY_AFTER, redirect::Policy};
-use sha2::{Digest, Sha256};
+use reqwest::{StatusCode, header::RETRY_AFTER};
 
 use super::*;
-use crate::{bulletin::read_body, date, lodestone::decode_artwork};
+use crate::{
+    bulletin::read_body,
+    date, http,
+    lodestone::{
+        cache::{Cache, IMAGE_AGE, IMAGE_LIMIT, image_key},
+        decode_artwork,
+    },
+};
 
 const HOUR: u64 = 3600;
 const PAGE_LIMIT: u64 = 1024 * 1024;
-const IMAGE_LIMIT: u64 = 2 * PAGE_LIMIT;
+const CACHE_LIMIT: u64 = 64 * PAGE_LIMIT;
 
 pub enum Request {
     Open {
@@ -66,27 +70,13 @@ fn retry_after(value: Option<&str>) -> Duration {
 
 #[derive(Default)]
 struct Http {
-    client: OnceLock<Result<Client, Failure>>,
     blocked: Mutex<Option<(Instant, Failure)>>,
     last: Mutex<Option<Instant>>,
 }
 
 impl Http {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, Failure> {
-        let client = self
-            .client
-            .get_or_init(|| {
-                Client::builder()
-                    .user_agent(concat!("Aethergate/", env!("CARGO_PKG_VERSION")))
-                    .https_only(true)
-                    .redirect(Policy::none())
-                    .connect_timeout(Duration::from_secs(4))
-                    .timeout(Duration::from_secs(9))
-                    .build()
-                    .map_err(|_| Failure::Network)
-            })
-            .as_ref()
-            .map_err(|err| *err)?;
+        let client = http::client().map_err(|_| Failure::Network)?;
         for attempt in 0..2 {
             if let Some((until, error)) = *self.blocked.lock().unwrap()
                 && until > Instant::now()
@@ -142,49 +132,7 @@ impl Http {
     }
 }
 
-struct Cache(Option<PathBuf>);
-
-impl Default for Cache {
-    fn default() -> Self {
-        Self(crate::files::cache_root().map(|path| path.join("characters/v1")))
-    }
-}
-
-fn image_key(url: &str) -> String {
-    format!("{:x}.img", Sha256::digest(url.as_bytes()))
-}
-
 impl Cache {
-    fn read(&self, key: &str, limit: u64, ttl: Option<Duration>) -> Option<Vec<u8>> {
-        let path = self.0.as_ref()?.join(key);
-        let file = crate::files::open_cache(path).ok()?;
-        let metadata = file.metadata().ok()?;
-        if !metadata.is_file() || metadata.len() > limit {
-            return None;
-        }
-        if let Some(ttl) = ttl
-            && metadata.modified().ok()?.elapsed().ok()? >= ttl
-        {
-            return None;
-        }
-        read_body(file, limit).ok()
-    }
-
-    fn write(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
-        let root = self
-            .0
-            .as_ref()
-            .ok_or_else(|| io::Error::other("No cache directory"))?;
-        let mut directory = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut directory, 0o700);
-        directory.recursive(true).create(root)?;
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
-        file.write_all(bytes)?;
-        file.persist(root.join(key))?;
-        Ok(())
-    }
-
     fn profile(&self, id: Id) -> Option<Profile> {
         let profile: Profile =
             serde_json::from_slice(&self.read(&format!("{id}.json"), PAGE_LIMIT, None)?).ok()?;
@@ -212,31 +160,6 @@ impl Cache {
             }
         }
     }
-
-    fn prune(&self) {
-        let Some(entries) = self.0.as_ref().and_then(|root| fs::read_dir(root).ok()) else {
-            return;
-        };
-        let mut images: Vec<_> = entries
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                if path.extension()? != "img" {
-                    return None;
-                }
-                let metadata = entry.metadata().ok()?;
-                Some((metadata.modified().ok()?, metadata.len(), path))
-            })
-            .collect();
-        images.sort_unstable_by_key(|(time, ..)| std::cmp::Reverse(*time));
-        let mut size = 0;
-        for (_, bytes, path) in images {
-            size += bytes;
-            if size > 64 * PAGE_LIMIT {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
 }
 
 type Fetch = dyn Fn(&str, u64) -> Result<Vec<u8>, Failure> + Send + Sync;
@@ -251,7 +174,7 @@ impl Default for Service {
     fn default() -> Self {
         let http = Http::default();
         Self {
-            cache: Cache::default(),
+            cache: Cache::new("characters/v1"),
             fetch: Box::new(move |url, limit| http.get(url, limit)),
             active: Mutex::new(()),
         }
@@ -262,7 +185,7 @@ impl Service {
     pub fn summary(&self, id: Id) -> Option<(Identity, Option<Artwork>)> {
         let character = self.cache.profile(id)?.character;
         let image = character.avatar.as_ref().and_then(|url| {
-            decode_artwork(self.cache.read(&image_key(url), IMAGE_LIMIT, None)?, 96)
+            decode_artwork(&self.cache.read(&image_key(url), IMAGE_LIMIT, None)?, 96)
         });
         Some((character, image))
     }
@@ -325,7 +248,7 @@ impl Service {
                 let profile = self.download(id)?;
                 load.send(Update::Preview(Box::new(profile.clone())));
                 load.pictures(&profile, true, true);
-                self.cache.prune();
+                self.cache.prune(CACHE_LIMIT);
                 return Ok(());
             }
             Request::Open {
@@ -340,7 +263,7 @@ impl Service {
                     if offline || current {
                         if !offline {
                             load.notices();
-                            self.cache.prune();
+                            self.cache.prune(CACHE_LIMIT);
                         }
                         return Ok(());
                     }
@@ -437,12 +360,12 @@ impl<'a, Image> Load<'a, Image> {
         }
         let key = image_key(url);
         let width = if url.contains("/f/") { 880 } else { 96 };
-        let ttl = online.then_some(Duration::from_secs(30 * 24 * HOUR));
+        let ttl = online.then_some(IMAGE_AGE);
         let cached = |ttl| {
             self.service
                 .cache
                 .read(&key, IMAGE_LIMIT, ttl)
-                .and_then(|bytes| decode_artwork(bytes, width))
+                .and_then(|bytes| decode_artwork(&bytes, width))
         };
         let image = cached(ttl)
             .or_else(|| {
@@ -464,7 +387,7 @@ impl<'a, Image> Load<'a, Image> {
                     }
                     Err(_) => return None,
                 };
-                let image = decode_artwork(bytes.clone(), width)?;
+                let image = decode_artwork(&bytes, width)?;
                 self.cache_failed |= self.service.cache.write(&key, &bytes).is_err();
                 Some(image)
             })
@@ -621,7 +544,7 @@ impl<'a, Image> Load<'a, Image> {
             || profile.gear.iter().any(|slot| slot.item.is_none());
         self.publish(profile, &mut previous, true);
         self.notices();
-        self.service.cache.prune();
+        self.service.cache.prune(CACHE_LIMIT);
     }
 }
 

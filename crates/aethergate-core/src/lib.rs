@@ -8,6 +8,9 @@ mod config;
 pub mod date;
 mod files;
 pub mod game_process;
+mod http;
+#[doc(hidden)]
+pub use http::stand_in;
 pub mod install;
 #[cfg(unix)]
 pub mod integrated;
