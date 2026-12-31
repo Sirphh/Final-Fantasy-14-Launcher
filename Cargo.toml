@@ -17,5 +17,12 @@ tempfile = "3"
 toml = "0.8"
 zeroize = "1"
 
+[profile.release]
+# Smaller, faster programs for a longer release build. Panics still unwind,
+# because a picture that crashes its decoder must not end the launcher.
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
 [patch.crates-io]
 xattr = { path = "vendor/xattr" }
