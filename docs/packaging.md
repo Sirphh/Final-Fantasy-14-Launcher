@@ -55,7 +55,7 @@ bash packaging/package-linux.sh debian 0.5.0 target/release dist
 bash packaging/package-linux.sh rpm 0.5.0 target/release dist
 ```
 
-The `debian` step writes a DEB and an AppImage and downloads the pinned AppImage tools. Set `SOURCE_DATE_EPOCH` to a fixed time to get identical packages from identical programs. The workflow uses the time of the commit. The same source gives identical programs if `CONST_RANDOM_SEED` is set to the workflow's value while the standard interface is compiled.
+The `debian` step writes a DEB and an AppImage and downloads the pinned AppImage tools. Set `SOURCE_DATE_EPOCH` to a fixed time to get identical packages from identical programs. The same source gives identical programs if `CONST_RANDOM_SEED` has the workflow's value while the standard interface is compiled, and if every file has the same time as before, because Qt stores these times in its program. The workflow uses the time of the commit for all of them, as `git archive` does.
 
 `cargo build -p aethergate-qml` may link with GNU gold, which is no longer maintained. Releases use the linker that comes with Rust: `RUSTFLAGS=-Clink-arg=-fuse-ld=lld`.
 
