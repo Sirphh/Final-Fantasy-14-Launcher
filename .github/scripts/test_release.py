@@ -89,6 +89,13 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertNotIn("Internal dependency", entry)
         self.assertNotIn("Secret internal", entry)
 
+    def test_notes_with_sections_replace_the_commit_list(self):
+        entry = changelog_entry(
+            "1.0.0", ["feat: Support setup"], "Summary.\n\n### Added\n\n- Sign out", date(2026, 12, 31),
+        )
+        self.assertTrue(entry.startswith("## [1.0.0] - 2026-12-31\n\nSummary.\n\n### Added\n\n- Sign out"))
+        self.assertNotIn("Support setup", entry)
+
     def test_prepare_and_duplicate_tag(self):
         script = Path(__file__).resolve().with_name("release.py")
         with TemporaryDirectory() as temp:

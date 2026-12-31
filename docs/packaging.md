@@ -75,6 +75,8 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/packages:ro" debian:12-slim \
 | **Windows release executable** | Builds or checks the executable. |
 | **Publish Release** | Runs the suites and both package builds from one candidate commit, assembles them, and publishes only if this is not a dry run. |
 
+**Publish Release** lists the commits since the last release under the notes you enter. If your notes have `###` sections of their own, they replace that list.
+
 A release is all or nothing.
 
 1. Each package job writes checksums for its own files, `SHA256SUMS.linux` or `SHA256SUMS.windows`.

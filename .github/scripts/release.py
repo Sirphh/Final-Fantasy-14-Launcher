@@ -222,6 +222,9 @@ def classify_subject(subject: str):
 
 def changelog_entry(version, history, notes, today: date, previous=None, repo_url=None):
     entries = {heading: [] for heading in HEADINGS}
+    # Notes with sections of their own replace the list of commits.
+    if re.search(r"^### ", notes, re.M):
+        history = ()
     for subject in history:
         classified = classify_subject(subject)
         if not classified:

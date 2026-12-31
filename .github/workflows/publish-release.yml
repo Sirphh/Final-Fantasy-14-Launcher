@@ -14,7 +14,7 @@ on:
         type: choice
         options: [stable, beta, rc]
       notes:
-        description: Optional public release notes (Markdown)
+        description: Optional public release notes (Markdown). Notes with ### sections replace the list of commits
         type: string
       dry_run:
         description: Build and verify without pushing or publishing
