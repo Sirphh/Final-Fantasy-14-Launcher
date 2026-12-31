@@ -19,7 +19,7 @@ Main {
             if (action === "restore") win.restoredByLauncher = true
         }
     }
-    TestCase { id: keyboard; when: false }
+    TestCase { id: player; when: false }
     TextEdit { id: clipboard; visible: false }
     function paste(text) {
         clipboard.text = text
@@ -38,7 +38,7 @@ Main {
                 Qt.exit(2)
                 return
             }
-            if (win.capturing || App.setup.busy || App.state.saving) return
+            if (win.capturing || win.pressing || App.setup.busy || App.state.saving) return
             switch (win.step) {
             case 0:
                 if (!App.wizard || !win.currentPage || App.setup.wizard.scanning) return
@@ -137,7 +137,7 @@ Main {
                 const play = win.find("play")
                 if (!play || !play.enabled) return
                 play.forceActiveFocus(Qt.TabFocusReason)
-                keyboard.keyClick(Qt.Key_Return)
+                win.press(Qt.Key_Return)
                 break
             }
             case 19:

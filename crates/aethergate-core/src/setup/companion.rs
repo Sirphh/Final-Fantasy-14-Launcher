@@ -541,11 +541,19 @@ mod tests {
                 "#!/bin/sh\n{test} || exit 127\nprintf '<%s>' \"$APPIMAGE_EXTRACT_AND_RUN\" \"$@\"\n"
             );
             fs::write(&image, text).unwrap();
-            let output = std::process::Command::new(&runner)
-                .args(["--steam-bridge", "/run/user/a socket"])
-                .env_remove("APPIMAGE_EXTRACT_AND_RUN")
-                .output()
-                .unwrap();
+            // Linux refuses to run a new file while a child of another test still has it open.
+            let run = |program: &Path| loop {
+                let result = std::process::Command::new(program)
+                    .args(["--steam-bridge", "/run/user/a socket"])
+                    .env_remove("APPIMAGE_EXTRACT_AND_RUN")
+                    .output();
+                match result {
+                    Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy => {}
+                    result => return result.unwrap(),
+                }
+            };
+            run(&image);
+            let output = run(&runner);
             assert!(output.status.success());
             String::from_utf8(output.stdout).unwrap()
         };

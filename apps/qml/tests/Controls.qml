@@ -41,7 +41,7 @@ Main {
                 Qt.exit(2)
                 return
             }
-            if (App.state.saving || !win.currentPage) return
+            if (win.pressing || App.state.saving || !win.currentPage) return
             switch (win.step) {
             case 0:
                 if (App.content.worldsLoading || !App.content.centers.length || !App.content.primary) return
@@ -66,7 +66,7 @@ Main {
             case 5:
                 // The hint takes a moment.
                 if (!win.shows("Add character")) return
-                player.keyClick(Qt.Key_Return)
+                win.press(Qt.Key_Return)
                 break
             case 6: {
                 const query = win.find("characterQuery")
@@ -77,7 +77,7 @@ Main {
             }
             case 7:
                 if (!win.shows("an official HTTPS Lodestone profile URL")) return
-                player.keyClick(Qt.Key_Escape)
+                win.press(Qt.Key_Escape)
                 break
             case 8:
                 if (!win.find("characterName")) return
@@ -85,7 +85,7 @@ Main {
                 break
             case 9:
                 if (!win.find("confirmRemove")) return
-                player.keyClick(Qt.Key_Escape)
+                win.press(Qt.Key_Escape)
                 break
             case 10:
                 if (win.find("confirmRemove") || !win.find("characterName") || App.page !== "Character") return
@@ -131,7 +131,7 @@ Main {
                 if (App.cfg.interfaceSize !== 85) return
                 const bar = win.find("interfaceSize")
                 if (Math.abs(win.shell.scale - 0.85) > 0.001 || Math.abs(win.shell.width * 0.85 - win.width) > 0.5 || !bar.activeFocus) { Qt.exit(4); return }
-                player.keyClick(Qt.Key_Left)
+                win.press(Qt.Key_Left)
                 break
             }
             case 16:
@@ -145,7 +145,7 @@ Main {
             case 18:
                 // There is no portal here, so Qt draws the chooser. Escape only closes that.
                 if (!win.picker.shown) return
-                player.keyClick(Qt.Key_Escape)
+                win.press(Qt.Key_Escape)
                 break
             case 19:
                 if (win.picker.shown) return
@@ -155,16 +155,16 @@ Main {
                 break
             case 20:
                 win.find("railVersion").forceActiveFocus(Qt.TabFocusReason)
-                player.keyClick(Qt.Key_Space)
+                win.press(Qt.Key_Space)
                 break
             case 21:
                 if (!win.button("Steam · Full Game")?.activeFocus) return
-                player.keyClick(Qt.Key_Up)
+                win.press(Qt.Key_Up)
                 break
             case 22:
                 // The last choice is the one above the first.
                 if (!win.button("Windows · Free Trial")?.activeFocus) return
-                player.keyClick(Qt.Key_Return)
+                win.press(Qt.Key_Return)
                 break
             case 23:
                 if (!App.cfg.trial || App.menu) return

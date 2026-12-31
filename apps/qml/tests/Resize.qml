@@ -35,7 +35,7 @@ Main {
     }
     Timer {
         interval: 20
-        running: true
+        running: win.stop < win.stops.length
         repeat: true
         onTriggered: {
             const { page, fresh, width, height } = win.stops[win.stop]

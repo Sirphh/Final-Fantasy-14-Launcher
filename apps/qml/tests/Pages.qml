@@ -59,7 +59,7 @@ Main {
 @TOOLS@
     Timer {
         interval: 50
-        running: true
+        running: win.stop < win.stops.length
         repeat: true
         onTriggered: {
             if (++win.elapsed > 900) {

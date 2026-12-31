@@ -1,5 +1,12 @@
     // Shared by the scenarios. The runner copies this into their window.
     property bool capturing: false
+    /// Press a key. This handles other events too, but the next step of a test has to wait.
+    property bool pressing: false
+    function press(key) {
+        pressing = true
+        player.keyClick(key)
+        pressing = false
+    }
     /// The first visible item with this name.
     function find(name, item = shell) {
         if (!item.visible) return null

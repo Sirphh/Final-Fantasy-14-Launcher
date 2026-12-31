@@ -696,7 +696,7 @@ fn a_save_keeps_the_link_to_settings_in_another_folder() {
 fn a_companion_update_removes_our_replaced_copy_only() {
     use aethergate_core::setup;
     use futures_lite::future::block_on;
-    use std::{os::unix::fs::symlink, process::Stdio};
+    use std::{io::Read, os::unix::fs::symlink, process::Stdio};
     isolated(
         "a_companion_update_removes_our_replaced_copy_only",
         |root| {
@@ -739,7 +739,21 @@ fn a_companion_update_removes_our_replaced_copy_only() {
             save(&fourth);
             assert!(third.is_file());
 
-            let mut running = Command::new(&fourth).stdin(Stdio::piped()).spawn().unwrap();
+            // On a busy computer, a new process is listed with its parent's program at first.
+            // Its answer shows that it runs its own.
+            let mut running = Command::new(&fourth)
+                .args(["-c", "echo; read line"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut answer = [0];
+            running
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut answer)
+                .unwrap();
             let fifth = ours("fifth");
             save(&fifth);
             assert!(fourth.is_file());

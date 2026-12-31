@@ -18,6 +18,7 @@ Main {
                 Qt.exit(2)
                 return
             }
+            if (win.pressing) return
             switch (win.step) {
             case 0:
                 App.send("play")
@@ -39,7 +40,7 @@ Main {
             case 4:
                 if (!App.state.cancelUpdate) return
                 // Escape closes prompts. A long download must not end with them.
-                player.keyClick(Qt.Key_Escape)
+                win.press(Qt.Key_Escape)
                 break
             case 5:
                 if (!App.state.cancelUpdate) { console.error("Escape stopped the update"); Qt.exit(5); return }
