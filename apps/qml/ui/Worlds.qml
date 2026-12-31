@@ -3,12 +3,14 @@ import QtQuick
 import QtQuick.Layouts
 import Aethergate.Native 1.0
 
-PageScroll {
+Sheet {
     id: page
     readonly property var feed: App.content
-    readonly property string pin: App.cfg.pinnedWorld || ""
+    readonly property string pin: App.cfg.pinnedWorld
+    property Item pinnedRow: null
+    limit: Infinity
+    spacing: 16
 
-    property Item pinnedRow
     Connections {
         target: Backend
         function onEffect(action, value) {
@@ -17,208 +19,118 @@ PageScroll {
         }
     }
     function revealWorld() {
-        if (!pinnedRow) return
+        if (!pinnedRow)
+            return
         const view = contentItem as Flickable
         const y = pinnedRow.mapToItem(view.contentItem, 0, 0).y
         view.contentY = Math.max(0, Math.min(y - view.height / 3, view.contentHeight - view.height))
     }
 
-    ColumnLayout {
-        width: page.availableWidth
-        spacing: 0
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.margins: 24
-            spacing: 14
-
-            RowLayout {
-                spacing: 8
-                LabelText {
-                    Layout.fillWidth: true
-                    size: page.width < 640 ? 23 : 28
-                    font.weight: Font.DemiBold
-                    text: "World status"
-                }
-                ActionButton {
-                    visible: !App.offline
-                    enabled: !page.feed.worldsLoading
-                    text: "Refresh"
-                    onClicked: App.send("content.worlds")
-                }
-                ActionButton {
-                    text: "Official status  ↗"
-                    onClicked: Qt.openUrlExternally(page.feed.worldsUrl)
-                }
+    PageHeading {
+        title: "World status"
+        size: 34
+        notice: page.feed.worldNotice
+        ActionButton {
+            visible: !App.offline && !page.feed.worldsLoading
+            text: "Refresh"
+            onClicked: App.send("content.worlds")
+        }
+        TextLink { text: "Official status ↗"; url: page.feed.worldsUrl }
+    }
+    // The pinned World may be missing from the list for now.
+    RowLayout {
+        visible: !!page.pin && !page.feed.pinRegion
+        spacing: 8
+        LabelText { text: page.pin; elide: Text.ElideRight }
+        LabelText { text: "Status unavailable"; size: 12; muted: true }
+        PinButton { world: page.pin }
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 8
+        visible: page.feed.regions.length > 0
+        Repeater {
+            model: page.feed.regions
+            ActionButton {
+                required property string modelData
+                text: modelData
+                fill: modelData === page.feed.region ? App.theme.selected : App.theme.raised
+                Accessible.role: Accessible.RadioButton
+                Accessible.checked: modelData === page.feed.region
+                onClicked: App.send("content.region", modelData)
             }
-
-            LabelText {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: page.feed.worldNotice || ""
-                color: page.feed.stale ? App.theme.caution : App.theme.muted
-            }
-
+        }
+    }
+    GridLayout {
+        readonly property int most: page.span >= 1180 ? 4 : page.span >= 980 ? 3 : page.span >= 565 ? 2 : 1
+        visible: page.feed.centers.length > 0
+        columns: Math.max(1, Math.min(most, page.feed.centers.length))
+        columnSpacing: 16
+        rowSpacing: 16
+        Repeater {
+            model: page.feed.centers
             ContentPanel {
-                visible: page.pin.length > 0
-                border.color: App.theme.accent
-                inset: 14
-
-                RowLayout {
-                    ColumnLayout {
-                        spacing: 4
-                        LabelText {
-                            Layout.fillWidth: true
-                            size: 17
-                            font.weight: Font.DemiBold
-                            text: page.pin + (page.feed.pinRegion ? "  ·  " + page.feed.pinRegion : "")
-                            wrapMode: Text.Wrap
-                        }
-                        LabelText {
-                            Layout.fillWidth: true
-                            text: page.feed.pinned || ""
-                            muted: true
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                    ActionButton {
-                        visible: !!page.feed.pinRegion
-                        text: "Find world"
-                        onClicked: App.send("content.revealPin")
-                    }
-                    ActionButton {
-                        text: "Unpin"
-                        Accessible.name: "Unpin " + page.pin
-                        enabled: App.canEdit
-                        onClicked: App.send("content.pin", "")
-                    }
-                }
-            }
-
-            Flow {
-                id: regions
-                Layout.fillWidth: true
+                id: center
+                required property var modelData
+                Layout.alignment: Qt.AlignTop | Qt.AlignLeft
+                Layout.preferredWidth: 1
+                Layout.maximumWidth: 600
                 spacing: 8
-                visible: regionButtons.count > 0
-
-                Repeater {
-                    id: regionButtons
-                    model: (page.feed.regions || []).length
-                    ActionButton {
-                        required property int index
-                        text: page.feed.regions[index] || ""
-                        selected: text === page.feed.region
-                        onClicked: App.send("content.region", text)
+                RowLayout {
+                    spacing: 8
+                    Dot { color: App.theme[center.modelData.color] }
+                    LabelText {
+                        Layout.fillWidth: true
+                        text: center.modelData.name
+                        size: 24
+                        font.family: App.serif
+                        elide: Text.ElideRight
                     }
+                    LabelText { text: center.modelData.summary; size: 12; muted: true }
                 }
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: Math.min(Math.max(1, centers.count), Math.max(1, Math.floor((width + 14) / 338)))
-                columnSpacing: 14
-                rowSpacing: 14
-
+                Line { }
                 Repeater {
-                    id: centers
-                    model: (page.feed.centers || []).length
-                    ContentPanel {
-                        id: center
-                        required property int index
-                        readonly property var dataCenter: page.feed.centers[index] || {}
-                        Layout.alignment: Qt.AlignTop
-                        Layout.preferredWidth: 1
-                        inset: 10
-                        spacing: 2
-
+                    model: center.modelData.worlds
+                    Rectangle {
+                        id: row
+                        required property var modelData
+                        readonly property bool pinned: page.pin === modelData.name
+                        readonly property bool old: page.feed.stale && modelData.color !== "muted"
+                        onPinnedChanged: if (pinned) page.pinnedRow = row
+                        Component.onCompleted: if (pinned) page.pinnedRow = row
+                        Layout.fillWidth: true
+                        implicitHeight: info.implicitHeight
+                        color: pinned ? App.theme.selected : "transparent"
                         RowLayout {
-                            Layout.margins: 6
+                            id: info
+                            width: parent.width
                             spacing: 8
-                            LabelText {
-                                Layout.fillWidth: true
-                                size: 20
-                                font.weight: Font.DemiBold
-                                text: center.dataCenter.name || ""
-                                wrapMode: Text.Wrap
+                            Dot { color: App.theme[row.modelData.color]; Layout.alignment: Qt.AlignTop; Layout.topMargin: 8 }
+                            ColumnLayout {
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 0
+                                LabelText { Layout.fillWidth: true; text: row.modelData.name; line: 19; wrapMode: Text.Wrap }
+                                SetupText { visible: !!text; text: row.modelData.details; size: 11; line: 16 }
                             }
-                            LabelText {
-                                size: 12
-                                color: App.theme[center.dataCenter.color || "muted"]
-                                text: center.dataCenter.summary || ""
-                            }
-                        }
-
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: App.theme.rule }
-
-                        Repeater {
-                            model: (center.dataCenter.worlds || []).length
-
-                            Rectangle {
-                                id: row
-                                required property int index
-                                readonly property var world: (center.dataCenter.worlds || [])[index] || {}
-                                readonly property bool pinned: page.pin === world.name
-                                onPinnedChanged: if (pinned) page.pinnedRow = row
-                                Component.onCompleted: if (pinned) page.pinnedRow = row
-                                Layout.fillWidth: true
-                                implicitHeight: info.implicitHeight + 16
-                                radius: 6
-                                color: pinned ? App.theme.selected : "transparent"
-
-                                RowLayout {
-                                    id: info
-                                    x: 8
-                                    y: 8
-                                    width: Math.max(0, parent.width - 16)
-                                    spacing: 8
-
-                                    ColumnLayout {
-                                        spacing: 3
-
-                                        RowLayout {
-                                            spacing: 8
-                                            Rectangle {
-                                                implicitWidth: 7
-                                                implicitHeight: 7
-                                                radius: 4
-                                                color: App.theme[row.world.color || "muted"]
-                                            }
-                                            LabelText {
-                                                Layout.fillWidth: true
-                                                text: row.world.name || ""
-                                                font.weight: Font.DemiBold
-                                                wrapMode: Text.Wrap
-                                            }
-                                            LabelText {
-                                                size: 12
-                                                color: App.theme[row.world.color || "muted"]
-                                                text: row.world.status || ""
-                                            }
-                                        }
-                                        LabelText {
-                                            Layout.fillWidth: true
-                                            size: 12
-                                            muted: true
-                                            wrapMode: Text.Wrap
-                                            text: (page.feed.stale && row.world.color !== "muted" ? "Last known  ·  " : "")
-                                                  + (row.world.details || "")
-                                            visible: text.length > 0
-                                        }
-                                    }
-
-                                    ActionButton {
-                                        enabled: App.canEdit
-                                        text: row.pinned ? "Unpin" : "Pin"
-                                        Accessible.name: text + " " + (row.world.name || "")
-                                        selected: row.pinned
-                                        onClicked: App.send("content.pin", row.pinned ? "" : row.world.name)
-                                    }
+                            ColumnLayout {
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 0
+                                LabelText {
+                                    Layout.alignment: Qt.AlignRight
+                                    text: row.modelData.status
+                                    size: 12
+                                    line: 19
+                                    color: App.theme[row.modelData.color]
                                 }
+                                LabelText { visible: row.old; Layout.alignment: Qt.AlignRight; text: "Last known"; size: 11; line: 16; muted: true }
                             }
+                            PinButton { world: row.modelData.name; Layout.alignment: Qt.AlignTop }
                         }
                     }
                 }
             }
         }
+        // Keep a lone card in its own column.
+        Item { visible: page.feed.centers.length === 1; Layout.fillWidth: true }
     }
 }

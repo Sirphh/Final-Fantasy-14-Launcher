@@ -195,7 +195,7 @@ impl Model {
             _ => None,
         };
         state.loading = Some(match request {
-            Request::Find(Query::Search { .. }) => "Searching the Lodestone…",
+            Request::Find(Query::Search { .. }) => "Searching Lodestone…",
             Request::Open { refresh: true, .. } => "Refreshing profile…",
             _ => "Loading profile…",
         });

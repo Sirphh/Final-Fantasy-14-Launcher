@@ -57,6 +57,8 @@ struct Wizard {
     detected: Option<Detection>,
     error: String,
     #[cfg(unix)]
+    notice: &'static str,
+    #[cfg(unix)]
     linux: linux::Linux,
 }
 
@@ -68,6 +70,8 @@ impl Wizard {
     fn new(original: Option<LauncherConfig>, first_run: bool) -> Self {
         Self {
             draft: original.clone().unwrap_or_default(),
+            #[cfg(unix)]
+            notice: "",
             #[cfg(unix)]
             linux: linux::Linux::new(original.is_some()),
             original,
@@ -391,6 +395,7 @@ impl Model {
                 && !self.launch.busy() && !self.updates.installing(),
             "wizard": self.setup.wizard.as_ref().map(|wizard| wizard.view(self)),
             "revision": self.setup.installation_revision.to_string(),
+            "inspected": game.is_some(),
             "state": game.map_or("Checking local installation…", |g| g.state),
             "runtime": game.map_or("", |g| &g.runtime),
             "version": game.and_then(|g| g.version.as_deref()).unwrap_or_default(),

@@ -1,35 +1,45 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
-Popup {
-    id: dialog
-    anchors.centerIn: Overlay.overlay
-    parent: Overlay.overlay
-    width: 414
-    padding: 22
-    modal: true
-    focus: true
-    background: Card { }
-    onOpened: cancel.forceActiveFocus()
-    contentItem: ColumnLayout {
-        spacing: 11
-        LabelText { size: 22; font.weight: Font.DemiBold; text: "Sign out?" }
-        SetupText {
-            text: "XIVLauncher.Core forgets your saved account and password. Enter them again the next time you play, or use another account."
-        }
-        RowLayout {
-            ActionButton { id: cancel; text: "Cancel"; onClicked: dialog.close() }
-            Item { Layout.fillWidth: true }
-            ActionButton {
-                objectName: "confirmSignOut"
-                primary: true
-                text: "Sign out"
-                onClicked: {
-                    dialog.close()
-                    App.send("signOut")
-                }
+// The question before the companion forgets the account.
+ColumnLayout {
+    id: form
+    readonly property bool working: App.state.play.signingOut
+    /// Whether there is something to show, even while a parent is hidden.
+    readonly property bool needed: working || App.askSignOut
+    objectName: "signOutForm"
+    visible: needed
+    spacing: 8
+    onVisibleChanged: if (visible && !working) cancel.forceActiveFocus()
+    LabelText {
+        text: form.working ? "Signing out…" : "Sign out?"
+        size: 20
+        font.family: App.serif
+    }
+    SetupText {
+        text: form.working ? "Unlock your keyring if your desktop asks for it."
+            : "XIVLauncher.Core forgets your saved account and password. Enter them again the next time you play, or use another account."
+    }
+    RowLayout {
+        visible: !form.working
+        spacing: 8
+        ActionButton {
+            objectName: "confirmSignOut"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            text: "Sign out"
+            onClicked: {
+                App.askSignOut = false
+                App.send("signOut")
             }
+        }
+        ActionButton {
+            id: cancel
+            objectName: "cancelSignOut"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            text: "Cancel"
+            onClicked: App.askSignOut = false
         }
     }
 }

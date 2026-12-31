@@ -32,10 +32,10 @@ fn timestamp(seconds: i64, format: &str) -> String {
 
 fn section_notice<T>(section: &Section<T>, name: &str, loading: bool) -> String {
     match section {
-        Section::Private => format!("{name} are private on the Lodestone."),
-        Section::Pending if loading => format!("Loading {}…", name.to_lowercase()),
-        Section::Pending | Section::Unavailable => format!("{name} are unavailable."),
         Section::Public(_) => String::new(),
+        Section::Private => format!("{name} are private on Lodestone."),
+        _ if loading => format!("Loading {}…", name.to_lowercase()),
+        _ => format!("{name} unavailable."),
     }
 }
 
@@ -162,7 +162,10 @@ pub(super) fn view(
         "race": profile.race, "company": profile.company, "insignia": pictures.get(&profile.insignia),
         "guild": profile.guild, "crest": crest, "fields": profile.details, "updated": updated,
         "incomplete": profile.incomplete, "average": profile.average(),
-        "experience": profile.active_job().and_then(|job| job.experience),
+        "active": {
+            "name": person.job, "level": person.level,
+            "experience": profile.active_job().and_then(|job| job.experience),
+        },
         "jobNotice": section_notice(&profile.jobs, "Job levels", loading),
         "roles": pictures.roles(&profile.jobs), "equipment": pictures.equipment(profile),
         "history": history(&profile.achievements, loading),

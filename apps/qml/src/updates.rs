@@ -96,17 +96,17 @@ impl Model {
             view["release"] = json!({"version":r.version.to_string(),"notes":r.notes,"page":r.page.as_str(),"bytes":r.package.as_ref().map(|a| a.size)});
             view["action"] = match r.action(u.installation()) {
                 UpdateAction::Missing => {
-                    json!({"info":"No matching QML package with checksums is available."})
+                    json!({"info":"The matching package or SHA256SUMS isn’t available for this release yet."})
                 }
                 #[cfg(unix)]
                 UpdateAction::DownloadAppImage => json!({"download":true}),
                 #[cfg(unix)]
                 UpdateAction::ManualAppImage(reason) => {
-                    json!({"info":format!("{reason} Download the QML AppImage manually.")})
+                    json!({"info":format!("{reason} Download the AppImage from GitHub to update manually.")})
                 }
                 #[cfg(unix)]
                 UpdateAction::PackageSource => {
-                    json!({"info":"Use your package source or download a matching QML package on GitHub."})
+                    json!({"info":"Update using your package source or choose a Linux package on GitHub."})
                 }
                 #[cfg(unix)]
                 UpdateAction::NativePackage {
@@ -114,7 +114,7 @@ impl Model {
                     verify,
                     install,
                 } => {
-                    json!({"info":format!("Download {name} and SHA256SUMS into the same folder. Verify the package before installing.\n{verify}\n{install}")})
+                    json!({"info":format!("Download {name} and SHA256SUMS from GitHub into the same folder. In that folder, verify the package and install it if the check passes.\n{verify}\n{install}\nYour package manager may ask for administrator approval.")})
                 }
                 #[cfg(windows)]
                 UpdateAction::Windows(asset) => {

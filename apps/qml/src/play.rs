@@ -52,21 +52,18 @@ impl Model {
         let cfg = self.launch.route(&self.cfg);
         let label = match (cfg.edition, Engine::selected(cfg)) {
             #[cfg(unix)]
-            (Edition::Steam, Engine::External) => "XLCore [XLM]",
-            #[cfg(unix)]
             (_, Engine::Integrated) => "Integrated sign-in",
+            #[cfg(unix)]
+            (Edition::Steam, Engine::External) => "XLCore [XLM]",
             (Edition::Steam, _) => "Steam",
             (Edition::Windows, Engine::Official) if cfg!(unix) => "Wine",
             (_, engine) => engine.label(),
         };
-        format!(
-            "{label} · {}",
-            if cfg.trial() {
-                "Free Trial"
-            } else {
-                "Full Game"
-            }
-        )
+        match cfg.edition {
+            Edition::Windows => format!("Windows · {label}"),
+            Edition::Steam if cfg.steam_trial => format!("{label} · Free Trial"),
+            Edition::Steam => format!("{label} · Full Game"),
+        }
     }
 
     pub(super) fn observe(&mut self) {
@@ -208,7 +205,7 @@ impl Model {
         self.play.generation += 1;
         let generation = self.play.generation;
         self.play.integrated = true;
-        self.navigate("Home");
+        self.effects.push(("signIn", String::new()));
         let sender = self.sender();
         std::thread::spawn(move || {
             let mut failure = None;

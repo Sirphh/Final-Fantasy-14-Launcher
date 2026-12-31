@@ -3,7 +3,7 @@ import Aethergate.Native 1.0
 
 Main {
     id: win
-    width: 740
+    width: 760
     height: 510
     readonly property string home: "file://" + @ROOT@
     property int step: 0

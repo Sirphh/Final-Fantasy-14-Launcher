@@ -195,6 +195,7 @@ impl Model {
         });
     }
 
+    #[cfg(windows)]
     fn navigate(&mut self, page: &'static str) {
         self.effects.push(("navigate", page.into()));
     }
@@ -293,11 +294,16 @@ impl Model {
 
     fn state_view(&self) -> Value {
         let session = self.launch.session();
+        let busy = self.launch.busy() || self.play.integrated;
         json!({
             "offline":self.offline,"linux":cfg!(unix),"drafts":self.drafts,
             "message":self.message,"error":self.error,"history":self.history,
             "blocked":self.blocked(),"canEdit":self.can_edit(),"saving":self.writing(),
             "stage":session.label(),"running":session.running(),"retry":session == Session::SteamUnconfirmed,
+            "ready":session == Session::Ready && !busy,
+            "active":busy || !matches!(session, Session::Ready | Session::Detecting),
+            "handedOff":matches!(session, Session::HandedOff(..)),"updating":self.updates.installing(),
+            "opening":self.setup_busy(),
             "fallback": self.launch.can_fallback(),"waiting":matches!(session, Session::WaitingForFfxiv(_)),
             "cancel":self.launch.can_cancel(),"play":self.play.view(),"route":self.route_label(),
             "wizard":self.wizard_open(),"closing":self.closing.is_some(),

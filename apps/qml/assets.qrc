@@ -7,6 +7,6 @@
     <file alias="Endwalker.jpg">../../assets/artwork/endwalker.jpg</file>
     <file alias="Shadowbringers.jpg">../../assets/artwork/shadowbringers.jpg</file>
     <file alias="Dawntrail.jpg">../../assets/artwork/tural.jpg</file>
-    <file alias="crystarium.jpg">../../assets/artwork/crystarium.jpg</file>
+    <file alias="dawntrail.png">../../assets/artwork/dawntrail.png</file>
   </qresource>
 </RCC>

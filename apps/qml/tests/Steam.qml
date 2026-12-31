@@ -9,20 +9,7 @@ Main {
     height: 760
     property int step: 0
     property int elapsed: 0
-    function button(item, label) {
-        if (!item.visible) return null
-        if (item.text === label && typeof item.clicked === "function") return item
-        for (const child of Array.from(item.children)) {
-            const match = button(child, label)
-            if (match) return match
-        }
-        return null
-    }
-    function shows(item, text) {
-        if (!item.visible) return false
-        if (typeof item.text === "string" && item.text.includes(text)) return true
-        return Array.from(item.children).some(child => shows(child, text))
-    }
+@TOOLS@
     Timer {
         interval: 100
         running: true
@@ -36,26 +23,26 @@ Main {
             if (App.state.saving || App.setup.busy || App.setup.wizard?.scanning || !win.currentPage) return
             switch (win.step) {
             case 0: {
-                const retry = win.button(win.shell, "Retry")
+                const retry = win.button("Retry")
                 if (!App.content.newsFailed || !retry) return
                 retry.clicked()
                 break
             }
             case 1:
-                if (App.content.newsFailed || !win.shows(win.shell, "Recovered headline")) return
-                if (win.button(win.shell, "Retry")) { Qt.exit(3); return }
+                if (App.content.newsFailed || !win.shows("Recovered headline")) return
+                if (win.button("Retry")) { Qt.exit(3); return }
                 App.go("Manage")
                 break
             case 2: {
-                const change = win.button(win.shell, "Use free trial")
+                const change = win.button("Use Free Trial")
                 if (!change || !change.enabled) return
-                if (!win.button(win.shell, "Patch 7.5 Notes  ↗")) { Qt.exit(4); return }
+                if (!win.button("Patch 7.5 Notes ↗")) { Qt.exit(4); return }
                 change.clicked()
                 break
             }
             case 3:
                 if (!App.cfg.trial || App.setup.steam !== "Found") return
-                if (win.button(win.shell, "Use full game")) { Qt.exit(5); return }
+                if (win.button("Use Full Game")) { Qt.exit(5); return }
                 App.send("setup.open")
                 break
             case 4:
@@ -67,9 +54,9 @@ Main {
                 App.send("setup.engine", "Integrated")
                 break
             case 6:
-                if (App.setup.wizard.engine !== "Integrated" || !win.button(win.shell, "Companion guide  ↗")) return
-                if (!win.shows(win.shell, "with pre-launch hook support") || App.setup.wizard.detected.target) { Qt.exit(6); return }
-                if (win.button(win.shell, "Review installation")) { Qt.exit(7); return }
+                if (App.setup.wizard.engine !== "Integrated" || !win.find("companionGuide")) return
+                if (!win.shows("with pre-launch hook support") || App.setup.wizard.detected.target) { Qt.exit(6); return }
+                if (win.find("reviewInstall")) { Qt.exit(7); return }
                 App.send("setup.dismiss")
                 break
             case 7:

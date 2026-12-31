@@ -2,20 +2,14 @@ import QtQuick
 import Aethergate.Native 1.0
 
 // A trial account must get the trial installer. Closing the wizard discards
-// the draft, and a tall custom picture stays uncropped.
+// the draft, and a tall custom picture stands beside the title in a wide window.
 Main {
     id: win
+    width: 1280
+    height: 800
     property int step: 0
     property int elapsed: 0
-    function find(item, name) {
-        if (!item.visible) return null
-        if (item.objectName === name) return item
-        for (const child of Array.from(item.children)) {
-            const match = find(child, name)
-            if (match) return match
-        }
-        return null
-    }
+@TOOLS@
     Timer {
         interval: 100
         running: true
@@ -43,7 +37,7 @@ Main {
                 App.send("setup.engine", "Official")
                 break
             case 3: {
-                const download = win.find(win.shell, "installerDownload")
+                const download = win.find("installerDownload")
                 if (!download) return
                 if (download.url !== "https://freetrial.finalfantasyxiv.com/na/download") { Qt.exit(3); return }
                 App.send("setup.dismiss")
@@ -55,10 +49,11 @@ Main {
                 Backend.pick("path.art", "file://" + @ROOT@ + "/art.png")
                 break
             case 5: {
-                const art = win.find(win.shell, "artwork")
-                if (!App.cfg.custom || !art || art.source.toString() !== App.cfg.custom || !art.width) return
-                if (!art.portrait || art.x < win.currentPage.width * 0.4
-                    || art.height > art.parent.height + 1 || art.width > art.parent.width * 0.56) { Qt.exit(5); return }
+                const art = win.find("artwork")
+                if (!App.cfg.custom || !art || art.source.toString() !== App.cfg.custom || !art.width || !win.shows("Explore Eorzea")) return
+                const place = art.parent
+                if (place.x < win.shell.width * 0.4 || place.width > win.shell.width * 0.56
+                    || art.width < place.width - 1 || art.height < place.height - 1) { Qt.exit(5); return }
                 console.info("scenario passed")
                 win.close()
                 break

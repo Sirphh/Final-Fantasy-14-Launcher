@@ -3,18 +3,28 @@ import QtQuick.Controls
 
 ScrollView {
     id: scroll
-    clip: true
-    background: Rectangle { color: App.theme.canvas }
+    /// How far the scroll bar stands outside, for pages with free room beside them.
+    property real outside: 0
+    padding: 0
+    background: null
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: ScrollBar {
         id: bar
-        policy: ScrollBar.AsNeeded
+        parent: scroll
+        x: scroll.width - width + scroll.outside
+        height: scroll.height
+        // Lengths at another interface size may round to a hair more than fits.
+        policy: scroll.contentHeight > scroll.height + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         contentItem: Rectangle {
-            implicitWidth: 7
-            radius: 4
+            implicitWidth: 6
+            radius: 3
             color: App.theme.muted
-            opacity: bar.active || bar.hovered ? 0.8 : 0.35
+            // Shows while the page moves or the pointer is there.
+            opacity: bar.active || bar.hovered ? 0.7 : 0
+            Behavior on opacity { NumberAnimation { duration: 250 } }
         }
     }
+    // Clipping the view itself would hide a scroll bar that stands outside.
+    Component.onCompleted: contentItem.clip = true
 }

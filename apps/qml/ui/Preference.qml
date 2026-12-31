@@ -1,32 +1,51 @@
 import QtQuick
 import QtQuick.Layouts
 
-ActionButton {
+// A setting that is on or off. The whole row flips the switch.
+PressButton {
     id: toggle
     required property string key
     required property string label
-    readonly property bool current: key === "content.showOnHome" ? App.content.showOnHome : App.cfg[key]
-    text: label + (current ? " · On" : " · Off")
-    Layout.fillWidth: true
-    quiet: true
-    enabled: App.canEdit
+    readonly property bool on: key === "content.showOnHome" ? App.content.showOnHome : App.cfg[key]
+    text: label
+    Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
-    Accessible.checked: current
-    onClicked: App.send(key, !current)
-    contentItem: RowLayout {
-        spacing: 14
-        SetupText { muted: false; text: toggle.label }
+    Accessible.checked: on
+    Layout.fillWidth: true
+    implicitHeight: Math.max(36, words.implicitHeight)
+    implicitWidth: 200
+    padding: 0
+    // Room for the hover fill, without moving the text.
+    leftInset: -8
+    rightInset: -8
+    enabled: App.canEdit
+    hoverFill: App.theme.hover
+    contentItem: Item {
+        LabelText {
+            id: words
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 50
+            text: toggle.label
+            wrapMode: Text.Wrap
+        }
         Rectangle {
-            implicitWidth: 38
-            implicitHeight: 21
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 38
+            height: 22
             radius: 11
-            color: toggle.current ? App.theme.accent : App.theme.rule
-            Rectangle {
-                x: toggle.current ? 20 : 3
-                y: 3; width: 15; height: 15; radius: 8
-                color: toggle.current ? App.theme.canvas : App.theme.muted
+            color: toggle.on ? App.theme.play : App.theme.raised
+            border.color: toggle.on ? App.theme.playEdge : App.theme.rule
+            border.width: App.hair
+            border.pixelAligned: false
+            Dot {
+                size: 14
+                x: toggle.on ? 20 : 4
+                anchors.verticalCenter: parent.verticalCenter
+                color: toggle.on ? App.theme.primaryInk : App.theme.muted
                 Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
             }
         }
     }
+    onClicked: App.send(key, !on)
 }

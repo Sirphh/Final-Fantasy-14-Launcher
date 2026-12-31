@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Aethergate.Native 1.0
 
 // Change accounts with a companion that is updated on the way, then switch to the
@@ -10,31 +9,13 @@ Main {
     height: 760
     property int step: 0
     property int elapsed: 0
-    property bool capturing: false
-    function find(item, name) {
-        if (!item.visible) return null
-        if (item.objectName === name) return item
-        for (const child of Array.from(item.children)) {
-            const match = find(child, name)
-            if (match) return match
-        }
-        return null
-    }
-    function button(name) { return find(shell, name) }
-    function popup(name) { return find(Overlay.overlay, name) }
-    function capture(name, item) {
-        capturing = true
-        item.grabToImage(result => {
-            result.saveToFile(@ROOT@ + "/" + name + ".png")
-            capturing = false
-        })
-    }
+@TOOLS@
     Timer {
         interval: 100
         running: true
         repeat: true
         onTriggered: {
-            if (++win.elapsed > 140) {
+            if (++win.elapsed > 150) {
                 console.error("Timed out while changing accounts", win.step, App.message)
                 Qt.exit(2)
                 return
@@ -42,69 +23,94 @@ Main {
             if (App.state.saving || win.capturing) return
             switch (win.step) {
             case 0:
-                App.go("Settings")
+                if (!win.find("play")) return
+                win.find("account").clicked()
                 break
             case 1: {
-                const qt = win.button("interfaceQt")
-                if (!qt) return
-                if (!qt.selected || !qt.enabled) { Qt.exit(3); return }
-                win.button("signOut").clicked()
+                const out = win.button("Sign out…")
+                if (!out) return
+                out.clicked()
                 break
             }
-            case 2:
-                if (!win.popup("confirmSignOut")) return
-                // Asking alone changes nothing.
-                if (App.blocked || App.cfg.askForAccount) { Qt.exit(4); return }
-                win.popup("confirmSignOut").clicked()
+            case 2: {
+                // Home asks in the place of Play.
+                const cancel = win.find("cancelSignOut")
+                if (!cancel) return
+                if (win.find("play") || !win.find("confirmSignOut") || !cancel.activeFocus) { Qt.exit(3); return }
+                cancel.clicked()
                 break
+            }
             case 3:
+                if (App.askSignOut || !win.find("play")) return
+                App.go("Settings")
+                break
+            case 4: {
+                const qt = win.find("interfaceQt")
+                if (!qt) return
+                if (!qt.selected || !qt.enabled) { Qt.exit(4); return }
+                win.find("signOut").clicked()
+                break
+            }
+            case 5:
+                if (!win.find("confirmSignOut")) return
+                // Asking alone changes nothing.
+                if (App.blocked || App.cfg.askForAccount) { Qt.exit(5); return }
+                win.find("confirmSignOut").clicked()
+                break
+            case 6:
                 if (!App.cfg.askForAccount || App.blocked) return
-                if (!App.error || !App.message.includes("XIVLauncher.Core still has it")) { Qt.exit(5); return }
+                if (!App.error || !App.message.includes("XIVLauncher.Core still has it")) { Qt.exit(6); return }
                 App.send("play")
                 break
-            case 4:
+            case 7:
                 if (App.state.play.prompt !== "account") return
-                if (App.state.play.canSave || win.popup("stay") || App.state.canSwitch) { Qt.exit(6); return }
-                App.send("cancel")
+                if (App.state.play.canSave || win.find("stay") || App.state.canSwitch) { Qt.exit(7); return }
+                win.find("cancelSignIn").clicked()
                 break
-            case 5:
+            case 8:
                 if (App.state.play.active || App.blocked) return
                 App.send("signOut")
                 break
-            case 6:
+            case 9:
                 if (App.blocked || !App.message.startsWith("Signed out.")) return
                 // No login is left to skip, and the next form can offer to keep a new one.
-                if (App.error || App.cfg.askForAccount) { Qt.exit(7); return }
+                if (App.error || App.cfg.askForAccount) { Qt.exit(8); return }
                 App.send("play")
                 break
-            case 7: {
-                const stay = win.popup("stay")
+            case 10: {
+                const stay = win.find("stay")
                 if (!stay) return
-                if (stay.checked) { Qt.exit(8); return }
-                stay.checked = true
-                win.popup("username").text = "fixture-user"
-                win.popup("secret").text = "fixture-password"
-                win.popup("secret").accepted()
+                if (stay.selected) { Qt.exit(9); return }
+                stay.clicked()
+                win.find("username").text = "fixture-user"
+                win.find("secret").text = "fixture-password"
+                App.go("Home")
                 break
             }
-            case 8:
+            case 11:
+                // The form moves along with what was typed.
+                if (!win.currentPage || win.rail) return
+                if (win.find("username")?.text !== "fixture-user" || !win.find("stay")?.selected) { Qt.exit(10); return }
+                win.find("submit").clicked()
+                break
+            case 12:
                 if (!App.state.running) return
                 App.go("Settings")
                 App.send("interface", "Standard")
                 App.send("signOut")
-                if (App.state.canSwitch || App.state.play.signingOut) { Qt.exit(9); return }
+                if (App.state.canSwitch || App.state.play.signingOut) { Qt.exit(11); return }
                 break
-            case 9:
+            case 13:
                 if (App.state.play.active || App.blocked) return
-                if (App.error || App.cfg.interface !== "Qt") { Qt.exit(10); return }
+                if (App.error || App.cfg.interface !== "Qt") { Qt.exit(12); return }
                 win.currentPage.contentItem.contentY = 260
                 break
-            case 10:
-                win.capture("account", win.shell)
+            case 14:
+                win.capture("account")
                 break
-            case 11:
+            case 15:
                 console.info("scenario passed")
-                win.button("interfaceStandard").clicked()
+                win.find("interfaceStandard").clicked()
                 break
             default:
                 return

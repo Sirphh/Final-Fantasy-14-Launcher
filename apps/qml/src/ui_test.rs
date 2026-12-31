@@ -4,6 +4,7 @@ use std::{
     env, fs,
     os::unix::{fs::PermissionsExt, process::CommandExt},
     process::Command,
+    time::UNIX_EPOCH,
 };
 
 #[test]
@@ -85,10 +86,12 @@ fn scenario(name: &str, script: &str, saved: bool) {
     let offline = !live && !steam;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);
-        let root = script.replace(
-            "@ROOT@",
-            &serde_json::to_string(&env::var("HOME").unwrap()).unwrap(),
-        );
+        let root = script
+            .replace("@TOOLS@", include_str!("../tests/tools.js"))
+            .replace(
+                "@ROOT@",
+                &serde_json::to_string(&env::var("HOME").unwrap()).unwrap(),
+            );
         // Exit the isolated harness on the same thread that initialized Qt.
         std::process::exit(super::bridge::ffi::run(
             offline,
@@ -148,11 +151,11 @@ show_on_home = true
         )
         .unwrap();
         fs::create_dir_all(dir.join("characters/v1")).unwrap();
-        fs::write(
-            dir.join("characters/v1/42.json"),
-            include_bytes!("../tests/profile.json"),
-        )
-        .unwrap();
+        // A profile that was just saved is not asked for again.
+        let mut profile: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../tests/profile.json")).unwrap();
+        profile["updated"] = UNIX_EPOCH.elapsed().unwrap().as_secs().into();
+        fs::write(dir.join("characters/v1/42.json"), profile.to_string()).unwrap();
     }
     fs::write(
         home.join("art.png"),
@@ -195,6 +198,10 @@ printf ok > "$HOME/installer"
                 .replace("close_on_game_start = true", "close_on_game_start = false"),
         )
         .unwrap();
+    }
+    if !live {
+        // Nothing listens there. Only the ignored scenario may reach the internet.
+        child.env("HTTPS_PROXY", "http://127.0.0.1:9");
     }
     if env::var_os("AETHERGATE_TEST_PLATFORM").is_none() {
         child.env("QT_QUICK_BACKEND", "software");
@@ -271,16 +278,19 @@ printf ok > "$HOME/installer"
     assert!(!settings.contains("fixture") && !settings.contains("123456"));
 }
 
+fn script(path: std::path::PathBuf, body: &str) {
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+const PATCH_NOTES: &str = r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#;
+
 /// The free trial is installed while the full game is selected, XLM lacks hook support,
 /// and the first headline request fails. The stub answers for the public services.
 fn steam_fixture(home: &std::path::Path, config: &std::path::Path) {
-    let script = |name: &str, body: &str| {
-        fs::write(home.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(home.join(name), fs::Permissions::from_mode(0o700)).unwrap();
-    };
-    script("steam", "exit 0");
+    script(home.join("steam"), "exit 0");
     script(
-        "curl",
+        home.join("curl"),
         r#"case "$*" in *frontier.ffxiv.com/news/headline.json*) ;; *) exit 22 ;; esac
 if [ ! -e "$HOME/first-request" ]; then : > "$HOME/first-request"; exit 22; fi
 printf '%s' '{"news":[{"id":"1111111111111111111111111111111111111111","title":"Recovered headline"}]}'"#,
@@ -306,11 +316,7 @@ printf '%s' '{"news":[{"id":"1111111111111111111111111111111111111111","title":"
     for file in ["xlm", "xlm.sh"] {
         fs::write(xlm.join(file), "# No pre-launch hooks").unwrap();
     }
-    fs::write(
-        config.join("news/patches.html"),
-        r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#,
-    )
-    .unwrap();
+    fs::write(config.join("news/patches.html"), PATCH_NOTES).unwrap();
     fs::write(
         config.join("config.toml"),
         "edition = \"Steam\"\nautomatic_update_checks = false\n",

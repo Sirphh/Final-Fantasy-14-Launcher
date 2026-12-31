@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtQuick.Window
 import Aethergate.Native 1.0
@@ -8,14 +7,17 @@ import Aethergate.Native 1.0
 ApplicationWindow {
     id: window
     readonly property alias currentPage: page.item
-    readonly property alias shell: shellLayout
+    readonly property alias shell: stage
     title: "Aethergate · FINAL FANTASY XIV Launcher"
     visible: true
-    minimumWidth: 620
-    minimumHeight: 440
-    width: Math.min(1280, Screen.desktopAvailableWidth * 0.94)
-    height: Math.min(800, Screen.desktopAvailableHeight * 0.9)
+    // The header doubles as the title bar on Linux.
+    flags: App.linux ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
+    minimumWidth: 760
+    minimumHeight: 470
+    width: Math.max(minimumWidth, Math.min(1280, Screen.desktopAvailableWidth * 0.96))
+    height: Math.max(minimumHeight, Math.min(800, Screen.desktopAvailableHeight * 0.92))
     color: App.theme.canvas
+    font.family: App.sans
     palette.window: App.theme.canvas
     palette.text: App.theme.ink
     palette.windowText: App.theme.ink
@@ -38,24 +40,30 @@ ApplicationWindow {
         raise()
         requestActivate()
     }
-    readonly property bool rail: !App.wizard && (width >= 920 || (App.page === "Home" && width >= App.homeRailWidth))
-    readonly property bool prompt: !!App.state.play.prompt || signOut.visible
+    readonly property bool rail: !App.wizard && !App.home && App.page !== "Character"
+    readonly property bool leftRail: App.page === "Home" && App.draft !== 2
+    readonly property bool prompt: !!App.state.play.prompt || App.askSignOut
+    // Home and the launch panel take turns showing the sign-in form.
+    readonly property Item slot: rail ? panel.slot : (page.item as Home)?.slot ?? null
     onClosing: event => {
         if (!allowClose) {
             event.accepted = false
             App.send("requestClose")
         }
     }
+    Binding { target: App; property: "window"; value: Qt.size(window.width, window.height) }
     Connections {
         target: Backend
         function onEffect(action, value) {
             switch (action) {
             case "navigate": App.go(value); break
+            // The Character page has no room for the sign-in form.
+            case "signIn": if (App.page === "Character") App.page = "Home"; break
             case "minimize": window.showMinimized(); break
             case "restore": window.restore(); break
             case "close": window.allowClose = true; window.close(); break
             case "exit": Qt.exit(Number(value)); break
-            case "copied": copied.restart(); break
+            case "copied": App.reported = true; copied.restart(); break
             }
         }
     }
@@ -66,7 +74,6 @@ ApplicationWindow {
             if (folder) folders.open()
             else files.open()
         }
-        function onSignOut() { signOut.open() }
     }
     FileDialog {
         id: files
@@ -82,107 +89,56 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !window.prompt && (App.wizard || App.page !== "Character")
         onActivated: {
-            if (App.wizard) App.send("setup.dismiss")
+            if (App.menu) menu.close()
+            else if ((page.item as Character)?.back()) return
             else if (App.state.cancel) App.send("cancel")
+            else if (App.askSignOut) App.askSignOut = false
+            else if (App.wizard) App.send("setup.dismiss")
             else App.go("Home")
         }
     }
     Shortcut { sequence: "Ctrl+,"; enabled: !window.prompt; onActivated: App.go("Settings") }
     Shortcut { sequence: "Ctrl+Return"; enabled: !window.prompt && !App.wizard && !App.blocked; onActivated: App.send("play") }
     Shortcut { sequence: "Ctrl+Q"; onActivated: window.close() }
-    Timer { id: copied; interval: 2800 }
+    Timer { id: copied; interval: 3000; onTriggered: App.reported = false }
 
-    ColumnLayout {
-        id: shellLayout
-        anchors.fill: parent
-        spacing: 0
-        Header { Layout.fillWidth: true; enabled: !window.prompt }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 0
-            spacing: 0
-            Loader {
-                id: page
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumWidth: 0
-                Layout.minimumHeight: 0
-                focus: true
-                source: (App.wizard ? "Wizard" : App.page === "Patches" ? "News" : App.page === "GameSettings" ? "Settings" : App.page) + ".qml"
-                onLoaded: enter.restart()
-                NumberAnimation {
-                    id: enter
-                    target: page
-                    property: "opacity"
-                    from: 0.55
-                    to: 1
-                    duration: 145
-                }
-            }
-            Rectangle { visible: window.rail; Layout.fillHeight: true; implicitWidth: 1; color: App.theme.rule }
-            LaunchPanel {
-                visible: window.rail
-                Layout.preferredWidth: Math.min(360, Math.max(262, window.width * 0.25))
-                Layout.fillHeight: true
-                Layout.minimumHeight: 0
-            }
+    // The interface size setting scales everything in the window. Pages lay out
+    // in the room that is left at that size.
+    Item {
+        id: stage
+        width: App.frame.width
+        height: App.frame.height
+        scale: App.zoom
+        transformOrigin: Item.TopLeft
+
+        Backdrop { width: parent.width; visible: !App.wizard }
+        Header { id: header; width: parent.width; visible: !App.wizard; z: 1 }
+        DraftPicker { id: drafts; y: header.height; width: parent.width; visible: App.state.drafts && !App.wizard }
+        Loader {
+            id: page
+            readonly property real start: header.height + (drafts.visible ? drafts.height : 0)
+            x: !window.rail ? 0 : App.frame.padding + (window.leftRail ? App.frame.rail + App.frame.gap : 0)
+            y: App.wizard ? 0 : start
+            width: window.rail ? App.frame.content : parent.width
+            height: parent.height - y
+            focus: true
+            source: (App.wizard ? "Wizard" : App.page === "GameSettings" ? "Settings" : App.page === "Home" && App.draft ? "Drafts" : App.page) + ".qml"
         }
-        CompactPlay { Layout.fillWidth: true; visible: !App.wizard && !window.rail }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: Math.max(34, feedback.implicitHeight + 12)
-            color: App.error ? App.theme.alertFill : App.theme.surface
-            Rectangle { width: parent.width; height: 1; color: App.theme.rule }
-            RowLayout {
-                id: feedback
-                anchors.centerIn: parent
-                width: parent.width - 36
-                spacing: 10
-                Rectangle {
-                    color: App.error ? App.theme.alert : App.offline ? App.theme.caution : App.theme.online
-                    implicitWidth: 7; implicitHeight: 7; radius: 4
-                }
-                LabelText {
-                    size: 12
-                    muted: true
-                    text: App.offline ? "Offline" : "English (NA)"
-                }
-                LabelText {
-                    Layout.fillWidth: true
-                    size: 13
-                    color: App.error ? App.theme.alert : App.theme.muted
-                    text: copied.running ? "Launch report copied" : App.state.closing ? "Finishing changes…" :
-                        App.message || (App.state.saving ? "Saving…" : App.state.stage)
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 4
-                    elide: Text.ElideRight
-                }
-                ActionButton {
-                    visible: App.error || App.state.retry
-                    quiet: true
-                    text: "Copy report"
-                    padding: 3
-                    onClicked: App.send("report")
-                }
-                ActionButton {
-                    quiet: true
-                    padding: 3
-                    text: "Activity"
-                    visible: !App.wizard
-                    onClicked: App.go("Activity")
-                }
-                LabelText {
-                    visible: window.width > 800
-                    muted: true
-                    size: 12
-                    text: "v" + App.updates.version
-                }
-            }
+        LaunchPanel {
+            id: panel
+            visible: window.rail
+            x: window.leftRail ? App.frame.padding : parent.width - App.frame.padding - width
+            y: page.start
+            width: App.frame.rail
+            height: parent.height - y
         }
+        Item {
+            visible: false
+            SignIn { parent: window.slot ?? stage; visible: !!prompt && !!window.slot; width: window.slot?.width ?? 0 }
+        }
+        SelectorMenu { id: menu; anchors.fill: parent; z: 2 }
+        Hint { anchors.fill: parent; z: 3 }
     }
-    SignIn { }
-    SignOut { id: signOut }
+    ResizeGrips { anchors.fill: parent }
 }
