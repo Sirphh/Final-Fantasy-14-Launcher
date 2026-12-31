@@ -71,6 +71,33 @@ fn empty_and_relative_config_homes_fall_back_to_the_home_directory() {
     }
 }
 
+/// Not every filesystem can sync a folder. By then the settings are already in place, and
+/// reporting a failure would make each later save look like a conflict.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_synced_does_not_fail_a_finished_save() {
+    isolated(
+        "a_folder_that_cannot_be_synced_does_not_fail_a_finished_save",
+        |root| {
+            let folder = root.join("config/ffxiv-native-launcher");
+            fs::create_dir(&folder).unwrap();
+            // Files can be created and renamed here, but the folder cannot be opened.
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+            let first = LauncherConfig::default();
+            let second = LauncherConfig {
+                steam_trial: true,
+                ..first.clone()
+            };
+            let saves = [first.save_setup(None), second.save_setup(Some(&first))];
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+            for save in saves {
+                save.unwrap();
+            }
+            assert_eq!(LauncherConfig::try_load().unwrap(), second);
+        },
+    );
+}
+
 /// Both launchers can be open at once. A save must either build on the latest settings
 /// or be refused, so no process can drop a change made by another.
 #[test]

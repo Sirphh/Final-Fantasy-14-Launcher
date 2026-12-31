@@ -338,8 +338,10 @@ impl LauncherConfig {
             });
         let _ = fs::remove_file(tmp);
         publish?;
+        // The settings are in place now. This only makes the rename itself outlast a power
+        // cut, and not every filesystem can do it, so it never fails the save.
         #[cfg(unix)]
-        fs::File::open(parent)?.sync_all()?;
+        let _ = fs::File::open(parent).and_then(|folder| folder.sync_all());
         Ok(())
     }
 
