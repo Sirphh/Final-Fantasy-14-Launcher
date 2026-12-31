@@ -115,6 +115,7 @@ Item {
                 model: menu.options
                 MenuEntry {
                     width: rows.width
+                    font.family: menu.trigger?.font.family ?? App.sans
                     chosen: menu.chosen(modelData)
                     onPicked: menu.choose(modelData)
                     onStepped: backwards => menu.step(index, backwards)

@@ -159,6 +159,7 @@ Main {
                 break
             case 21:
                 if (!win.button("Square Enix Windows")) return
+                if (win.button("Square Enix Windows").font.family !== App.homeSans) { Qt.exit(9); return }
                 // A press outside only closes the menu when nothing is below it.
                 player.mouseClick(win.shell, 20, win.shell.height - 20)
                 break

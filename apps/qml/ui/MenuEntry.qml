@@ -7,6 +7,7 @@ Column {
     required property var modelData
     property bool chosen: false
     readonly property alias button: option
+    property alias font: option.font
     signal picked()
     signal stepped(bool backwards)
     signal dismissed()

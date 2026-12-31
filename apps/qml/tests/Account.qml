@@ -80,19 +80,21 @@ Main {
             case 10: {
                 const stay = win.find("stay")
                 if (!stay) return
-                if (stay.selected) { Qt.exit(9); return }
+                if (stay.selected || win.find("username").font.family !== App.sans) { Qt.exit(9); return }
                 stay.clicked()
                 win.find("username").text = "fixture-user"
                 win.find("secret").text = "fixture-password"
                 App.go("Home")
                 break
             }
-            case 11:
-                // The form moves along with what was typed.
+            case 11: {
+                // The form moves along with what was typed, and takes on Home's typeface.
                 if (!win.currentPage || win.rail) return
-                if (win.find("username")?.text !== "fixture-user" || !win.find("stay")?.selected) { Qt.exit(10); return }
+                const username = win.find("username")
+                if (username?.text !== "fixture-user" || username.font.family !== App.homeSans || !win.find("stay")?.selected) { Qt.exit(10); return }
                 win.find("submit").clicked()
                 break
+            }
             case 12:
                 if (!App.state.running) return
                 App.go("Settings")

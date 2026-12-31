@@ -135,7 +135,14 @@ ApplicationWindow {
         }
         Item {
             visible: false
-            SignIn { parent: window.slot ?? stage; visible: !!prompt && !!window.slot; width: window.slot?.width ?? 0 }
+            // As a control it passes on the typeface of its place, which differs on Home.
+            Control {
+                parent: window.slot ?? stage
+                visible: !!App.state.play.prompt && !!window.slot
+                width: window.slot?.width ?? 0
+                implicitHeight: implicitContentHeight
+                contentItem: SignIn { }
+            }
         }
         SelectorMenu { id: menu; anchors.fill: parent; z: 2 }
         Hint { anchors.fill: parent; z: 3 }
