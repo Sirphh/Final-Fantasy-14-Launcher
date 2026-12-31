@@ -207,10 +207,10 @@ Item {
             Layout.fillWidth: true
             GridLayout {
                 id: facts
-                // As many next to each other as fit without wrapping their text.
+                // As many next to each other as fit in the card without wrapping their text.
                 readonly property real pair: fields.implicitWidth + status.implicitWidth + 2 * columnSpacing
-                readonly property bool level: pair + actions.implicitWidth + 2 * columnSpacing <= width
-                columns: level ? 5 : pair <= width ? 3 : 1
+                readonly property bool level: pair + actions.implicitWidth + 2 * columnSpacing <= parent.width
+                columns: level ? 5 : pair <= parent.width ? 3 : 1
                 columnSpacing: 12
                 rowSpacing: 12
                 ColumnLayout {

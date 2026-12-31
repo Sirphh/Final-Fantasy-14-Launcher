@@ -80,6 +80,11 @@ fn every_page_at_every_size() {
 }
 
 #[test]
+fn resized_pages() {
+    scenario("resized_pages", include_str!("../tests/Resize.qml"), true);
+}
+
+#[test]
 fn controls_and_menus() {
     scenario(
         "controls_and_menus",
@@ -107,7 +112,10 @@ fn scenario(name: &str, script: &str, saved: bool) {
     let live = name == "live_public_content";
     let steam = name == "steam_setup_and_news_recovery";
     // These scenarios need Worlds, which are never saved.
-    let content = matches!(name, "every_page_at_every_size" | "controls_and_menus");
+    let content = matches!(
+        name,
+        "every_page_at_every_size" | "controls_and_menus" | "resized_pages"
+    );
     let offline = !live && !steam && !content;
     if env::var_os("AETHERGATE_TEST_CHILD").is_some() {
         cxx_qt::init_crate!(aethergate_qml);

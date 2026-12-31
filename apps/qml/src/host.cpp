@@ -4,10 +4,13 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QLibraryInfo>
 #include <QQmlApplicationEngine>
 #include <QQuickImageProvider>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QTimer>
+#include <QVersionNumber>
 
 namespace {
 class Artwork final : public QQuickImageProvider {
@@ -20,6 +23,19 @@ public:
         return image;
     }
 };
+
+/// Before version 6.5.3, Qt forgets a change inside a layout that already waits to be
+/// arranged, and the layouts in it keep places that no longer fit. New pages and
+/// resized ones run into that. Arranging them all once more takes well under 1 ms.
+void arrange(QQuickItem *item) {
+    if (item->inherits("QQuickLayout"))
+        item->ensurePolished();
+    const auto children = item->childItems();
+    for (auto *child : children) {
+        if (child->isVisible())
+            arrange(child);
+    }
+}
 }
 
 void copyReport(const QString &text) {
@@ -46,8 +62,12 @@ int run(bool offline, bool drafts, const QString &root) {
     engine.addImageProvider("artwork", new Artwork);
     QObject::connect(&backend, &Backend::ready, &engine, [&] {
         engine.loadData(root.toUtf8(), QUrl("qrc:/ui/Entry.qml"));
-        if (engine.rootObjects().isEmpty())
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        if (!window)
             app.exit(1);
+        else if (QLibraryInfo::version() < QVersionNumber(6, 5, 3))
+            // Qt sends this before each frame, once it has arranged what it knows of.
+            QObject::connect(window, &QQuickWindow::afterAnimating, window, [window] { arrange(window->contentItem()); });
     }, Qt::QueuedConnection);
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &backend, &Backend::tick);
