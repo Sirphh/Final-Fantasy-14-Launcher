@@ -14,9 +14,14 @@ Main {
     TestCase { id: player; when: false }
     /// Whether the page has come to rest since the last turn of the wheel.
     function still() {
-        const last = place
         place = currentPage.view.contentY
-        return !wheel.steps && place === last && place > 0
+        // The animation, and the timer that shows the scroll bar while the page moves.
+        const parts = Array.from(currentPage.wheel.resources).filter(part => part.running !== undefined)
+        if (parts.length !== 2) {
+            console.error("The wheel has", parts.length, "parts to wait for")
+            Qt.exit(11)
+        }
+        return !wheel.steps && !parts.some(part => part.running) && place > 0
     }
     // Turns the wheel quickly.
     Timer {
