@@ -32,6 +32,16 @@ fn close_after_game_started() {
     );
 }
 
+/// The companion can't remove an account, so the launcher has to remember to ask.
+#[test]
+fn close_while_signing_out() {
+    scenario(
+        "close_while_signing_out",
+        include_str!("../tests/SignOut.qml"),
+        true,
+    );
+}
+
 #[test]
 fn cancel_and_retry_externally() {
     scenario(

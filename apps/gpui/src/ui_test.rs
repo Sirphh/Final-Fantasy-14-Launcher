@@ -252,19 +252,23 @@ fn cancel_and_retry_externally() {
     });
 }
 
-/// The companion can't remove an account, so the launcher has to remember to ask.
 #[test]
 fn close_while_signing_out() {
     isolated("close_while_signing_out", |home| {
         let mut ui = Ui::open(companion(home));
-        ui.change(|s, cx| s.request_sign_out(cx));
-        ui.click("confirm-sign-out");
-        assert!(ui.change(|s, _| s.sign_out == Some(SignOut::Working)));
-        assert!(!ui.cx.simulate_close());
-        ui.until("nothing is left to save", |s| !s.settings.writing());
-        let saved = fs::read_to_string(home.join("ffxiv-native-launcher/config.toml")).unwrap();
-        assert!(saved.contains("ask_for_account = true"), "{saved}");
-        assert!(ui.cx.simulate_close());
+        // The first companion can't remove an account, so the launcher has to remember to
+        // ask for one, and to tell the player before the window closes.
+        for removed in [false, true] {
+            ui.change(|s, cx| s.request_sign_out(cx));
+            ui.click("confirm-sign-out");
+            assert!(ui.change(|s, _| s.sign_out == Some(SignOut::Working)));
+            assert!(!ui.cx.simulate_close());
+            ui.until("nothing is left to save", |s| !s.settings.writing());
+            let settings = home.join("ffxiv-native-launcher/config.toml");
+            let saved = fs::read_to_string(settings).unwrap();
+            assert_eq!(saved.contains("ask_for_account = true"), !removed);
+            assert!(ui.change(|s, _| s.alert != removed && s.settings.closing == removed));
+        }
     });
 }
 

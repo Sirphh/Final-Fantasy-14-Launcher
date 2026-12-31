@@ -271,7 +271,10 @@ impl Model {
             self.last_stage = stage;
             self.record(stage);
         }
-        let safe = !self.writing() && !self.setup_busy() && !self.updates.installing();
+        let safe = !self.writing()
+            && !self.setup_busy()
+            && !self.updates.installing()
+            && !self.play.signing_out;
         if let Some(closing) = self.closing
             && safe
         {

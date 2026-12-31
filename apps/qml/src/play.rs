@@ -20,7 +20,7 @@ pub(super) struct Play {
     #[cfg(unix)]
     generation: u64,
     pub(super) integrated: bool,
-    signing_out: bool,
+    pub(super) signing_out: bool,
     prompt: Option<Prompt>,
     progress: Option<DownloadProgress>,
 }
@@ -311,7 +311,10 @@ impl Model {
                 if m.cfg.ask_for_account == ask {
                     report(m);
                 } else {
+                    // A window that is closing waits for this one change.
+                    let closing = m.closing.take();
                     m.edit(move |cfg| cfg.ask_for_account = ask, report);
+                    m.closing = closing;
                 }
             },
         );

@@ -893,7 +893,8 @@ impl Launcher {
                 } else {
                     s.set_cfg_then(move |cfg| cfg.ask_for_account = ask, None, report, cx);
                 }
-                s.finish_write(true, cx);
+                // The window stays if the companion still has the password.
+                s.finish_write(!ask, cx);
             });
         })
         .detach();

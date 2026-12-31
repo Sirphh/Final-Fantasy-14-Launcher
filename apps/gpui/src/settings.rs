@@ -23,7 +23,7 @@ pub(super) struct Settings {
     edits: async_channel::Sender<Edit>,
     has_config: bool,
     pending: usize,
-    closing: bool,
+    pub(super) closing: bool,
     reopening: bool,
 }
 
