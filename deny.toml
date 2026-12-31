@@ -1,0 +1,44 @@
+# Rules for the crates in Cargo.lock. The workflow audit.yml applies them each week and whenever
+# the lockfile changes. Run the same check locally with `cargo deny check`.
+
+[graph]
+all-features = true
+# The platforms with a package. GPUI brings many more crates for macOS and the web.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+[advisories]
+yanked = "deny"
+# Reports a vulnerability in any crate, but a missing maintainer only for our direct dependencies.
+# GPUI 0.2.2 needs several abandoned crates, and only a newer GPUI can replace them.
+unmaintained = "workspace"
+unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2026-0183", reason = "GPUI's test support only creates repositories with git2. No release contains it." },
+    { id = "RUSTSEC-2026-0184", reason = "As above. GPUI 0.2.2 needs git2 0.20." },
+    { id = "RUSTSEC-2026-0706", reason = "As above." },
+]
+
+[licenses]
+# Licenses that allow a program under the MIT license. Notably absent is the GPL, which some crates
+# from GPUI's repository use.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

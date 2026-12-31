@@ -75,6 +75,7 @@ docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/packages:ro" debian:12-slim \
 | **CI** | `lint`, `core`, `gpui`, `qml` with Qt 6.4 and with Fedora's current Qt, and `windows`. Each runs independently. The core and GPUI runners have no Qt. Run a suite locally with `.github/scripts/check.sh {lint\|core\|gpui\|qml}`. |
 | **Linux release packages** | Builds each interface in its own container, packages them together and verifies every format on each supported system. Runs on demand and for pull requests that touch packaging. |
 | **Windows release executable** | Builds or checks the executable. |
+| **Dependency audit** | Checks `Cargo.lock` against [deny.toml](../deny.toml) each week and when either file changes: known vulnerabilities, withdrawn versions, licenses and sources. It is separate, so a new advisory never stops a release. Run it locally with `cargo deny check`. |
 | **Publish Release** | Runs the suites and both package builds from one candidate commit, assembles them, and publishes only if this is not a dry run. |
 
 **Publish Release** lists the commits since the last release under the notes you enter. If your notes have `###` sections of their own, they replace that list.
