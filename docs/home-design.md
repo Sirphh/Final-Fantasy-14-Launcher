@@ -1,6 +1,14 @@
 # Home screen design
 
-Sizes and colors of the Home screen, for building the same screen in the Qt/QML frontend. The GPUI version is in `apps/gpui/src/ui/home.rs`, `header.rs`, `news.rs` and `launch.rs`, with the pictures in `apps/gpui/src/artwork.rs` and the colors in `apps/gpui/src/theme.rs`. The header is the same on every page. The last two sections cover what the other pages do with the artwork, and the News and Settings pages.
+Sizes and colors of the Home screen, which are the same in both interfaces. The header is the same on every page. The last two sections cover what the other pages do with the artwork, and the News and Settings pages.
+
+| | GPUI, in `apps/gpui/src` | Qt, in `apps/qml/ui` |
+| --- | --- | --- |
+| Header and Home | `ui/header.rs`, `ui/home.rs`, `ui/news.rs`, `ui/launch.rs` | `Header.qml`, `Home.qml`, `HomeTitle.qml`, `NewsPanel.qml`, `EventTile.qml`, `LaunchBlock.qml` |
+| Formulas | `ui/home.rs` | `Geometry.qml` |
+| Artwork | `artwork.rs` | `Backdrop.qml` |
+| Colors | `theme.rs` | `Themes.qml` |
+| Interface size | `zoom.rs` | `Main.qml`, `SizeBar.qml` |
 
 | Full window, 1280 × 800 | Half screen, 960 × 1080 |
 | --- | --- |
@@ -111,7 +119,7 @@ Roboto for all interface text and Noto Serif for "Aethergate", the title and the
 - The regular label sets a tab's width. The bold one is centered in the same space, so the tabs never move.
 - The caret is a filled triangle about 4 wide and 3 high in a 12 box.
 - The account menu is 228 wide, opens 4 below its button and lines up with the button's right edge. Below a line it has **Sign out…**, if integrated sign-in is on, and **Mog Station**.
-- Dragging empty header space moves the window. A double click maximizes or restores it and a right click opens the window menu.
+- Dragging empty header space moves the window. A double click maximizes or restores it. In GPUI a right click opens the window menu, which Qt has no function for.
 - Show the window buttons only where Aethergate draws its own title bar. Windows uses the system's.
 
 ## Expansion title

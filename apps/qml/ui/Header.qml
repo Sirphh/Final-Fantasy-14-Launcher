@@ -1,112 +1,154 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
-Rectangle {
+// The wordmarks over the tabs, with the account menu and the window buttons in
+// the corner. Its sizes are those of the mockups.
+Control {
     id: header
-    implicitHeight: width >= 920 ? 70 : 56
-    color: "#0b111f"
-    readonly property bool small: width < 840
-    Image {
-        anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        clip: true
-        source: "qrc:/art/crystarium.jpg"
-        opacity: 0.4
-        asynchronous: true
-    }
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: "#ff0b111e" }
-            GradientStop { position: 0.57; color: "#bc101a29" }
-            GradientStop { position: 1; color: "#56161d2e" }
-        }
-    }
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: header.small ? 10 : 24
-        anchors.rightMargin: header.small ? 10 : 24
-        spacing: header.small ? 2 : 10
-        Image {
-            Layout.preferredWidth: 34
-            Layout.preferredHeight: 38
-            fillMode: Image.PreserveAspectFit
-            source: "qrc:/art/crystal.png"
-        }
-        LabelText {
-            text: "Aethergate"
-            font.family: "serif"
-            size: 23
-            color: "white"
-            visible: !header.small || App.wizard
-            Layout.rightMargin: 20
-        }
-        Repeater {
-            model: App.wizard ? [] : [["Home","Home"],["News","News"],["Patches","Patch Notes"],["Worlds","Worlds"],["Character","Character"],["Settings","Settings"]]
-            PressButton {
-                id: tab
-                required property var modelData
-                property bool chosen: App.page === modelData[0] || (modelData[0] === "Settings" && ["Manage","GameSettings","Activity"].includes(App.page))
-                objectName: "nav" + modelData[0]
-                enabled: !(App.state.play.active && modelData[0] === "Character")
-                Layout.fillHeight: true
-                Layout.preferredWidth: label.implicitWidth + (header.small ? 17 : 24)
-                hoverEnabled: true
-                text: modelData[1]
-                onClicked: App.go(modelData[0])
-                contentItem: LabelText {
-                    id: label
-                    text: tab.text
-                    font.weight: tab.chosen ? Font.DemiBold : Font.Medium
-                    size: header.small ? 13 : 15
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    color: tab.chosen ? "white" : "#d5dfec"
-                    opacity: tab.enabled ? 1 : 0.45
+    readonly property real unit: App.frame.scale
+    readonly property real density: App.zoom * unit
+    // The wordmarks give way to the account menu in the narrowest windows.
+    readonly property real brand: App.frame.width < 820 ? 0.76 : 1
+    readonly property var tabs: [["Home", "Home"], ["News", "News"], ["Patches", "Patch Notes"], ["Worlds", "Worlds"], ["Character", "Character"], ["Settings", "Settings"]]
+    implicitHeight: App.frame.header
+    padding: 0
+    font.family: App.homeSans
+    contentItem: Zoomed {
+        factor: header.unit
+        Item {
+            anchors.fill: parent
+            DragArea { anchors.fill: parent }
+            Item {
+                id: brand
+                x: 32
+                y: 16
+                scale: header.brand
+                transformOrigin: Item.Left
+                // The wordmarks shrink towards the middle of their own line.
+                width: 440
+                height: 66
+                Image {
+                    width: 232
+                    height: 72.5
+                    source: "qrc:/art/logo.png"
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
                 }
-                background: Rectangle {
-                    color: tab.hovered || tab.visualFocus ? "#22ffffff" : "transparent"
-                    border.width: tab.visualFocus ? 1 : 0
-                    border.color: "#aaceff"
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        height: 3
-                        color: App.cfg.theme === "Light" ? "#ffe5aa" : App.theme.accent
-                        width: tab.chosen ? parent.width : 0
-                        Behavior on width { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
-                    }
-                    Rectangle {
-                        visible: tab.modelData[0] === "Settings" && !!App.updates.release && App.updates.state !== "installed"
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: -10
-                        color: "#fec887"
-                        radius: 4; width: 7; height: 7
+                Rectangle {
+                    // A line between two pixels of the window would be soft.
+                    x: (App.frame.whole(32 + 254 * header.brand, header.unit) - 32) / header.brand
+                    y: 12
+                    width: 1 / (header.density * header.brand)
+                    height: 44
+                    color: "#38ffffff"
+                }
+                Image {
+                    x: 279.5
+                    y: 19.5
+                    width: 27
+                    height: 27
+                    source: "qrc:/art/crystal.png"
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                }
+                LabelText {
+                    x: 319
+                    y: 18
+                    text: "Aethergate"
+                    font.family: App.homeSerif
+                    size: 23
+                    line: 32
+                    color: "#f3f5fb"
+                }
+            }
+            Row {
+                x: 32
+                anchors.bottom: parent.bottom
+                Repeater {
+                    model: header.tabs
+                    PressButton {
+                        id: tab
+                        required property var modelData
+                        readonly property string page: modelData[0]
+                        readonly property bool chosen: App.page === page || (page === "Settings" && ["Manage", "GameSettings", "Activity"].includes(App.page))
+                        readonly property bool update: page === "Settings" && !!App.updates.release && App.updates.state !== "installed"
+                        objectName: "nav" + page
+                        text: modelData[1]
+                        enabled: !(App.state.play.active && page === "Character")
+                        padding: 0
+                        topPadding: 2
+                        leftPadding: 22
+                        rightPadding: 22
+                        height: 48
+                        density: header.density
+                        hoverFill: "#16ffffff"
+                        Accessible.role: Accessible.PageTab
+                        contentItem: Item {
+                            implicitWidth: regular.implicitWidth
+                            // The regular label sets the width, so the bold one
+                            // doesn't move the other tabs.
+                            LabelText {
+                                id: regular
+                                anchors.centerIn: parent
+                                visible: !tab.chosen
+                                text: tab.text
+                                size: 17
+                                color: tab.hovered ? "white" : "#d3d6e3"
+                            }
+                            LabelText {
+                                anchors.centerIn: parent
+                                visible: tab.chosen
+                                text: tab.text
+                                size: 17
+                                font.weight: Font.Bold
+                                color: "white"
+                            }
+                            Dot {
+                                visible: tab.update
+                                x: parent.width + 5
+                                y: parent.height / 2 - 12
+                                color: App.palettes.colors.Dark.caution
+                            }
+                        }
+                        Rectangle {
+                            parent: tab.background
+                            visible: tab.chosen
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 3
+                            color: App.light ? "#75c7ff" : App.theme.accent
+                        }
+                        onClicked: App.go(page)
                     }
                 }
             }
-        }
-        Item { Layout.fillWidth: true }
-        ActionButton {
-            visible: !App.wizard && header.width > 1010
-            text: App.cfg.edition === "Steam" ? "Steam   ▾" : "Square Enix   ▾"
-            enabled: App.canEdit
-            onClicked: account.open()
-            Menu {
-                id: account
-                y: parent.height
-                MenuItem { text: "Steam"; onTriggered: App.send("edition", "Steam") }
-                MenuItem { text: "Square Enix Windows"; onTriggered: App.send("edition", "Windows") }
-                MenuItem {
-                    visible: App.cfg.engine === "Integrated"
-                    enabled: !App.state.busy
-                    height: visible ? implicitHeight : 0
-                    text: "Sign out…"
-                    onTriggered: App.signOut()
+            Rectangle {
+                id: plate
+                readonly property real cell: App.frame.whole(44, header.unit)
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: App.frame.whole(16, header.unit)
+                width: corner.width
+                height: cell
+                radius: 8
+                color: Qt.alpha(App.scene, 0.78)
+                Row {
+                    id: corner
+                    Selector {
+                        objectName: "account"
+                        account: true
+                        height: plate.cell
+                        color: "white"
+                        density: header.density
+                    }
+                    WindowButtons {
+                        cell: plate.cell
+                        size: 23
+                        minimize: "M6.5 11.5h11"
+                        color: "#f3f5fb"
+                        density: header.density
+                    }
                 }
             }
         }

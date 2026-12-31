@@ -1,6 +1,6 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md). It is all on `main`. None of it has been released, and the workspace version is still `0.5.0`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md), which the Qt interface has followed since. Phases 1 to 7 are on `main`, and phase 8 is on its own branch. None of it has been released, and the workspace version is still `0.5.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
@@ -11,9 +11,10 @@
 | 4. Packaging | `ci/multi-frontend` at `f755b7c` | Independent CI jobs, one verified release, and separate AppImage, DEB and RPM packages. Phase 6 combined the packages. |
 | 5. Integration review | `test/multi-frontend` at `9e586b9` | Fixes and regression tests from a [review of the earlier phases](#integration-review). |
 | 6. One package | `test/multi-frontend` at `61e65dc` | Both interfaces in [one package](packaging.md), a choice between them in Settings, sign-out and saved logins. See the [new APIs](#interface-switch-and-saved-login) and [results](#one-package-and-sign-out). |
-| 7. New look | `new-ui` at `7ae7c82`, merged into `main` | A new Home, one header for all pages, slimmer News and Settings, and an interface size setting. Only GPUI has them so far. See the [merge and its results](#merge-with-the-new-look). |
+| 7. New look | `new-ui` at `7ae7c82`, merged into `main` | A new Home, one header for all pages, slimmer News and Settings, and an interface size setting, all in GPUI. See the [merge and its results](#merge-with-the-new-look). |
+| 8. New look in Qt | `feat/qml-new-look` | `aethergate-qml` has the same look, title bar and interface size. See the [results](#the-new-look-in-qt). |
 
-**Start here.** Work from `main`, which contains every phase. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `feat/qml-new-look`, which contains every phase, or from `main` once it is merged. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to [run the new workflows on GitHub](packaging.md#before-the-first-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
 - [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates, and the [interface switch and saved login](#interface-switch-and-saved-login).
@@ -43,7 +44,10 @@ One `Backend` QObject owns a Rust `Model`, which holds the shared controller, up
 | --- | --- |
 | [`main.rs`](../apps/qml/src/main.rs) | CLI, `Model`, command routing, session log and window effects. |
 | [`bridge.rs`](../apps/qml/src/bridge.rs) | CXX-Qt `Backend` QObject, the `Sender` used by workers, and publishing. |
-| [`host.cpp`](../apps/qml/src/host.cpp), `host.h` | Qt application, unrounded display scaling, Basic control style, asynchronous image provider, clipboard and the one-second tick. |
+| [`host.cpp`](../apps/qml/src/host.cpp), `host.h` | Qt application, unrounded display scaling, Basic control style, asynchronous image provider, clipboard and the one-second tick. On Qt 6.4 it also [arranges layouts once more](../apps/qml/README.md#working-with-qt-64) before each frame. |
+| [`paint.cpp`](../apps/qml/src/paint.cpp), `paint.h` | The `Picture` item, which crops a picture to its focus and rounds its corners. |
+| [`align.cpp`](../apps/qml/src/align.cpp), `align.h` | Moves outlines, icons and letters onto whole pixels of the screen before each frame. |
+| [`chooser.cpp`](../apps/qml/src/chooser.cpp), `chooser.h` | Asks the desktop portal for a file or folder. Without a portal, [`FilePicker.qml`](../apps/qml/ui/FilePicker.qml) opens the chooser that Qt draws. |
 | [`play.rs`](../apps/qml/src/play.rs) | Play, Steam retry, external fallback, companion prompts, patch progress and signing out. |
 | [`settings.rs`](../apps/qml/src/settings.rs) | Ordered queue of checked saves, path validation and custom artwork. |
 | [`setup.rs`](../apps/qml/src/setup.rs), `setup/linux.rs` | First-run wizard, companion approval, installation diagnostics and file checks. |
@@ -181,7 +185,7 @@ cargo test --locked -p aethergate-core live_ -- --ignored
 
 ### Qt Quick build
 
-QML additionally needs Qt 6 with Qt Base and Qt Declarative, a C++17 compiler and `qmake6`. It was tested with Qt 6.12.1 and CXX-Qt 0.10.0. The [Qt README](../apps/qml/README.md#build-and-run) lists runtime modules, SDK selection and Windows notes.
+QML additionally needs Qt 6 with Qt Base and Qt Declarative, a C++17 compiler and `qmake6`. It was tested with Qt 6.4.2 and 6.12.1 and CXX-Qt 0.10.0. The [Qt README](../apps/qml/README.md#build-and-run) lists runtime modules, SDK selection and Windows notes.
 
 ```sh
 cargo build --locked -p aethergate-qml
@@ -209,6 +213,38 @@ cargo tree --locked -p ffxiv-native-launcher -e normal,build | grep -c cxx-qt
 ```
 
 ### Recorded results
+
+#### The new look in Qt
+
+The Qt pages were rebuilt after the [design of the standard interface](home-design.md). These ran on x86-64 Linux on 2026-12-30.
+
+| Check | Result |
+| --- | --- |
+| `check.sh lint`, `core`, `gpui` and `qml`, workspace Clippy, core rustdoc and actionlint | Passed. actionlint reports the same informational note as before. |
+| `cargo test --locked` (core and GPUI) | **138 passed, 2 ignored** |
+| `cargo test --locked --no-default-features` | **119 passed, 2 ignored** |
+| `cargo test --locked -p aethergate-qml`, with Qt 6.4.2 and with 6.12.1 | **19 passed, 1 ignored** each |
+| `live_public_content` | Passed with 14 headlines, four regions and six patch notes |
+| Windows MSVC cross-target Clippy (core and GPUI) | Passed |
+| AppImage, DEB and RPM, with `verify-linux.sh` on Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 | Built and passed |
+| The packaged AppImage, which contains Qt 6.4.2, compared with GPUI | Apart from extras such as the Activity page, the pages match at 1280 × 800, 1243 × 1340 and 2510 × 1340, in three themes, and at 80% and 85% interface size. |
+| The packaged AppImage in an isolated Wayland session | Tried sign-in with a one-time password, a patch, the start of the game, signing out, setup, pinned Worlds, every menu and switching interfaces. The companion, Steam and the game were stand-ins. |
+| Moving, resizing, maximizing, minimizing and closing the window | Passed under Openbox on X11 with Qt 6.4.2 |
+| **Browse…** with GTK's desktop portal, with a portal that has no chooser, and without a session bus | A picture and a folder were chosen and saved, and Cancel changed nothing. Without a usable portal, Qt's own chooser opened. Tried on Wayland with Qt 6.4.2 and 6.12.1. On X11 the chooser stays above the launcher. |
+| Shortened or cut off texts, looked for once in all seven interface sizes and in windows from 760 to 2560 pixels wide | None in 13,264 combinations of page and size, and none in the menus, the sign-out question or setup |
+
+These defects came up along the way and are fixed.
+
+| Defect | Fix |
+| --- | --- |
+| The Qt update card showed fewer details than the standard one. | Show the same states, steps and commands. |
+| With Qt 6.4, buttons and texts could sit too low after a card or window changed its width. | Arrange the layouts once more before each frame. |
+| With Qt 6.4, a quick turn of the mouse wheel jumped to the end of the page. Pages also ran past their ends. | Every step moves the page 72 pixels, and it stops at both ends. |
+| With Qt 6.4, a scroll bar of Qt's own style left a gray mark at the edge of the window. | Build pages from Qt's template, which has no scroll bars. |
+| Letters had colored edges. Outlines, lines and small icons were blurred at most window sizes, and at every interface size below 100%. | Smooth letters in gray, and move everything with edges onto whole pixels before each frame. |
+| The sign-in form and the menus had the typeface of the other pages when they were on Home. | Take the typeface from the place they open in. |
+| About half of the World names lost their end when pinned to Home, and so did a few links and buttons at some sizes. | Never round the room for a text down. |
+| **Browse…** opened a chooser drawn by Qt, with white text on white in the AppImage, instead of the desktop's own. | Ask the desktop portal, like GPUI. Qt's chooser is for desktops without one and follows the theme. |
 
 #### Merge with the new look
 
@@ -370,7 +406,7 @@ The following additional release checks passed using temporary directories, a re
 
 ### Qt Quick verification
 
-Five UI scenarios run the real window against isolated fixtures. At the content of `543d24e` they passed offscreen, and on Wayland and X11 through XWayland at 125% scaling in virtual KWin with software OpenGL (Mesa llvmpipe).
+These scenarios run the real window against isolated fixtures, offscreen by default. At the content of `543d24e` the first five also passed on Wayland and X11 through XWayland at 125% scaling, in virtual KWin with software OpenGL (Mesa llvmpipe).
 
 | Test in [`ui_test.rs`](../apps/qml/src/ui_test.rs) | Coverage |
 | --- | --- |
@@ -380,17 +416,23 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 | `installer_and_preferences` | Wine installer paths, file checks, preference saves and closing during a write. |
 | `trial_setup_and_portrait_artwork` | Free Trial setup, its installer link and whole portrait artwork. |
 | `steam_setup_and_news_recovery` | News retry, Steam edition switch, latest patch link, companion guide and hook guidance. Added in the integration review. |
+| `sign_out_and_switch` | Signing out, the saved login and the way back to the standard interface. Added with the single package. |
+| `every_page_at_every_size` | Each page at five window sizes and two interface sizes. Nothing is missing, cut off, shortened or between pixels, there is one scroll bar, and Home's formulas fit every size. Added with the new look, like the next four. |
+| `pages_on_a_scaled_display` | The same pages at 85% interface size on a display with 125% scaling. |
+| `resized_pages` | A page that stays open while the window changes looks like one opened at that size. |
+| `controls_and_menus` | Menus, tooltips, the size bar, the mouse wheel, Qt's file chooser, the character page, a pinned world, slides and the window buttons, with the pointer and the keyboard. |
+| `layout_drafts` | The three alternative layouts of `--layout-drafts`. |
 
-[CLI tests](../apps/qml/tests/cli.rs) cover both Steam library entries, launch failures and the private bridge socket without a display. `live_public_content` last passed during the final parity work, before the closing layout edits. It received 14 headlines, four regions and six patch notes. It was not repeated for this handoff.
+[CLI tests](../apps/qml/tests/cli.rs) cover both Steam library entries, launch failures and the private bridge socket without a display.
 
 ## Known limitations
 
 - **The new workflows have not run on GitHub.** Their scripts and the Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
 - **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Qt's own `qml.exe` froze the same way with a small animated test window, so the fault is in that Wine and Qt setup, not in Aethergate's code. It does not show how the default renderer behaves on Windows, so check that on a real PC first. A native MSVC build is also untested.
 - **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
-- **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
+- **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, portal file choosers other than GTK's, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
-- **QML does not have the new look.** It keeps the saved `interface_size` and does not apply it. It also uses the desktop's own window frame rather than GPUI's title bar, and Qt cannot guarantee that every temporary credential string is erased from memory.
+- **Qt has two limits of its own.** It cannot guarantee that every temporary credential string is erased from memory. It also has no function for the window menu that GPUI opens with a right click on the title bar.
 - **GPUI 0.2.2 does not notice when an X11 server goes away.** The standard interface then keeps running at full CPU use until it is stopped. On Wayland it exits. `1e11bcb` does the same.
 - **Real systems still need verification for GPUI.** Cross-target linting does not exercise native Windows startup, resources, file dialogs, process tracking or launch routes. On Windows build with `cargo build --locked --release`. Run the [offline smoke script](../.github/scripts/test-windows.ps1) in a disposable PowerShell 7 session with `RUNNER_TEMP` set to a temporary directory. Pass `-Executable` with the absolute path to `target/release/ffxiv-native-launcher.exe`. Exercise Steam, Square Enix and XIVLauncher separately.
 - **The GPUI integration runs used stubs.** On disposable installations verify native Steam/XLM and Flatpak routes, Wine prefixes, the real keyring, sign-in and MFA, game patching, bridge transfer, game exit, close/minimize/restore and packaged AppImage replacement and rollback. The live download used a test target. Restricted process visibility can limit duplicate-game detection.
@@ -400,15 +442,14 @@ Five UI scenarios run the real window against isolated fixtures. At the content 
 ## Remaining work
 
 1. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-release-with-the-qt-interface).
-2. **Bring the new look to Qt.** [Home screen design](home-design.md) has the sizes, colors and interface size rules.
-3. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
-4. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
-5. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list. Settings offers the choice as soon as both programs are installed.
-6. **Check accessibility** with a screen reader.
+2. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
+3. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
+4. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list. Settings offers the choice as soon as both programs are installed.
+5. **Check accessibility** with a screen reader.
 
 ## Commit history
 
-The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. List the later phases with `git log --oneline 97a5cc8..61e65dc`, and the new look with `git log --oneline 1e11bcb..7ae7c82`.
+The first phase extracted the backend from `1e11bcb` onto `refactor/shared-core`. The second phase migrated GPUI on top of `8f32a1d`. The third added Qt Quick on top of `82736d7`. List the later phases with `git log --oneline 97a5cc8..61e65dc`, the new look with `git log --oneline 1e11bcb..7ae7c82`, and its Qt version with `git log --oneline 1b016fc.. -- apps/qml`.
 
 | Phase | Commit | Change |
 | --- | --- | --- |

@@ -142,7 +142,6 @@ bundle_qt() {
         platforms/libqwayland-egl.so
         platforms/libqwayland-generic.so
         platforms/libqxcb.so
-        platformthemes/libqxdgdesktopportal.so
         wayland-decoration-client/libbradient.so
         wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
         wayland-shell-integration/libxdg-shell.so

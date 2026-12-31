@@ -10,6 +10,7 @@ use aethergate_core::{
     lodestone::{self, Availability, DataCenter},
     worlds::WorldFeed,
 };
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 
 use crate::{
@@ -23,6 +24,7 @@ pub(crate) struct Content {
     displayed_age: Option<u64>,
     feed: bulletin::Feed,
     thumbnails: HashMap<String, Image>,
+    thumbnails_loading: bool,
     promotions: lodestone::Promotions<Image>,
     promotions_loading: bool,
     worlds: WorldFeed,
@@ -64,6 +66,7 @@ impl Model {
                     .thumbnails
                     .retain(|url, _| m.content.feed.stories.iter().any(|story| story.url == *url));
                 if let Some((revision, stories)) = batch {
+                    m.content.thumbnails_loading = true;
                     m.work(
                         move || {
                             lodestone::thumbnails(&stories)
@@ -73,6 +76,7 @@ impl Model {
                         },
                         move |m, images| {
                             if m.content.feed.is_current(revision) {
+                                m.content.thumbnails_loading = false;
                                 m.content.thumbnails = images;
                                 m.content.dirty = true;
                             }
@@ -168,9 +172,18 @@ impl Model {
             .stories
             .iter()
             .map(|s| {
+                let image = c.thumbnails.get(&s.url).map(Image::url);
+                let day = NaiveDate::parse_from_str(&s.date, "%Y-%m-%d").ok();
+                let date = |format| {
+                    day.map(|d| d.format(format).to_string())
+                        .unwrap_or_default()
+                };
                 json!({
                     "title": s.title, "category": s.category_label(), "url": s.url, "date": s.date,
-                    "image": c.thumbnails.get(&s.url).map(Image::url).unwrap_or_default(),
+                    "day": date("%b %-d"), "fullDate": date("%b %-d, %Y"),
+                    // Topics keep a place for their banners while those load.
+                    "banner": image.is_some() || c.thumbnails_loading && s.category == "Topics",
+                    "image": image.unwrap_or_default(),
                 })
             })
             .collect();
@@ -199,6 +212,7 @@ impl Model {
             "stories": stories, "newsNotice": c.news_notice(self.offline), "newsLoading": c.feed.loading,
             "newsFailed": c.feed.failed && !c.feed.loading && !self.offline,
             "features": features, "patches": patches, "patchNotice": c.patch_notice(self.offline),
+            "patchesSaved": c.promotions.cached,
             "promotionsLoading": c.promotions_loading, "archiveUrl": lodestone::PATCHES,
             "worldsUrl": lodestone::WORLDS, "worldsLoading": worlds.loading, "stale": worlds.failed,
             "worldNotice": c.world_notice(self.offline),
@@ -216,13 +230,11 @@ impl Content {
     fn news_notice(&self, offline: bool) -> &'static str {
         let empty = self.feed.stories.is_empty();
         match () {
-            _ if self.feed.loading && empty => "Loading headlines…",
-            _ if self.feed.loading => "Refreshing headlines…",
-            _ if offline && empty => "Offline · No saved headlines",
+            _ if offline && empty => "Offline mode · Lodestone news is paused.",
             _ if offline => "Offline · Saved headlines",
-            _ if self.feed.failed && empty => {
-                "Lodestone news is unavailable. Try refreshing later."
-            }
+            _ if self.feed.loading && empty => "Loading Lodestone news…",
+            _ if self.feed.loading => "Refreshing…",
+            _ if self.feed.failed && empty => "Lodestone news is unavailable.",
             _ if self.feed.failed => "Refresh failed · Saved headlines",
             _ => "",
         }
@@ -232,8 +244,8 @@ impl Content {
         let empty = self.promotions.patches.is_empty();
         match () {
             _ if self.promotions_loading => "Loading patch notes…",
-            _ if offline && empty => "Offline · No saved patch notes",
-            _ if empty => "The Lodestone patch archive is unavailable. Try refreshing later.",
+            _ if offline && empty => "Offline · No saved patch notes.",
+            _ if empty => "The Lodestone patch archive is unavailable.",
             _ if offline => "Offline · Saved patch notes",
             _ if self.promotions.cached => "Refresh failed · Saved patch notes",
             _ => "Latest patch series on the Lodestone",
@@ -241,43 +253,43 @@ impl Content {
     }
 
     fn world_notice(&self, offline: bool) -> &'static str {
+        let empty = self.worlds.regions.is_empty();
         match () {
-            _ if offline => "Offline · Live world status is paused",
-            _ if self.worlds.loading => "Checking the Lodestone…",
-            _ if self.worlds.failed && self.worlds.regions.is_empty() => {
-                "World status is unavailable."
-            }
-            _ if self.worlds.failed => "Last known status · Refresh failed",
-            _ => "The Lodestone · Refreshes every 3 minutes",
+            _ if offline => "Offline mode · live status is paused",
+            _ if self.worlds.loading => "Checking Lodestone…",
+            _ if self.worlds.failed && empty => "World status is currently unavailable",
+            _ if self.worlds.failed => "Last known · refresh failed",
+            _ if empty => "Waiting for Lodestone status",
+            _ => "The Lodestone · refreshes every 3 min",
         }
     }
 }
 
-fn pinned_status(worlds: &WorldFeed, pin: Option<&str>, offline: bool, now: Instant) -> String {
-    let Some(name) = pin else {
-        return String::new();
-    };
-    let Some(status) = worlds.status(name, offline, now) else {
-        return "Status unavailable".into();
-    };
-    let prefix = if status.last_known {
-        "Last known · "
-    } else {
-        ""
-    };
-    format!(
-        "{prefix}{} · checked {} min ago",
-        availability(status.availability),
-        status.minutes
-    )
+fn pinned_status(worlds: &WorldFeed, pin: Option<&str>, offline: bool, now: Instant) -> Value {
+    let status = pin.and_then(|name| worlds.status(name, offline, now));
+    let (label, color) = availability(
+        status
+            .as_ref()
+            .map_or(Availability::Unknown, |s| s.availability),
+    );
+    let checked = status.map(|status| {
+        let prefix = if status.last_known {
+            "Last known · "
+        } else {
+            ""
+        };
+        format!("{prefix}checked {} min ago", status.minutes)
+    });
+    json!({"status": label, "color": color, "checked": checked.unwrap_or_default()})
 }
 
-fn availability(status: Availability) -> &'static str {
+/// A label and the palette color that goes with it.
+fn availability(status: Availability) -> (&'static str, &'static str) {
     match status {
-        Availability::Online => "Online",
-        Availability::PartialMaintenance => "Partial maintenance",
-        Availability::Maintenance => "Maintenance",
-        Availability::Unknown => "Status unavailable",
+        Availability::Online => ("Online", "online"),
+        Availability::PartialMaintenance => ("Partial maintenance", "caution"),
+        Availability::Maintenance => ("Maintenance", "alert"),
+        Availability::Unknown => ("Status unavailable", "muted"),
     }
 }
 
@@ -302,20 +314,25 @@ fn center_view(center: &DataCenter) -> Value {
     } else {
         (format!("{online}/{count} online"), "caution")
     };
-    let worlds: Vec<_> = center.worlds.iter().map(|w| {
-        let color = match w.availability {
-            Availability::Online => "online",
-            Availability::PartialMaintenance => "caution",
-            Availability::Maintenance => "alert",
-            Availability::Unknown => "muted",
-        };
-        let creation = w.character_creation.map(|open| if open {
-            "New characters open"
-        } else {
-            "New characters restricted"
-        });
-        let details = [w.classification.as_deref(), creation].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        json!({"name": w.name, "status": availability(w.availability), "color": color, "details": details})
-    }).collect();
+    let worlds: Vec<_> = center
+        .worlds
+        .iter()
+        .map(|w| {
+            let (status, color) = availability(w.availability);
+            let creation = w.character_creation.map(|open| {
+                if open {
+                    "New characters open"
+                } else {
+                    "New characters restricted"
+                }
+            });
+            let details = [w.classification.as_deref(), creation]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            json!({"name": w.name, "status": status, "color": color, "details": details})
+        })
+        .collect();
     json!({"name": center.name, "summary": summary, "color": color, "worlds": worlds})
 }

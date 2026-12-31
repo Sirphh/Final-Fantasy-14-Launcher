@@ -80,6 +80,7 @@ impl Wizard {
         view["accountConfirmed"] = json!(state.account_confirmed);
         view["validating"] = json!(state.validating);
         view["installing"] = json!(installing);
+        view["notice"] = json!(self.notice);
         if let Some(approval) = &state.approval {
             view["approval"] = approval_view(approval);
         }
@@ -221,6 +222,7 @@ impl Model {
             return;
         }
         wizard.error.clear();
+        wizard.notice = "";
         let state = &mut wizard.linux;
         let cfg = &mut wizard.draft;
         if state.step == Step::Account {
@@ -392,7 +394,7 @@ impl Model {
                         if let Some(binary) = binary {
                             wizard.draft.companion_command = binary;
                         }
-                        model.status("Companion components installed and verified.", false);
+                        wizard.notice = "Companion components installed.";
                         model.scan_setup();
                     }
                     Err(error) => {

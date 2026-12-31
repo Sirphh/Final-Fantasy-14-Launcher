@@ -208,12 +208,14 @@ impl Model {
         };
         json!({
             "interface":c.interface,
+            "interfaceSize":interface_size(c.interface_size),
+            "smallestSize":LauncherConfig::SMALLEST_SIZE, "fullSize":LauncherConfig::FULL_SIZE,
             "theme":c.theme, "artwork":c.artwork, "rotate":c.rotate_artwork,
             "custom":self.settings.art.as_ref().map(images::Image::url).unwrap_or_default(),
             "artError":self.settings.art_error,
             "edition":c.edition, "engine": format!("{:?}",Engine::selected(c)),
             "askForAccount":c.ask_for_account,
-            "trial":c.trial(), "steamClient":c.steam_client,"appId":c.steam_app_id(),
+            "trial":c.trial(), "steamTrial":c.steam_trial, "steamClient":c.steam_client,"appId":c.steam_app_id(),
             "close":c.close_on_game_start,"minimize":c.minimize_on_game_start,"restore":c.restore_on_game_exit,
             "automatic":c.automatic_update_checks, "pinnedWorld":c.pinned_world.as_deref().unwrap_or_default(),
             "prefix":path(PathField::Prefix),"boot":path(PathField::Boot),
@@ -222,6 +224,10 @@ impl Model {
             "companionCommand":c.companion_command.to_string_lossy(),
         })
     }
+}
+
+fn interface_size(percent: u16) -> u16 {
+    percent.clamp(LauncherConfig::SMALLEST_SIZE, LauncherConfig::FULL_SIZE)
 }
 
 fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> {
@@ -236,6 +242,7 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
     };
     match key {
         "theme" => c.theme = serde_json::from_value(json!(v)).map_err(|_| invalid())?,
+        "interfaceSize" => c.interface_size = interface_size(v.parse().map_err(|_| invalid())?),
         "artwork" => {
             c.artwork = if v.is_empty() {
                 None
@@ -256,6 +263,15 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
             }
         }
         "trial" => c.set_trial(flag()?),
+        "steamTrial" => c.steam_trial = flag()?,
+        // The version menu picks an edition together with its account type.
+        "game" => {
+            let (edition, trial) = v.split_once('/').unwrap_or((v, ""));
+            preference(c, "edition", edition)?;
+            if !trial.is_empty() {
+                preference(c, "trial", trial)?;
+            }
+        }
         "askForAccount" => c.ask_for_account = flag()?,
         "engine" => match v {
             "Official" => Engine::Official,
@@ -297,5 +313,33 @@ mod tests {
         preference(&mut c, "wineCommand", "").unwrap();
         assert_eq!(c.wine_command, LauncherConfig::default().wine_command);
         assert!(preference(&mut c, "theme", "Unknown").is_err());
+    }
+
+    #[test]
+    fn the_version_menu_changes_edition_and_account_type_together() {
+        let mut c = LauncherConfig::default();
+        preference(&mut c, "game", "Steam/true").unwrap();
+        assert!(c.edition == Edition::Steam && c.steam_trial && !c.windows_trial);
+        preference(&mut c, "game", "Windows").unwrap();
+        assert!(c.edition == Edition::Windows && c.steam_trial && !c.windows_trial);
+        preference(&mut c, "game", "Windows/true").unwrap();
+        preference(&mut c, "game", "Steam/false").unwrap();
+        assert!(c.edition == Edition::Steam && !c.steam_trial && c.windows_trial);
+        assert!(preference(&mut c, "game", "Console/true").is_err());
+        assert!(preference(&mut c, "game", "Steam/maybe").is_err());
+    }
+
+    #[test]
+    fn the_interface_size_stays_within_its_bar() {
+        let mut c = LauncherConfig::default();
+        assert_eq!(c.interface_size, 100);
+        for (sent, saved) in [("85", 85), ("5", 70), ("400", 100)] {
+            preference(&mut c, "interfaceSize", sent).unwrap();
+            assert_eq!(c.interface_size, saved);
+        }
+        for invalid in ["", "-80", "80.5", "wide"] {
+            assert!(preference(&mut c, "interfaceSize", invalid).is_err());
+        }
+        assert_eq!(c.interface_size, 100);
     }
 }

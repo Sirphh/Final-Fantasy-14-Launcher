@@ -1,9 +1,18 @@
 {
-    "character": {"id":42,"name":"Test Profile","world":"Ragnarok","job":"Sage","level":90},
-    "updated":1700000000,
-    "details":[["Nameday","1st Sun"]],
+    "character": {"id":42,"name":"Test Profile","world":"Ragnarok [Chaos]","job":"Sage","level":90},
+    "title":"The Example",
+    "race":"Lalafell · Dunesfolk · ♂",
+    "company":"Maelstrom · Storm Captain",
+    "guild":"Example Company",
+    "details":[["Nameday","1st Sun"],["Guardian","Halone, the Fury"],["City-state","Limsa Lominsa"]],
     "crest":[],
-    "jobs":{"Public":[{"name":"Healer","jobs":[{"name":"Sage","level":90,"experience":[0,100]}]}]},
+    "jobs":{"Public":[
+        {"name":"Tank","jobs":[{"name":"Paladin","level":100},{"name":"Gunbreaker","level":null}]},
+        {"name":"Healer","jobs":[{"name":"Sage","level":90,"experience":[0,100]}]},
+        {"name":"Physical Ranged DPS","jobs":[{"name":"Machinist","level":56}]},
+        {"name":"Disciples of the Hand","jobs":[{"name":"Carpenter","level":64},{"name":"Leatherworker","level":100}]},
+        {"name":"Disciples of the Land","jobs":[{"name":"Botanist","level":30}]}
+    ]},
     "achievements":{"Public":{"completed":1,"points":5,"recent":[{"name":"Milestone","category":"Battle"}],"categories":[{"id":1,"name":"Battle","progress":[1,5]}]}},
     "gear":[{"index":0,"item":{"name":"Test item","level":1,"attributes":["Strength"],"materia":[]}}],
     "incomplete":false

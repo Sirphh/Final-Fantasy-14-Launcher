@@ -2,325 +2,151 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
-Item {
-    id: root
-
-    readonly property var draft: App.setup.wizard || ({})
-    readonly property bool steam: draft.edition === "Steam"
+// Chooses how to play, on the first start or again from Settings. It edits a
+// draft, and only its last step saves.
+Rectangle {
+    id: wizard
+    readonly property var draft: App.setup.wizard ?? ({})
+    readonly property var request: draft.approval ?? null
     readonly property bool account: draft.step === "Account"
     readonly property bool review: draft.step === "Review"
-    readonly property bool approval: !!draft.approval
-    readonly property var request: draft.approval || ({})
-    readonly property bool finish: !App.linux || review
-    readonly property bool busy: !!App.setup.busy || !!draft.validating
-    readonly property string section: approval ? "Consent" : draft.step || ""
-    readonly property string error: draft.error || ""
-    readonly property string client: draft.client === "Native" ? "Native Steam"
-        : draft.client === "Flatpak" ? "Flatpak Steam"
-        : draft.customSteam ? "Configured Steam runner" : "Automatic Steam selection"
+    readonly property bool last: !App.linux || review
+    readonly property bool working: App.setup.busy || !!draft.validating
+    readonly property bool ready: !working && !draft.scanning && !!draft.accountConfirmed
+        && (!request || !App.blocked && !request.error) && (!last || !draft.waiting)
+    readonly property string section: request ? "Approval" : draft.step ?? ""
+    readonly property string progress: draft.installing ? "Installing companion components…"
+        : draft.saving ? "Saving the reviewed settings…"
+        : draft.validating ? "Checking the selected path…"
+        : draft.waiting ? "Waiting for the external launcher to finish…"
+        : request && App.state.busy ? "Close the game before you install the components." : ""
+    color: App.theme.canvas
+    onSectionChanged: page.show(0)
 
-    function scrollToTop() {
-        if (page && page.contentItem instanceof Flickable)
-            (page.contentItem as Flickable).contentY = 0
+    Rectangle {
+        id: bar
+        width: parent.width
+        height: 64
+        color: App.theme.surface
+        DragArea { anchors.fill: parent }
+        Image {
+            id: crystal
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 45
+            height: 45
+            source: "qrc:/art/crystal.png"
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+        }
+        Column {
+            id: brand
+            anchors.left: crystal.right
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            LabelText { text: "Aethergate"; size: 25; line: 27; font.family: App.serif }
+            LabelText { text: "Unofficial FFXIV launcher"; size: 11; muted: true }
+        }
+        LabelText {
+            anchors.left: brand.right
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Setup wizard"
+            muted: true
+        }
+        WindowButtons { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: App.hair; color: App.theme.rule }
     }
 
-    onSectionChanged: scrollToTop()
-    onErrorChanged: if (error) scrollToTop()
-
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
-
-        PageScroll {
-            id: page
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 0
-
-            ColumnLayout {
-                width: page.availableWidth
-                spacing: 0
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 832
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.margins: 24
-                    spacing: 14
-
-                    RowLayout {
-                        spacing: 8
-                        LabelText {
-                            size: 13
-                            font.weight: Font.DemiBold
-                            color: App.theme.link
-                            text: "Setup wizard"
-                        }
-                        Item { Layout.fillWidth: true }
-                        LabelText {
-                            visible: App.linux
-                            size: 13
-                            muted: true
-                            text: root.account ? "Account · 1 of 3" : root.review ? "Review · 3 of 3" : "Launcher · 2 of 3"
-                        }
-                        Repeater {
-                            model: App.linux ? 3 : 0
-                            Rectangle {
-                                required property int index
-                                width: 24
-                                height: 4
-                                radius: 2
-                                color: index <= (root.account ? 0 : root.review ? 2 : 1) ? App.theme.accent : App.theme.rule
-                            }
-                        }
-                    }
-
-                    SetupText {
-                        muted: false
-                        size: root.width < 640 ? 24 : 28
-                        font.weight: Font.DemiBold
-                        text: root.account ? "Choose your FFXIV account"
-                            : root.review ? "Review your launch settings"
-                            : root.approval ? "Install companion components?"
-                            : "Choose a launcher"
-                    }
-
-                    SetupText {
-                        visible: !!root.error
-                        text: root.error
-                        color: App.theme.alert
-                    }
-
-                    SetupPanel {
-                        visible: root.account
-                        enabled: !root.busy
-
-                        SetupText {
-                            text: "Choose the edition linked to your Square Enix service account."
-                        }
-
-                        LabelText { text: "Edition"; font.weight: Font.DemiBold }
-                        RowLayout {
-                            spacing: 8
-                            ActionButton {
-                                Layout.fillWidth: true
-                                text: "Steam"
-                                selected: !!root.draft.editionConfirmed && root.steam
-                                onClicked: App.send("setup.edition", "Steam")
-                            }
-                            ActionButton {
-                                Layout.fillWidth: true
-                                text: App.linux ? "Standalone Square Enix" : "Square Enix Windows"
-                                selected: !!root.draft.editionConfirmed && !root.steam
-                                onClicked: App.send("setup.edition", "Windows")
-                            }
-                        }
-
-                        ColumnLayout {
-                            visible: !!root.draft.editionConfirmed && (App.linux || root.steam)
-                            spacing: 10
-                            LabelText {
-                                text: App.linux ? "Account type" : "Steam library entry"
-                                font.weight: Font.DemiBold
-                            }
-                            RowLayout {
-                                spacing: 8
-                                ActionButton {
-                                    Layout.fillWidth: true
-                                    text: "Full game"
-                                    selected: !!root.draft.accountConfirmed && !root.draft.trial
-                                    onClicked: App.send("setup.trial", "false")
-                                }
-                                ActionButton {
-                                    Layout.fillWidth: true
-                                    text: "Free trial"
-                                    selected: !!root.draft.accountConfirmed && !!root.draft.trial
-                                    onClicked: App.send("setup.trial", "true")
-                                }
-                            }
-                        }
-
-                        ColumnLayout {
-                            visible: !App.linux && !root.steam
-                            spacing: 10
-                            LabelText { text: "Launcher"; font.weight: Font.DemiBold }
-                            RowLayout {
-                                spacing: 8
-                                ActionButton {
-                                    Layout.fillWidth: true
-                                    text: "Official"
-                                    selected: root.draft.engine === "Official"
-                                    onClicked: App.send("setup.engine", "Official")
-                                }
-                                ActionButton {
-                                    Layout.fillWidth: true
-                                    text: "XIVLauncher"
-                                    selected: root.draft.engine === "External"
-                                    onClicked: App.send("setup.engine", "External")
-                                }
-                            }
-                        }
-
-                        SetupText {
-                            visible: !App.linux || !!root.draft.scanning
-                            color: root.draft.scanning ? App.theme.muted
-                                : root.draft.ready ? App.theme.online : App.theme.caution
-                            text: App.linux ? "Looking for launchers and game files…" : root.draft.launcher || ""
-                        }
-                        SetupText {
-                            visible: !!root.draft.needsSettings
-                            text: "Continue to Game Settings to select a custom installation or download the official installer."
-                        }
-                        RowLayout {
-                            visible: !App.linux && !root.draft.scanning
-                            ActionButton {
-                                visible: root.steam && !root.draft.ready
-                                text: "Get Steam  ↗"
-                                onClicked: Qt.openUrlExternally("https://store.steampowered.com/about/")
-                            }
-                            ActionButton {
-                                text: "Scan again"
-                                onClicked: App.send("setup.scan")
-                            }
-                        }
-                    }
-
-                    SetupText {
-                        visible: !root.account && (!!root.draft.scanning || !!root.draft.installing)
-                        color: App.theme.link
-                        text: root.draft.installing ? "Installing and verifying companion components…"
-                                                   : "Looking for launchers and game files…"
-                    }
-
-                    Loader {
-                        Layout.fillWidth: true
-                        visible: active
-                        active: root.section === "Launcher" && !!root.draft.detected && !root.draft.installing
-                        enabled: !root.busy
-                        source: "SetupLauncher.qml"
-                    }
-
-                    SetupPanel {
-                        visible: root.approval
-                        title: root.request.destination ? "Companion publish folder" : "Existing XLM companion"
-                        SetupText { text: root.request.source || ""; muted: false }
-                        SetupText {
-                            visible: !!root.request.destination
-                            text: "Aethergate will install a private copy under " + root.request.destination
-                        }
-                        SetupText {
-                            visible: !!root.request.replaces
-                            text: root.request.steam ? "It replaces the companion in XLCore [XLM]. One that you installed by hand is kept beside it as xlcore-previous."
-                                : "It replaces the companion Aethergate uses now. The current one stays on your disk."
-                        }
-                        SetupText {
-                            visible: !!root.request.steam
-                            text: "Aethergate will add the Steam bridge and pre-launch hook under " + root.request.steam
-                        }
-                        SetupText {
-                            visible: !!root.request.steam
-                            text: "Select XLCore [XLM] in the compatibility settings for Steam entry " + root.draft.entry + "."
-                        }
-                        SetupText {
-                            text: "Aethergate runs the companion to verify compatibility before sign-in. Only install a build you trust. These files stay in your user folders even if you close the wizard."
-                            color: App.theme.caution
-                        }
-                        SetupText {
-                            visible: !!root.request.error
-                            text: root.request.error || ""
-                            color: App.theme.alert
-                        }
-                    }
-
-                    SetupPanel {
-                        visible: root.review && !root.draft.scanning
-                        title: (root.steam ? "Steam" : "Standalone Square Enix") + (root.draft.trial ? " · Free trial" : " · Full game")
-                        SetupText {
-                            text: root.draft.engineLabel || ""
-                            muted: false
-                            size: 16
-                        }
-                        SetupText {
-                            visible: root.steam
-                            text: root.client + " · Library entry " + root.draft.entry
-                        }
-                        ColumnLayout {
-                            visible: !root.steam && root.draft.engine === "Official"
-                            spacing: 8
-                            SetupText {
-                                text: root.draft.prefix ? "Wine prefix · " + root.draft.prefix : "Default Wine prefix ($WINEPREFIX or ~/.wine)"
-                            }
-                            SetupText {
-                                visible: !!root.draft.boot
-                                text: "Game launcher · " + root.draft.boot
-                            }
-                            SetupText {
-                                visible: !!root.draft.installer
-                                text: "Game installer · " + root.draft.installer
-                            }
-                        }
-                        SetupText {
-                            visible: !root.steam && root.draft.engine === "Integrated"
-                            text: "Companion · " + root.draft.command
-                        }
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: App.theme.rule }
-                        SetupText {
-                            color: root.draft.ready ? App.theme.online : App.theme.caution
-                            text: root.draft.ready
-                                ? "The required launcher components were detected. The game may still need installation or patches."
-                                : "Some setup is still needed. Save these choices and finish later, or go back for installation instructions."
-                        }
-                        SetupText {
-                            visible: !!root.draft.existing
-                            text: "Your other Aethergate preferences stay in place."
-                        }
-                    }
-                }
-            }
-        }
-
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: App.theme.rule }
+    PageScroll {
+        id: page
+        y: bar.height
+        width: parent.width
+        height: foot.y - y
+        contentHeight: steps.height + 40
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.maximumWidth: 832
-            Layout.alignment: Qt.AlignHCenter
-            Layout.leftMargin: 24
-            Layout.rightMargin: 24
-            Layout.topMargin: 12
-            Layout.bottomMargin: 12
-            spacing: 8
-            SetupText {
-                visible: !!root.draft.waiting || !!root.draft.validating || (root.approval && App.state.busy)
-                text: root.draft.validating ? "Checking the selected path…"
-                    : root.draft.waiting ? "Waiting for the external launcher to finish…"
-                    : "Close the game before you install the components."
+            id: steps
+            x: (page.availableWidth - width) / 2
+            y: 20
+            width: Math.min(880, page.availableWidth) - 40
+            height: implicitHeight
+            spacing: 12
+            Cap {
+                visible: App.linux
+                text: wizard.account ? "Account · 1 of 3" : wizard.review ? "Review · 3 of 3" : "Launcher · 2 of 3"
             }
+            LabelText {
+                Layout.fillWidth: true
+                text: wizard.account ? "Choose your FFXIV account" : wizard.review ? "Review your launch settings" : "Choose a launcher"
+                size: 30
+                font.family: App.serif
+                wrapMode: Text.Wrap
+            }
+            SetupAccount { visible: wizard.account; draft: wizard.draft }
+            ContentPanel {
+                visible: !wizard.account && (!!wizard.draft.scanning || !!wizard.draft.installing)
+                SetupText { text: wizard.draft.installing ? "Preparing the selected companion files…" : "Looking for launchers and game files…"; size: 14 }
+            }
+            SetupApproval { visible: !!wizard.request; request: wizard.request ?? ({}) }
+            Loader {
+                Layout.fillWidth: true
+                active: wizard.section === "Launcher" && !!wizard.draft.detected && !wizard.draft.installing
+                visible: active
+                enabled: !wizard.working
+                source: "SetupLauncher.qml"
+            }
+            SetupReview { visible: wizard.review && !wizard.draft.scanning; draft: wizard.draft }
+        }
+    }
+
+    Rectangle {
+        id: foot
+        y: parent.height - height
+        width: parent.width
+        height: controls.implicitHeight + 24
+        color: App.theme.surface
+        Rectangle { width: parent.width; height: App.hair; color: App.theme.rule }
+        ColumnLayout {
+            id: controls
+            x: (parent.width - width) / 2
+            y: 12
+            width: Math.min(880, parent.width) - 40
+            spacing: 8
+            SetupText { visible: !!text; text: wizard.progress }
+            SetupText {
+                objectName: "wizardError"
+                visible: !!text
+                text: wizard.draft.error || (App.error ? App.message : "")
+                color: App.theme.alert
+            }
+            SetupText { visible: !!text && !wizard.draft.error; text: wizard.draft.notice ?? ""; muted: false }
             RowLayout {
                 spacing: 8
                 ActionButton {
-                    enabled: !App.setup.busy
-                    text: root.approval ? "Cancel install" : root.draft.firstRun ? "Skip setup" : "Close wizard"
+                    objectName: "dismissSetup"
+                    visible: !App.setup.busy
+                    text: wizard.request ? "Cancel install" : wizard.draft.firstRun ? "Skip setup" : "Close wizard"
                     onClicked: App.send("setup.dismiss")
                 }
                 Item { Layout.fillWidth: true }
                 ActionButton {
-                    visible: !root.account && !root.approval
-                    enabled: !root.busy
+                    objectName: "backSetup"
+                    visible: !wizard.account && !wizard.request && !wizard.working
                     text: "Back"
                     onClicked: App.send("setup.back")
                 }
                 ActionButton {
-                    primary: true
-                    enabled: !root.busy && !root.draft.scanning && !!root.draft.accountConfirmed
-                        && (!root.approval || (!App.blocked && !root.request.error))
-                        && (!root.finish || !root.draft.waiting)
-                    text: root.draft.saving ? "Saving…"
-                        : root.draft.installing ? "Installing…"
-                        : root.approval ? "Install components"
-                        : root.draft.needsSettings ? "Save and open Game Settings"
-                        : root.finish ? (root.draft.unchanged ? "Done" : root.draft.existing ? "Apply launch changes" : "Save and finish")
-                        : root.account ? "Continue" : "Review settings"
-                    onClicked: App.send(root.approval ? "setup.install" : root.finish ? "setup.save" : "setup.next")
+                    objectName: "nextSetup"
+                    primary: wizard.ready
+                    size: wizard.ready ? 15 : 13
+                    implicitHeight: 44
+                    horizontalPadding: 17
+                    enabled: wizard.ready
+                    text: wizard.request ? "Install components" : wizard.draft.saving ? "Saving…"
+                        : wizard.draft.needsSettings ? "Save and open Game Settings"
+                        : !wizard.last ? (wizard.account ? "Continue" : "Review settings")
+                        : wizard.draft.unchanged ? "Done" : wizard.draft.existing ? "Apply launch changes" : "Save and finish"
+                    onClicked: App.send(wizard.request ? "setup.install" : wizard.last ? "setup.save" : "setup.next")
                 }
             }
         }

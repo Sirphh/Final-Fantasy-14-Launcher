@@ -1,83 +1,77 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Aethergate.Native 1.0
 
-Popup {
-    id: dialog
-    anchors.centerIn: Overlay.overlay
-    parent: Overlay.overlay
-    width: 414
-    padding: 22
-    modal: true
-    focus: true
-    closePolicy: Popup.NoAutoClose
+// Asks for the account, or for its one-time password. Main moves this one form
+// between Home and the launch panel, so what the player typed stays.
+ColumnLayout {
+    id: form
     readonly property string prompt: App.state.play.prompt
     readonly property bool account: prompt === "account"
     visible: !!prompt
-    background: Card { }
+    spacing: 8
+
+    component Toggle: Choice {
+        property string label: ""
+        text: label + (selected ? " ✓" : "")
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label
+        onClicked: selected = !selected
+    }
     function clearFields() {
         username.text = ""
         secret.text = ""
     }
     function submit() {
-        if (Backend.submit(username.text, secret.text, useOtp.checked, trial.checked, stay.checked))
+        if (Backend.submit(username.text, secret.text, otp.selected, trial.selected, stay.selected))
             clearFields()
-    }
-    function cancel() {
-        clearFields()
-        App.send("cancel")
     }
     onPromptChanged: {
         clearFields()
-        useOtp.checked = false
-        trial.checked = App.cfg.trial
-        stay.checked = false
-        if (visible) Qt.callLater(() => (account ? username : secret).forceActiveFocus())
+        otp.selected = false
+        trial.selected = App.cfg.trial
+        stay.selected = false
+        if (prompt) Qt.callLater(() => (account ? username : secret).forceActiveFocus())
     }
-    onOpened: (account ? username : secret).forceActiveFocus()
-    onClosed: clearFields()
-    contentItem: ColumnLayout {
-        spacing: 11
-        Keys.onEscapePressed: dialog.cancel()
-        LabelText {
-            size: 22
-            font.weight: Font.DemiBold
-            text: dialog.account ? "Square Enix sign-in" : "One-time password"
-        }
-        Field {
-            id: username
-            objectName: "username"
-            visible: dialog.account
-            Layout.fillWidth: true
-            placeholderText: "Square Enix ID"
-            Accessible.name: placeholderText
-            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
-            onAccepted: secret.forceActiveFocus()
-        }
-        Field {
-            id: secret
-            objectName: "secret"
-            Layout.fillWidth: true
-            placeholderText: dialog.account ? "Password" : "Six-digit code"
-            Accessible.name: placeholderText
-            echoMode: TextInput.Password
-            inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | (dialog.account ? 0 : Qt.ImhDigitsOnly)
-            maximumLength: dialog.account ? 1024 : 6
-            onAccepted: dialog.submit()
-        }
-        CheckBox { id: useOtp; visible: dialog.account; text: "Use a one-time password" }
-        CheckBox { id: trial; visible: dialog.account && App.cfg.edition === "Windows"; text: "Free trial account" }
-        CheckBox { id: stay; objectName: "stay"; visible: App.state.play.canSave; text: "Stay signed in" }
-        SetupText {
-            visible: App.error
-            color: App.theme.alert
-            text: App.message
-        }
-        RowLayout {
-            ActionButton { text: "Cancel"; enabled: App.state.cancel; onClicked: dialog.cancel() }
-            Item { Layout.fillWidth: true }
-            ActionButton { primary: true; text: dialog.account ? "Sign in" : "Verify"; onClicked: dialog.submit() }
-        }
+
+    LabelText {
+        Layout.fillWidth: true
+        text: form.account ? "Sign in to Square Enix" : "One-time password"
+        size: 20
+        font.family: App.serif
+        wrapMode: Text.Wrap
+    }
+    SetupText { visible: !form.account; text: "Enter the six-digit code from your authenticator." }
+    LabelText { visible: form.account; text: "Square Enix ID"; size: 12; muted: true; Layout.bottomMargin: -4 }
+    Field {
+        id: username
+        objectName: "username"
+        visible: form.account
+        Layout.fillWidth: true
+        Accessible.name: "Square Enix ID"
+        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+        onAccepted: secret.forceActiveFocus()
+    }
+    LabelText { text: form.account ? "Password" : "Authenticator code"; size: 12; muted: true; Layout.bottomMargin: -4 }
+    Field {
+        id: secret
+        objectName: "secret"
+        Layout.fillWidth: true
+        Accessible.name: form.account ? "Password" : "Authenticator code"
+        echoMode: TextInput.Password
+        inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | (form.account ? 0 : Qt.ImhDigitsOnly)
+        maximumLength: form.account ? 1024 : 6
+        onAccepted: form.submit()
+    }
+    Toggle { id: otp; objectName: "otp"; visible: form.account; label: "One-time password" }
+    Toggle { id: trial; visible: form.account && App.cfg.edition === "Windows"; label: "Windows Free Trial" }
+    Toggle { id: stay; objectName: "stay"; visible: App.state.play.canSave; label: "Stay signed in" }
+    ActionButton {
+        objectName: "submit"
+        Layout.fillWidth: true
+        primary: true
+        size: 17
+        text: form.account ? "Sign in" : "Continue"
+        onClicked: form.submit()
     }
 }

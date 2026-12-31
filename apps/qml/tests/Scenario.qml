@@ -9,7 +9,6 @@ Main {
     property int step: 0
     property int elapsed: 0
     property var destinations: ["News","Patches","Worlds","Character","Settings","GameSettings","Manage","Activity","Home"]
-    property bool capturing: false
     property int themeChangedAt: 0
     property bool minimizedByLauncher: false
     property bool restoredByLauncher: false
@@ -21,22 +20,7 @@ Main {
         }
     }
     TestCase { id: keyboard; when: false }
-    function find(item, name) {
-        if (!item.visible) return null
-        if (item.objectName === name) return item
-        for (const child of Array.from(item.children)) {
-            const match = find(child, name)
-            if (match) return match
-        }
-        return null
-    }
-    function capture(name) {
-        capturing = true
-        shell.grabToImage(result => {
-            result.saveToFile(@ROOT@ + "/" + name + ".png")
-            capturing = false
-        })
-    }
+@TOOLS@
     Timer {
         interval: 120
         running: true
@@ -111,8 +95,8 @@ Main {
                     App.go(win.destinations.shift())
                     return
                 }
-                win.width = 720
-                win.height = 485
+                win.width = win.minimumWidth
+                win.height = win.minimumHeight
                 win.themeChangedAt = win.elapsed
                 App.send("theme","Light")
                 break
@@ -137,7 +121,7 @@ Main {
             case 18: {
                 // Play from the keyboard. The launcher minimizes from maximized.
                 if (win.visibility !== Window.Maximized) return
-                const play = win.find(win.shell, "play")
+                const play = win.find("play")
                 if (!play || !play.enabled) return
                 play.forceActiveFocus(Qt.TabFocusReason)
                 keyboard.keyClick(Qt.Key_Return)

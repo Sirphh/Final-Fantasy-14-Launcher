@@ -1,23 +1,42 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
 
+// The progress of a download.
 ColumnLayout {
     id: meter
-    property var reading
+    property var reading: null
+    readonly property var fraction: reading?.fraction ?? null
     Layout.fillWidth: true
     visible: !!reading
-    ProgressBar {
+    spacing: 4
+    Rectangle {
+        id: track
         Layout.fillWidth: true
-        indeterminate: !meter.reading || meter.reading.fraction === null
-        value: meter.reading?.fraction ?? 0
-        palette.highlight: App.theme.accent
+        implicitHeight: 4
+        color: App.theme.rule
+        clip: true
+        Rectangle {
+            id: bar
+            height: parent.height
+            width: track.width * (meter.fraction ?? 0.3)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: App.theme.primaryBottom }
+                GradientStop { position: 1; color: App.theme.primaryTop }
+            }
+            NumberAnimation on x {
+                running: meter.visible && meter.fraction === null
+                from: -bar.width
+                to: track.width
+                duration: 1400
+                loops: Animation.Infinite
+                onRunningChanged: if (!running) bar.x = 0
+            }
+        }
     }
-    LabelText {
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-        muted: true
-        size: 13
+    SetupText {
+        size: 12
+        visible: !!text
         text: {
             const r = meter.reading
             if (!r) return ""
@@ -26,7 +45,7 @@ ColumnLayout {
             if (r.remaining) pieces.push(App.bytes(r.remaining) + " remaining")
             if (r.speed) pieces.push(App.bytes(r.speed) + "/s")
             if (r.eta) pieces.push("ETA " + App.eta(r.eta))
-            return pieces.join("  ·  ")
+            return pieces.join(" · ")
         }
     }
 }

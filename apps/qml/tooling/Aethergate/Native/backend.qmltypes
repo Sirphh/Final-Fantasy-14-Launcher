@@ -1,7 +1,41 @@
 import QtQuick.tooling 1.2
 
-// Editor and qmllint description of the Rust-backed instance registered in host.cpp.
+// Editor and qmllint description of what host.cpp registers.
 Module {
+    Component {
+        name: "Picture"
+        prototype: "QQuickPaintedItem"
+        exports: ["Aethergate.Native/Picture 1.0"]
+        Property { name: "source"; type: "QUrl"; read: "source"; write: "setSource"; notify: "sourceChanged" }
+        Property { name: "ready"; type: "bool"; isReadonly: true; read: "ready"; notify: "readyChanged" }
+        Property { name: "keep"; type: "QPointF"; notify: "keepChanged" }
+        Property { name: "reach"; type: "double"; notify: "reachChanged" }
+        Property { name: "radius"; type: "double"; notify: "radiusChanged" }
+        Property { name: "roundBottom"; type: "bool"; notify: "roundBottomChanged" }
+        Property { name: "density"; type: "double"; notify: "densityChanged" }
+    }
+    Component {
+        name: "Chooser"
+        prototype: "QObject"
+        exports: ["Aethergate.Native/Chooser 1.0"]
+        isCreatable: false
+        isSingleton: true
+        Method {
+            name: "open"
+            Parameter { name: "action"; type: "QString" }
+            Parameter { name: "title"; type: "QString" }
+            Parameter { name: "filters"; type: "QStringList" }
+        }
+        Signal {
+            name: "chosen"
+            Parameter { name: "action"; type: "QString" }
+            Parameter { name: "url"; type: "QUrl" }
+        }
+        Signal {
+            name: "unavailable"
+            Parameter { name: "action"; type: "QString" }
+        }
+    }
     Component {
         name: "Backend"
         prototype: "QObject"

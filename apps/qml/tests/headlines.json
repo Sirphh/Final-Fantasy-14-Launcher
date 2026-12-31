@@ -1,0 +1,11 @@
+{
+    "topics": [
+        {"id":"1111111111111111111111111111111111111111","title":"Newest topic","date":"2026-12-29T09:00:00Z"},
+        {"id":"2222222222222222222222222222222222222222","title":"A topic with a title that needs more than one line in a narrow card","date":"2026-12-28T09:00:00Z"}
+    ],
+    "news": [
+        {"id":"3333333333333333333333333333333333333333","title":"First notice","date":"2026-12-27T09:00:00Z","tag":"Maintenance"},
+        {"id":"4444444444444444444444444444444444444444","title":"Second notice","date":"2026-12-26T09:00:00Z"},
+        {"id":"5555555555555555555555555555555555555555","title":"Third notice","date":"2026-12-25T09:00:00Z"}
+    ]
+}

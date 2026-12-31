@@ -1,41 +1,34 @@
 import QtQuick
-import QtQuick.Controls
 
-Button {
-    id: control
+PressButton {
+    id: button
     property bool primary: false
-    property bool selected: false
-    property bool quiet: false
-    hoverEnabled: true
-    focusPolicy: Qt.StrongFocus
-    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) control.clicked() }
-    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) control.clicked() }
-    font.pixelSize: 14
-    font.weight: primary || selected ? Font.DemiBold : Font.Medium
-    padding: 9
-    horizontalPadding: 14
-    opacity: enabled ? 1 : 0.52
-    scale: down ? 0.98 : 1
-    Behavior on scale { NumberAnimation { duration: 80 } }
+    property int size: primary ? 15 : 13
+    property color ink: primary ? App.theme.primaryInk : App.theme.ink
+    implicitHeight: Math.max(primary ? 44 : 32, implicitContentHeight)
+    horizontalPadding: 13
+    fill: App.theme.raised
+    hoverFill: primary ? App.theme.primaryTop : App.theme.hover
+    edge: primary ? App.theme.primaryTop : App.theme.rule
+    focusEdge: primary ? App.theme.primaryInk : App.theme.focus
     contentItem: LabelText {
-        text: control.text
-        font: control.font
-        color: control.primary ? App.theme.primaryInk : control.selected || control.quiet ? App.theme.link : App.theme.ink
+        text: button.text
+        size: button.size
+        font.weight: button.primary ? App.strong : Font.Normal
+        color: button.ink
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
-    background: Rectangle {
-        radius: 7
-        color: control.hovered ? App.theme.hover : control.selected ? App.theme.selected : control.quiet ? "transparent" : App.theme.raised
-        Behavior on color { ColorAnimation { duration: 120 } }
-        gradient: control.primary ? primaryFill : null
-        Gradient {
-            id: primaryFill
-            GradientStop { position: 0; color: control.hovered ? Qt.lighter(App.theme.primaryTop, 1.15) : App.theme.primaryTop }
+    Rectangle {
+        parent: button.background
+        anchors.fill: parent
+        anchors.margins: App.hair
+        visible: button.primary && !button.hovered
+        radius: button.radius - 1
+        gradient: Gradient {
+            GradientStop { position: 0; color: App.theme.primaryTop }
             GradientStop { position: 1; color: App.theme.primaryBottom }
         }
-        border.width: control.visualFocus ? 2 : 1
-        border.color: control.visualFocus ? App.theme.focus : control.selected || control.primary ? App.theme.accent : control.quiet ? "transparent" : App.theme.rule
     }
 }

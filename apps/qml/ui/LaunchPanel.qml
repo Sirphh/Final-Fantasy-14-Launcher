@@ -1,133 +1,122 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
+// The launch controls beside every page but Home and Character.
 PageScroll {
     id: rail
-    property bool steam: App.cfg.edition === "Steam"
-    property bool mismatch: steam && App.setup.steam === "OtherEdition"
-    readonly property var character: App.content.primary
-    background: Rectangle {
+    readonly property alias slot: slot
+    readonly property bool compact: App.frame.height < 620
+    readonly property real factor: App.frame.clamp(width / 295, 1, 1.22)
+    readonly property real large: compact ? 1.1 : App.frame.clamp(width / 218, 1.22, 1.6)
+    readonly property bool signingIn: App.state.play.active
+    readonly property bool busy: signingIn || out.needed
+    readonly property string updates: App.integrated ? "Checks for updates on sign-in"
+        : App.cfg.engine === "External" && App.linux ? "Updates via XIVLauncher.Core"
+        : App.cfg.engine === "External" && App.cfg.edition === "Windows" ? "Updates via XIVLauncher"
+        : "Updates via official launcher"
+    contentHeight: panel.height + 2 * App.frame.gap
+
+    function sized(size) {
+        return Math.round(size * factor)
+    }
+
+    ContentPanel {
+        id: panel
+        y: App.frame.gap
+        width: rail.availableWidth
+        height: App.frame.whole(implicitHeight)
+        inset: rail.compact ? 12 : App.frame.whole(16 * rail.factor)
+        spacing: rail.compact ? 7 : 13 * rail.factor
         gradient: Gradient {
             GradientStop { position: 0; color: App.theme.raised }
             GradientStop { position: 0.6; color: App.theme.surface }
         }
-    }
 
-    ColumnLayout {
-        width: rail.availableWidth
-        spacing: 0
-        ColumnLayout {
+        Item {
+            id: slot
             Layout.fillWidth: true
-            Layout.margins: rail.width < 290 ? 14 : 22
-            spacing: rail.height < 555 ? 9 : 14
+            visible: !!App.state.play.prompt
+            implicitHeight: children[0]?.implicitHeight ?? 0
+        }
+        LaunchStatus { visible: rail.signingIn && !slot.visible }
+        CancelButton { }
+        SignOut { id: out; Layout.fillWidth: true }
+
+        ColumnLayout {
+            visible: !rail.busy
+            spacing: 4
+            LabelText { text: "Game Version"; size: rail.sized(14); font.weight: Font.Medium; color: App.theme.link }
+            Selector {
+                objectName: "railVersion"
+                Layout.fillWidth: true
+                implicitHeight: 38 * rail.factor
+                boxed: true
+                size: rail.sized(15)
+            }
+        }
+        PlayButton {
+            objectName: "railPlay"
+            visible: !rail.busy
+            Layout.fillWidth: true
+            Layout.topMargin: ready && !rail.compact ? 6 : 0
+            implicitHeight: (ready || steam ? 44 : 47) * rail.large
+            size: Math.round(18 * rail.large)
+            quietSize: Math.round((steam ? 15 : 13) * rail.large)
+        }
+        LaunchStatus { visible: !rail.busy && !App.state.ready }
+        ColumnLayout {
+            visible: !rail.busy
+            Layout.leftMargin: 4
+            Layout.rightMargin: 4
+            spacing: 3
             LabelText {
+                visible: !!App.setup.version
+                Layout.fillWidth: true
+                text: "Build " + App.setup.version
+                size: rail.sized(14)
+                elide: Text.ElideRight
+            }
+            SteamHint { id: hint }
+            SetupText { visible: !hint.needed; text: App.setup.state; size: rail.sized(13); muted: false }
+            SetupText { visible: App.setup.inspected; text: rail.updates; size: rail.sized(12) }
+            SetupText {
+                visible: App.state.ready && !!App.message && !App.error && App.message !== "Settings saved."
+                text: App.message
                 size: 12
-                font.letterSpacing: 1.6
-                font.weight: Font.DemiBold
-                color: App.theme.accent
-                text: "GAME VERSION"
             }
-            EditionPicker { enabled: App.canEdit }
-            PlayButton { }
-            LabelText {
-                Layout.fillWidth: true
-                font.weight: Font.DemiBold
-                text: App.state.stage
-                wrapMode: Text.Wrap
-            }
-            Meter { reading: App.state.play.patch }
-            ActionButton {
-                visible: App.state.cancel
-                Layout.fillWidth: true
-                text: "Cancel sign-in"
-                onClicked: App.send("cancel")
-            }
-            ActionButton {
-                visible: App.state.fallback
-                enabled: !App.blocked
-                Layout.fillWidth: true
-                text: "Open external launcher"
-                onClicked: App.send("fallback")
-            }
-            SetupText {
-                size: 13
-                text: App.state.route + (App.setup.version ? "\nBuild " + App.setup.version : "")
-            }
-            SetupText {
-                size: 13
-                text: rail.mismatch ? "Files for the other Steam edition were found. Check your account license." : App.setup.state
-                color: rail.mismatch ? App.theme.caution : App.theme.muted
-            }
-            ActionButton {
-                visible: rail.mismatch && !App.blocked && !App.state.retry
-                text: App.cfg.trial ? "Use full game" : "Use free trial"
-                onClicked: App.send("trial", !App.cfg.trial)
-            }
-            ActionButton {
-                visible: rail.steam && (App.state.waiting || App.state.retry || App.setup.steam !== "Found")
-                text: "Open Steam library  ↗"
-                onClicked: App.send("steam")
-            }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: App.theme.rule }
+        }
+        LaunchError { }
+        ColumnLayout {
+            visible: !rail.busy
+            spacing: 0
+            Line { Layout.bottomMargin: 4 }
+            LaunchLinks { id: places }
             Repeater {
-                model: [["Manage game","Manage"],["Integrity check","Check"],["Game settings","GameSettings"]]
-                ActionButton {
-                    id: shortcut
+                model: places.all
+                PressButton {
+                    id: row
                     required property var modelData
+                    objectName: "rail" + modelData.label.replace(" ", "")
                     Layout.fillWidth: true
-                    quiet: true
-                    padding: 7
-                    horizontalPadding: 4
-                    text: modelData[0]
-                    contentItem: RowLayout {
-                        LabelText { Layout.fillWidth: true; text: shortcut.text }
-                        LabelText { text: "›"; size: 18; muted: true }
-                    }
-                    onClicked: {
-                        App.go(modelData[1] === "Check" ? "Manage" : modelData[1])
-                        if (modelData[1] === "Check") App.send("setup.check")
-                    }
-                }
-            }
-            Card {
-                Layout.fillWidth: true
-                visible: !!rail.character
-                implicitHeight: summary.implicitHeight + 20
-                RowLayout {
-                    id: summary
-                    anchors.centerIn: parent
-                    width: parent.width - 20
-                    Image {
-                        visible: !!source.toString()
-                        Layout.preferredHeight: 44
-                        Layout.preferredWidth: 44
-                        source: rail.character?.image || ""
-                        asynchronous: true
-                    }
-                    ColumnLayout {
-                        LabelText {
-                            text: rail.character?.name || ""
-                            font.weight: Font.DemiBold
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
+                    implicitHeight: whole(rail.compact ? 31 : 36 * rail.factor)
+                    padding: 0
+                    leftPadding: 9
+                    rightPadding: 9
+                    text: modelData.label
+                    hoverFill: App.theme.hover
+                    contentItem: Row {
+                        spacing: 12
+                        Glyph {
+                            y: row.whole((parent.height - height) / 2)
+                            path: row.modelData.icon
+                            size: 18 * rail.factor
+                            color: App.theme.muted
                         }
-                        SetupText { text: rail.character?.job || ""; size: 12 }
+                        LabelText { anchors.verticalCenter: parent.verticalCenter; text: row.text; size: rail.sized(14) }
                     }
+                    onClicked: places.open(modelData)
                 }
-                TapHandler {
-                    enabled: !App.state.play.active
-                    onTapped: { App.send("content.select", rail.character.id); App.go("Character") }
-                }
-            }
-            ActionButton {
-                Layout.fillWidth: true
-                visible: !!App.cfg.pinnedWorld
-                text: App.cfg.pinnedWorld
-                contentItem: ColumnLayout {
-                    LabelText { text: App.cfg.pinnedWorld; color: App.theme.link }
-                    SetupText { text: App.content.pinned; size: 12 }
-                }
-                onClicked: { App.send("content.revealPin"); App.go("Worlds") }
             }
         }
     }

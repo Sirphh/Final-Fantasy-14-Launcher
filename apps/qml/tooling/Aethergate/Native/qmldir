@@ -1,2 +1,3 @@
 module Aethergate.Native
 typeinfo backend.qmltypes
+depends QtQuick

@@ -1,187 +1,94 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 
 PageScroll {
     id: page
-    readonly property var stories: App.content.stories
+    readonly property alias slot: launch.slot
+    readonly property Geometry frame: App.frame
     readonly property var events: {
         const items = App.content.features.filter(item => item.category === "EVENT" && item.image)
-        // Keep one seasonal event below the expansion tile.
+        // Keep a single seasonal event in the second tile, beside Crossroads.
         return items.length === 1 ? [null, items[0]] : items
     }
-    readonly property bool noRail: Window.width < App.homeRailWidth
-    readonly property bool compact: availableWidth < 655
-    readonly property int count: Math.max(3, Math.min(7,Math.floor((height * 0.46 - 85) / 42)))
-    ColumnLayout {
-        width: page.availableWidth
-        spacing: 0
-        RowLayout {
-            visible: App.state.drafts
-            Layout.margins: 9
-            Repeater {
-                model: ["Current","Play first","News desk","Compact console"]
-                ActionButton {
-                    required property int index
-                    required property string modelData
-                    selected: App.draft === index
-                    text: modelData
-                    onClicked: App.draft = index
-                }
+    font.family: App.homeSans
+    contentHeight: body.height * body.scale
+
+    // Everything here is in mockup pixels.
+    Item {
+        id: body
+        readonly property bool wide: page.frame.wide
+        readonly property real panels: wide ? Math.max(news.height, tiles.height) : news.height + 16 + tiles.height
+        readonly property real room: page.height / scale
+        /// Where the panels start and end.
+        readonly property real start: whole(32)
+        readonly property real end: whole(width - 32)
+        /// How wide an event tile is.
+        readonly property real share: whole(wide ? Math.max(200, (width - 384) * 0.3237) : (end - start - 12) / 2)
+        // Outlines are only sharp on whole pixels of the window.
+        function whole(length) {
+            return page.frame.whole(length, scale)
+        }
+        width: page.width / scale
+        height: Math.max(room, wide ? Math.max(panels + 12 + title.implicitHeight, launch.height) + 32
+            : 16 + Math.max(title.implicitHeight, launch.height + 3) + 31 + panels + 32)
+        scale: page.frame.scale
+        transformOrigin: Item.TopLeft
+
+        HomeTitle {
+            id: title
+            factor: page.frame.title
+            room: (body.wide ? launch.x : launch.x - 8) - x - 12
+            x: body.whole(44)
+            y: body.whole(body.wide ? (body.height - 32 - body.panels - 12 - height) / 2 : body.height - 32 - body.panels - 31 - height)
+        }
+        NewsPanel {
+            id: news
+            x: body.start
+            y: body.whole(body.wide ? body.height - 32 - height : tiles.y - 16 - height)
+            width: body.whole(body.wide ? tiles.x - 16 : body.end) - x
+            rows: page.frame.newsRows
+        }
+        Grid {
+            id: tiles
+            x: body.wide ? body.whole(launch.x - 20 - body.share) : body.start
+            y: body.whole(body.height - 32 - height)
+            columns: body.wide ? 1 : 2
+            rowSpacing: body.whole(14)
+            columnSpacing: body.end - body.start - 2 * body.share
+            EventTile {
+                objectName: "firstTile"
+                width: body.share
+                height: body.whole(page.frame.tile)
+                feature: page.events[0] ?? null
+                label: feature ? "Event" : "Patch 7.1"
+                text: feature?.title ?? "Crossroads"
+                art: feature?.image ?? "qrc:/art/crossroads.jpg"
+                url: feature?.url ?? "https://na.finalfantasyxiv.com/dawntrail/patch_7_1/"
+            }
+            EventTile {
+                objectName: "secondTile"
+                width: body.share
+                height: body.whole(page.frame.tile)
+                feature: page.events[1] ?? null
+                label: feature ? "Event" : "Job Guide"
+                text: feature?.title ?? "Pictomancer"
+                art: feature?.image ?? "qrc:/art/pictomancer.jpg"
+                url: feature?.url ?? "https://na.finalfantasyxiv.com/jobguide/pictomancer/"
             }
         }
-        Hero {
-            visible: App.draft !== 3
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(232, Math.min(page.height * (App.draft === 2 ? 0.36 : 0.56), page.width * 0.59, 590))
+        LaunchBlock {
+            id: launch
+            x: body.end - width
+            y: body.whole(body.wide ? body.height - 32 - height : body.height - 32 - body.panels - 31 - 3 - height)
         }
-        RowLayout {
-            visible: App.draft === 1 || App.draft === 3 || page.noRail
-            Layout.fillWidth: true
-            Layout.margins: 12
-            ActionButton { text: "Manage game"; onClicked: App.go("Manage") }
-            ActionButton { text: "Game settings"; onClicked: App.go("GameSettings") }
-            ActionButton {
-                visible: page.noRail && !!App.content.primary
-                enabled: !App.state.play.active
-                Layout.maximumWidth: 214
-                text: App.content.primary?.name || ""
-                onClicked: { App.send("content.select", App.content.primary.id); App.go("Character") }
-            }
-            PlayButton { visible: !page.noRail && App.state.drafts && App.draft !== 0 }
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.margins: page.width < 620 ? 15 : 23
-            columns: page.compact || App.draft === 2 ? 1 : 2
-            columnSpacing: 20
-            rowSpacing: 15
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: page.width * 0.56
-                Layout.alignment: Qt.AlignTop
-                spacing: 4
-                RowLayout {
-                    LabelText { size: 23; text: "News"; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                    ActionButton { quiet: true; text: "View all  ›"; onClicked: App.go("News") }
-                }
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: App.theme.rule }
-                SetupText { visible: !!text; text: App.content.newsNotice; Layout.topMargin: 9 }
-                Repeater {
-                    model: Math.min(page.stories.length, App.draft === 2 || App.draft === 3 ? 9 : page.count)
-                    PressButton {
-                        id: row
-                        required property int index
-                        readonly property var story: page.stories[index] || ({})
-                        Layout.fillWidth: true
-                        implicitHeight: 39
-                        hoverEnabled: true
-                        Accessible.name: story.title || ""
-                        onClicked: Qt.openUrlExternally(story.url)
-                        ToolTip.visible: (hovered || visualFocus) && line.truncated
-                        ToolTip.text: (story.title || "").replace(/</g, "&lt;")
-                        background: Rectangle {
-                            radius: 5
-                            color: row.hovered || row.visualFocus ? App.theme.hover : "transparent"
-                        }
-                        contentItem: RowLayout {
-                            spacing: 10
-                            LabelText {
-                                size: 12
-                                text: row.story.category || ""
-                                color: row.story.category === "Maintenance" ? App.theme.caution : App.theme.accent
-                            }
-                            LabelText {
-                                id: line
-                                Layout.fillWidth: true
-                                text: row.story.title || ""
-                                elide: Text.ElideRight
-                            }
-                            LabelText { size: 12; muted: true; text: row.story.date || ""; visible: row.width > 355 }
-                        }
-                    }
-                }
-                RowLayout {
-                    visible: !page.stories.length || App.content.newsFailed
-                    Layout.topMargin: 10
-                    ActionButton {
-                        visible: App.content.newsFailed
-                        text: "Retry"
-                        Accessible.name: "Retry news"
-                        onClicked: App.send("content.news")
-                    }
-                    ActionButton { text: "The Lodestone  ↗"; onClicked: Qt.openUrlExternally("https://na.finalfantasyxiv.com/lodestone/news/") }
-                    ActionButton { text: "Patch notes"; onClicked: App.go("Patches") }
-                }
-                ActionButton {
-                    visible: !!App.cfg.pinnedWorld && page.noRail
-                    Layout.fillWidth: true
-                    text: App.cfg.pinnedWorld + " · " + App.content.pinned
-                    onClicked: { App.send("content.revealPin"); App.go("Worlds") }
-                }
-            }
-            GridLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                Layout.preferredWidth: page.width * 0.34
-                columns: page.compact || App.draft === 2 ? 2 : 1
-                columnSpacing: 12; rowSpacing: 12
-                Repeater {
-                    model: 2
-                    PressButton {
-                        id: tile
-                        required property int index
-                        readonly property var feature: page.events[index]
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.preferredHeight: Math.max(98, Math.min(165,(page.height * 0.44 - 62) / 2))
-                        clip: true
-                        hoverEnabled: true
-                        Accessible.name: caption.text
-                        onClicked: Qt.openUrlExternally(feature?.url || (index ? "https://na.finalfantasyxiv.com/jobguide/pictomancer/" : "https://na.finalfantasyxiv.com/dawntrail/patch_7_1/"))
-                        Image {
-                            anchors.fill: parent
-                            source: tile.feature?.image || (tile.index ? "qrc:/art/pictomancer.jpg" : "qrc:/art/crossroads.jpg")
-                            sourceClipRect: !tile.feature && !tile.index ? Qt.rect(1250, 0, 1310, 740) : Qt.rect(0, 0, 0, 0)
-                            horizontalAlignment: Image.AlignRight
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            scale: tile.hovered || tile.visualFocus ? 1.055 : 1
-                            Behavior on scale { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            border.color: tile.visualFocus ? App.theme.focus : "#44ffffff"
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#f0050c1c" }
-                                GradientStop { position: 1; color: "#40051021" }
-                            }
-                        }
-                        Column {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 16
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 30
-                            spacing: 6
-                            LabelText { text: tile.feature?.category || (tile.index ? "JOB GUIDE" : "PATCH 7.1"); size: 11; font.letterSpacing: 1.6; color: "#c4e6ff" }
-                            LabelText {
-                                id: caption
-                                text: tile.feature?.title || (tile.index ? "Pictomancer" : "Crossroads")
-                                font.family: "serif"
-                                font.weight: Font.DemiBold
-                                size: width > 268 ? 20 : 17
-                                color: "white"
-                                width: parent.width
-                                wrapMode: Text.Wrap
-                                maximumLineCount: 2
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
-                }
-            }
+        LabelText {
+            anchors.right: parent.right
+            anchors.rightMargin: 32
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            text: "© SQUARE ENIX"
+            size: 10
+            muted: true
         }
     }
 }
