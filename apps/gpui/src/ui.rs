@@ -1488,6 +1488,7 @@ impl Launcher {
     }
 
     fn launch_status(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        self.clock_shown.set(true);
         div()
             .min_w(px(0.))
             .flex()
@@ -1988,6 +1989,7 @@ impl Render for Launcher {
             && !window.is_fullscreen();
         let size = zoom::apply(self.cfg.interface_size, window);
         let palette = Palette::for_theme(self.cfg.theme);
+        self.clock_shown.set(false);
         div()
             .size_full()
             .flex()

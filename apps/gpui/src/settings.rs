@@ -176,7 +176,7 @@ impl Launcher {
         }
         self.settings.reopening = true;
         cx.notify();
-        let job = cx.background_spawn(async { LauncherConfig::try_load_existing() });
+        let job = unblock(LauncherConfig::try_load_existing);
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
@@ -192,7 +192,7 @@ impl Launcher {
 
     pub(super) fn remember_skip(&mut self, cx: &mut Context<Self>) {
         self.begin_write(cx);
-        let job = cx.background_spawn(async { setup::remember_skip() });
+        let job = unblock(setup::remember_skip);
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {

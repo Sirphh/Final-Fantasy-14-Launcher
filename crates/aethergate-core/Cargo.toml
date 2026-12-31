@@ -7,7 +7,7 @@ description = "Shared Aethergate launcher, session, setup and update services"
 
 [dependencies]
 async-channel.workspace = true
-blocking = "1"
+blocking.workspace = true
 html5ever = "0.27"
 image.workspace = true
 keyvalues-parser = "0.2"

@@ -210,14 +210,11 @@ impl Launcher {
             let checked =
                 match selection.map(|paths| paths.and_then(|paths| paths.into_iter().next())) {
                     Ok(Some(path)) => {
-                        cx.background_executor()
-                            .spawn(async move {
-                                match field {
-                                    Some(field) => field.validate(&path).map(|_| Some(path)),
-                                    None => companion::validate_source(&path).map(|()| Some(path)),
-                                }
-                            })
-                            .await
+                        unblock(move || match field {
+                            Some(field) => field.validate(&path).map(|_| Some(path)),
+                            None => companion::validate_source(&path).map(|()| Some(path)),
+                        })
+                        .await
                     }
                     Ok(None) => Ok(None),
                     Err(error) => Err(format!("Could not open the file chooser. {error}")),

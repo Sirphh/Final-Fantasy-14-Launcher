@@ -11,6 +11,7 @@ license = "MIT"
 [workspace.dependencies]
 aethergate-core = { path = "crates/aethergate-core" }
 async-channel = "2"
+blocking = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3"
 toml = "0.8"

@@ -46,9 +46,7 @@ impl CharacterView {
     }
 
     fn clear_images(&mut self, cx: &mut Context<Launcher>) {
-        for (_, image) in self.images.drain() {
-            cx.drop_image(image, None);
-        }
+        artwork::release(self.images.drain().map(|(_, image)| image), cx);
     }
 
     fn image(&self, url: &Option<String>) -> Option<Artwork> {
@@ -60,7 +58,8 @@ impl CharacterView {
             Update::Profile(profile, cached) => {
                 let person = &profile.character;
                 let avatar = self.image(&person.avatar);
-                self.directory.insert(person.id, (person.clone(), avatar));
+                let old = self.directory.insert(person.id, (person.clone(), avatar));
+                artwork::release(old.and_then(|(_, avatar)| avatar), cx);
                 self.cached = cached;
                 self.profile = Some(profile);
             }
@@ -80,9 +79,7 @@ impl CharacterView {
                         *avatar = image.clone();
                     }
                 }
-                if let Some(old) = self.images.remove(&url) {
-                    cx.drop_image(old, None);
-                }
+                artwork::release(self.images.remove(&url), cx);
                 if let Some(image) = image {
                     self.images.insert(url, image);
                 }
@@ -100,7 +97,7 @@ impl Launcher {
         }
         let saved = self.cfg.characters.saved.clone();
         let service = self.characters.service.clone();
-        let task = cx.background_spawn(async move {
+        let task = unblock(move || {
             saved
                 .into_iter()
                 .filter_map(|id| {
@@ -144,9 +141,7 @@ impl Launcher {
         state.message = None;
         let service = state.service.clone();
         let (tx, rx) = async_channel::bounded(16);
-        let work = cx.background_spawn(async move {
-            service.run_with_images(request, tx, artwork::render_image)
-        });
+        let work = unblock(move || service.run_with_images(request, tx, artwork::render_image));
         state.task = Some(cx.spawn(async move |view, cx| {
             while let Ok(update) = rx.recv().await {
                 if view
@@ -243,10 +238,10 @@ impl Launcher {
             None,
             move |view, cx| {
                 view.characters.reset(cx);
-                view.characters.directory.remove(&id);
+                let old = view.characters.directory.remove(&id);
+                artwork::release(old.and_then(|(_, avatar)| avatar), cx);
                 let service = view.characters.service.clone();
-                cx.background_spawn(async move { service.forget(id) })
-                    .detach();
+                unblock(move || service.forget(id)).detach();
                 if view.page == Page::Character {
                     view.open_character(cx);
                 }

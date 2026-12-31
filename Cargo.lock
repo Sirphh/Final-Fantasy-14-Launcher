@@ -1894,6 +1894,7 @@ version = "1.0.0"
 dependencies = [
  "aethergate-core",
  "async-channel 2.5.0",
+ "blocking",
  "embed-resource",
  "gpui",
  "image",

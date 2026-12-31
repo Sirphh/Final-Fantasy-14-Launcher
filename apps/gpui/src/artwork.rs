@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
@@ -51,15 +52,47 @@ impl Picture {
     }
 
     pub fn release(self, cx: &mut App) {
-        for copy in self.0 {
-            cx.drop_image(copy, None);
-        }
+        release(self.0, cx);
     }
+
+    fn width(&self) -> f32 {
+        self.0[0].size(0).width.0 as f32
+    }
+}
+
+/// Free the textures of pictures that nothing shows any more. GPUI crashes if a texture
+/// goes while a frame still uses it or its pixels wait to be uploaded. So draw a frame
+/// without the pictures first, and keep those that something else refers to.
+pub fn release(pictures: impl IntoIterator<Item = Arc<RenderImage>>, cx: &mut App) {
+    let pictures: Vec<_> = pictures.into_iter().collect();
+    if pictures.is_empty() {
+        return;
+    }
+    // GPUI hides a window from the app while one of its handlers runs.
+    cx.defer(move |cx| {
+        for window in cx.windows() {
+            let pictures = pictures.clone();
+            let _ = window.update(cx, |_, window, _| {
+                window.refresh();
+                window.on_next_frame(|window, _| {
+                    window.on_next_frame(|window, _| {
+                        for picture in pictures {
+                            if Arc::strong_count(&picture) == 1 {
+                                let _ = window.drop_image(picture);
+                            }
+                        }
+                    });
+                });
+            });
+        }
+    });
 }
 
 fn halve(image: &Arc<RenderImage>) -> Option<Arc<RenderImage>> {
     let size = image.size(0).map(|edge| edge.0 as u32);
-    let bytes = image.as_bytes(0).filter(|_| size.width > 64)?;
+    let bytes = image
+        .as_bytes(0)
+        .filter(|_| size.width > 64 && size.height > 1)?;
     let half = image::RgbaImage::from_fn(size.width / 2, size.height / 2, |x, y| {
         let pixels = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
             let start = ((2 * y + dy) * size.width + 2 * x + dx) as usize * 4;
@@ -87,17 +120,34 @@ pub enum Bundled {
     Pictomancer,
 }
 
+/// How wide the pictures stay that ship with the launcher. Only the windows of screens
+/// beyond 4K show them larger.
+const COMMON_WIDTH: f32 = 1280.;
+
 impl Asset for Bundled {
-    type Source = Self;
+    /// The picture, and whether it needs its full size.
+    type Source = (Self, bool);
     type Output = Option<Picture>;
 
-    fn load(picture: Self, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        picture.decode()
+    fn load(
+        (picture, full): Self::Source,
+        _: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        blocking::unblock(move || {
+            let mut picture = picture.decode()?;
+            if !full {
+                let copies = &picture.0;
+                let large = |copy: &&Arc<RenderImage>| copy.size(0).width.0 as f32 >= COMMON_WIDTH;
+                let kept = copies.iter().take_while(large).count().max(1) - 1;
+                picture.0.drain(..kept);
+            }
+            Some(picture)
+        })
     }
 }
 
 impl Bundled {
-    async fn decode(self) -> Option<Picture> {
+    fn decode(self) -> Option<Picture> {
         let bytes: &[u8] = match self {
             Self::GameLogo => include_bytes!("../../../assets/artwork/ffxiv-online.png"),
             Self::Crystal => include_bytes!("../../../assets/crystal.png"),
@@ -109,11 +159,23 @@ impl Bundled {
         Some(Picture::new(render_image(pixels)))
     }
 
+    /// Forget the picture until it is drawn again.
+    pub fn release(self, cx: &mut App) {
+        for full in [false, true] {
+            let (picture, _) = cx.fetch_asset::<Self>(&(self, full));
+            cx.remove_asset::<Self>(&(self, full));
+            // One that was never drawn isn't decoded either.
+            if let Some(Some(picture)) = picture.peek() {
+                picture.clone().release(cx);
+            }
+        }
+    }
+
     /// The picture in a box of the given size.
     pub fn image(self, width: f32, height: f32) -> Img {
         let shown = px(width);
         img(move |window: &mut Window, cx: &mut App| {
-            let picture = window.use_asset::<Self>(&self, cx)??;
+            let picture = window.use_asset::<Self>(&(self, false), cx)??;
             Some(Ok(picture.at(f32::from(shown) * window.scale_factor())))
         })
         .w(shown)
@@ -154,13 +216,20 @@ impl TileArt {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
-                let picture = match self {
-                    Self::Bundled(art) => window.use_asset::<Bundled>(&art, cx).flatten(),
-                    Self::Event(art) => Some(art),
+                let picture = match &self {
+                    Self::Bundled(art) => window.use_asset::<Bundled>(&(*art, false), cx).flatten(),
+                    Self::Event(art) => Some(art.clone()),
                 };
-                let Some(picture) = picture else { return };
+                let Some(mut picture) = picture else { return };
                 let framed = cover(bounds, picture.0[0].size(0), point(0.5, 0.2));
-                let image = picture.at(f32::from(framed.size.width) * window.scale_factor());
+                let width = f32::from(framed.size.width) * window.scale_factor();
+                if let Self::Bundled(art) = self
+                    && width > picture.width()
+                    && let Some(full) = window.use_asset::<Bundled>(&(art, true), cx).flatten()
+                {
+                    picture = full;
+                }
+                let image = picture.at(width);
                 paint_rounded(&image, framed, bounds, radius, window);
             },
         )
@@ -269,6 +338,8 @@ pub struct Backdrop {
     cache: HashMap<ExpansionArtwork, Arc<RenderImage>>,
     current: Option<ExpansionArtwork>,
     transition: Option<(ExpansionArtwork, Instant)>,
+    /// Whether anything has drawn the current wallpaper. If not, the next can wait.
+    seen: Cell<bool>,
     load: Option<Task<()>>,
     rotation: Option<Task<()>>,
     rotate: bool,
@@ -291,9 +362,7 @@ impl Backdrop {
         self.rotate = cfg.rotate_artwork && cfg.custom_artwork.is_none();
         if self.custom_path != cfg.custom_artwork || imported.is_some() {
             self.custom_load.take();
-            if let Some(previous) = self.custom_image.take() {
-                cx.drop_image(previous, None);
-            }
+            release(self.custom_image.take(), cx);
             self.custom_path.clone_from(&cfg.custom_artwork);
             self.custom_error = None;
             self.custom_image = imported;
@@ -328,6 +397,7 @@ impl Backdrop {
     }
 
     pub fn expansion_image(&self) -> Option<Arc<RenderImage>> {
+        self.seen.set(true);
         self.cache.get(&self.current?).cloned()
     }
 
@@ -375,12 +445,21 @@ impl Backdrop {
         }
     }
 
+    /// Keep only the wallpapers in view. Each takes 8 MB, and as much again as a texture.
+    fn tidy(&mut self, cx: &mut Context<Self>) {
+        let shown = [self.current, self.transition.map(|(old, _)| old)];
+        let old = self.cache.extract_if(|id, _| !shown.contains(&Some(*id)));
+        release(old.map(|(_, image)| image), cx);
+    }
+
     fn display(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
         if self.current != Some(expansion) {
             self.transition = self
                 .current
                 .replace(expansion)
                 .map(|old| (old, Instant::now()));
+            self.seen.set(false);
+            self.tidy(cx);
             cx.notify();
         }
         self.schedule_rotation(expansion, cx);
@@ -398,15 +477,22 @@ impl Backdrop {
         let timer = cx.background_executor().timer(ROTATION_INTERVAL);
         self.rotation = Some(cx.spawn(async move |view, cx| {
             timer.await;
-            let _ = view.update(cx, |backdrop, cx| backdrop.show(next, cx));
+            let _ = view.update(cx, |backdrop, cx| {
+                if backdrop.seen.get() {
+                    backdrop.show(next, cx);
+                } else {
+                    backdrop.schedule_rotation(expansion, cx);
+                }
+            });
         }));
     }
 }
 
 impl Render for Backdrop {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_theme(self.theme);
         let scene = palette.scene();
+        self.seen.set(true);
         let wide = crate::ui::is_wide(room(window));
         let layer = |image: &Arc<RenderImage>, opacity, expansion: Option<ExpansionArtwork>| {
             let image = image.clone();
@@ -479,6 +565,7 @@ impl Render for Backdrop {
                 window.request_animation_frame();
             } else {
                 self.transition = None;
+                self.tidy(cx);
             }
         }
         let custom = self.custom_image.as_ref().filter(|_| !self.browsing);
@@ -503,7 +590,16 @@ impl Render for Backdrop {
 
 #[cfg(test)]
 mod tests {
-    use super::load_custom;
+    use super::{Picture, load_custom, render_image};
+
+    #[test]
+    fn every_smaller_copy_has_an_area() {
+        for (width, height, copies) in [(720, 1, 1), (720, 3, 2), (720, 90, 5), (64, 64, 1)] {
+            let picture = Picture::new(render_image(image::RgbaImage::new(width, height)));
+            assert_eq!(picture.0.len(), copies, "{width}x{height}");
+            assert!(picture.0.iter().all(|copy| copy.size(0).height.0 > 0));
+        }
+    }
 
     #[test]
     fn custom_artwork_decodes_supported_files_and_rejects_invalid_ones() {

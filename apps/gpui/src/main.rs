@@ -22,9 +22,13 @@ use aethergate_core::{
 use aethergate_core::{
     bulletin, game_process, install, lodestone, report, session, setup, update, worlds,
 };
+// GPUI has one worker for each core and decodes pictures on them. Whatever may wait for
+// the network, a disk or another program has to leave them alone.
+use blocking::unblock;
 use gpui::{prelude::*, *};
 use session::Session;
 use std::{
+    cell::Cell,
     collections::HashMap,
     ffi::OsString,
     path::PathBuf,
@@ -104,6 +108,8 @@ struct Launcher {
     message: String,
     alert: bool,
     launch: launch::Controller,
+    /// Whether the last frame showed how long the game has been running.
+    clock_shown: Cell<bool>,
     report_copied: Option<(&'static str, Instant)>,
     sign_in: Option<SignIn>,
     sign_out: Option<SignOut>,
@@ -242,6 +248,7 @@ impl Launcher {
             message,
             alert,
             launch: launch::Controller::default(),
+            clock_shown: Cell::default(),
             report_copied: None,
             sign_in: None,
             sign_out: None,
@@ -305,7 +312,7 @@ impl Launcher {
                                 view.sign_in = None;
                                 view.refresh_installation(cx);
                             }
-                            if session.running()
+                            if session.running() && view.clock_shown.get()
                                 || session != snapshot
                                 || blocked != view.launch.blocks_play()
                             {
@@ -317,8 +324,12 @@ impl Launcher {
                     {
                         break;
                     }
-                } else if snapshot.running() && view.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
+                } else if snapshot.running() {
+                    let _ = view.update(cx, |view, cx| {
+                        if view.clock_shown.get() {
+                            cx.notify();
+                        }
+                    });
                 }
                 executor.timer(Duration::from_secs(1)).await;
             }
@@ -333,24 +344,28 @@ impl Launcher {
         self.promotions_loading = true;
         let offline = self.offline;
         cx.notify();
-        let job = cx.background_executor().spawn(async move {
+        let job = unblock(move || {
             let promotions = lodestone::promotions(offline).map_art(artwork::render_image);
             let events = artwork::events(&promotions.features);
             (promotions, events)
         });
         cx.spawn(async move |view, cx| {
-            let (result, events) = job.await;
+            let (latest, events) = job.await;
             let _ = view.update(cx, |s, cx| {
                 s.promotions_loading = false;
-                for event in std::mem::replace(&mut s.events, events) {
-                    event.art.release(cx);
+                if let Some(old) = s.promotions.refresh(latest) {
+                    artwork::release(old.into_iter().filter_map(|feature| feature.art), cx);
+                    for event in std::mem::replace(&mut s.events, events) {
+                        event.art.release(cx);
+                    }
+                    // These make room for events on Home.
+                    let unused = [artwork::Bundled::Pictomancer, artwork::Bundled::Crossroads];
+                    for picture in unused.into_iter().take(s.events.len()) {
+                        picture.release(cx);
+                    }
+                    s.feature = 0;
+                    s.feature_changed = Instant::now();
                 }
-                for image in s.promotions.features.iter().filter_map(|f| f.art.as_ref()) {
-                    cx.drop_image(image.clone(), None);
-                }
-                s.promotions = result;
-                s.feature = 0;
-                s.feature_changed = Instant::now();
                 cx.notify();
             });
         })
@@ -410,9 +425,7 @@ impl Launcher {
         if !self.worlds.begin(self.offline) {
             return;
         }
-        let job = cx
-            .background_executor()
-            .spawn(async { lodestone::worlds() });
+        let job = unblock(lodestone::worlds);
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let _ = view.update(cx, |s, cx| {
@@ -430,9 +443,7 @@ impl Launcher {
         self.installation_revision = self.installation_revision.wrapping_add(1);
         let revision = self.installation_revision;
         let config = self.cfg.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { install::inspect(&config) });
+        let job = unblock(move || install::inspect(&config));
         cx.spawn(async move |view, cx| {
             let installation = job.await;
             let _ = view.update(cx, |s, cx| {
@@ -452,9 +463,7 @@ impl Launcher {
         }
         let offline = self.offline;
         self.loading_thumbnails = !offline;
-        let job = cx
-            .background_executor()
-            .spawn(async move { bulletin::fetch(offline) });
+        let job = unblock(move || bulletin::fetch(offline));
         cx.spawn(async move |view, cx| {
             let result = job.await;
             let fresh = view.update(cx, |s, cx| {
@@ -464,16 +473,14 @@ impl Launcher {
                 fresh
             });
             if let Ok(Some((revision, stories))) = fresh {
-                let art = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let banners = lodestone::thumbnails(&stories).into_iter();
-                        banners
-                            .map(|(url, banner)| (url, artwork::render_image(banner)))
-                            .map(|(url, banner)| (url, artwork::Picture::new(banner)))
-                            .collect()
-                    })
-                    .await;
+                let art = unblock(move || {
+                    let banners = lodestone::thumbnails(&stories).into_iter();
+                    banners
+                        .map(|(url, banner)| (url, artwork::render_image(banner)))
+                        .map(|(url, banner)| (url, artwork::Picture::new(banner)))
+                        .collect()
+                })
+                .await;
                 let _ = view.update(cx, |s, cx| {
                     if !s.feed.is_current(revision) {
                         return;
@@ -534,15 +541,13 @@ impl Launcher {
                     return;
                 }
             };
-            let (path, checked) = cx
-                .background_executor()
-                .spawn(async move {
-                    let checked = field
-                        .validate(&path)
-                        .map(|pixels| pixels.map(artwork::render_image));
-                    (path, checked)
-                })
-                .await;
+            let (path, checked) = unblock(move || {
+                let checked = field
+                    .validate(&path)
+                    .map(|pixels| pixels.map(artwork::render_image));
+                (path, checked)
+            })
+            .await;
             let _ = view.update(cx, |s, cx| match checked {
                 Ok(image) => {
                     s.set_cfg_then(move |cfg| field.set(cfg, Some(path)), image, |_, _| {}, cx);
@@ -571,9 +576,7 @@ impl Launcher {
             self.launch.session(),
             self.launch.last_stage(),
         );
-        let job = cx
-            .background_executor()
-            .spawn(async move { report.collect() });
+        let job = unblock(move || report.collect());
         cx.spawn(async move |view, cx| {
             let text = job.await;
             let copied = (id, Instant::now());

@@ -7,11 +7,12 @@ description = "A small native GPUI launcher frontend for FINAL FANTASY XIV on Li
 
 [features]
 default = ["gui"]
-gui = ["dep:async-channel", "dep:gpui", "dep:image", "dep:zeroize"]
+gui = ["dep:async-channel", "dep:blocking", "dep:gpui", "dep:image", "dep:zeroize"]
 
 [dependencies]
 aethergate-core.workspace = true
 async-channel = { workspace = true, optional = true }
+blocking = { workspace = true, optional = true }
 gpui = { version = "0.2.2", optional = true }
 image = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
