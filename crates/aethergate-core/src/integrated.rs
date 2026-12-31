@@ -581,7 +581,7 @@ sleep {work}
             )
             .unwrap();
             // The Steam entry stays active for as long as the companion runs.
-            assert_eq!(bridge.read(&mut [0]).unwrap(), 0);
+            assert_eq!(bridge.read_to_end(&mut Vec::new()).unwrap(), 0);
             assert_eq!(done.exists(), finishes, "{message}");
         }
     }
