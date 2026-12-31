@@ -1,6 +1,6 @@
 # Aethergate multi-frontend migration handoff
 
-**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md), which the Qt interface has followed since. Everything is on `main`. It was first released on 2026-12-31 as the test version `0.6.0-beta.1`.
+**The shared backend, the GPUI migration and the Qt Quick frontend are implemented.** Both interfaces come in one package, and players switch between them in Settings. The work was done in six stacked phases and then merged with [the new GPUI look](home-design.md), which the Qt interface has followed since. Everything is on `main`. It was first released on 2026-12-31, as the test version `0.6.0-beta.1` and then as `1.0.0`.
 
 | Phase | Branch and last commit | Result |
 | --- | --- | --- |
@@ -14,7 +14,7 @@
 | 7. New look | `new-ui` at `7ae7c82`, merged into `main` | A new Home, one header for all pages, slimmer News and Settings, and an interface size setting, all in GPUI. See the [merge and its results](#merge-with-the-new-look). |
 | 8. New look in Qt | `feat/qml-new-look` at `3eb6d88`, merged into `main` | `aethergate-qml` has the same look, title bar and interface size. See the [results](#the-new-look-in-qt). |
 
-**Start here.** Work from `main`, which contains every phase. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to test `0.6.0-beta.1` on real systems with the [checklist](packaging.md#before-the-first-stable-release-with-the-qt-interface). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
+**Start here.** Work from `main`, which contains every phase. Run the [standard checks](#build-and-verification) for the core and GPUI, then the [Qt checks](#qt-quick-build). The next step is to finish the checks on real systems with the [checklist](packaging.md#checks-on-real-systems). The architecture and API sections describe the current code. Results, commits and file lists are records of the phase they name. The ordered list is under [remaining work](#remaining-work).
 
 - [Architecture and compatibility](#what-changed) explains where code belongs and what existing installations expect. [Qt Quick architecture](#qt-quick-architecture) covers the new client.
 - [Shared backend API](#shared-backend-api) covers worker ownership, saves, Play, sign-in, content, updates, and the [interface switch and saved login](#interface-switch-and-saved-login).
@@ -428,10 +428,10 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 
 ## Known limitations
 
-- **Only a test version has been released.** CI and **Publish Release** passed on GitHub on 2026-12-31, including every package check. The updater offers stable versions only, so nobody has updated to a version with Qt yet. See [packaging limitations](packaging.md#known-limitations).
+- **Updating is only partly tested.** The published AppImages of 0.5.0 and `0.6.0-beta.1` updated themselves to 1.0.0 in an isolated session. The DEB and RPM have not been updated from 0.5.0 on a real system. See [packaging limitations](packaging.md#known-limitations).
 - **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Qt's own `qml.exe` froze the same way with a small animated test window, so the fault is in that Wine and Qt setup, not in Aethergate's code. It does not show how the default renderer behaves on Windows, so check that on a real PC first. A native MSVC build is also untested.
 - **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
-- **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, portal file choosers other than GTK's, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
+- **QML has met few real services.** It has started the game through native Steam on one computer. Other accounts and routes, keyring, OTP and patching are untested, as are the official installer under Wine, portal file choosers other than GTK's, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
 - **Qt has two limits of its own.** It cannot guarantee that every temporary credential string is erased from memory. It also has no function for the window menu that GPUI opens with a right click on the title bar.
 - **GPUI 0.2.2 does not notice when an X11 server goes away.** The standard interface then keeps running at full CPU use until it is stopped. On Wayland it exits. `1e11bcb` does the same.
@@ -442,7 +442,7 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 
 ## Remaining work
 
-1. **Rehearse the release on GitHub.** Follow the [release checklist](packaging.md#before-the-first-stable-release-with-the-qt-interface).
+1. **Finish the package checks.** Follow the [checklist](packaging.md#checks-on-real-systems).
 2. **Build and run QML on real Windows.** Start with the default renderer. Use matching Qt and Rust compiler ABIs. Check launch routes, file dialogs, window actions and the executable's icon and version details, for which `apps/qml` has no resource script yet.
 3. **Complete the real-system checks.** Follow the [Qt manual list](../apps/qml/README.md#manual-verification-before-distribution) and the GPUI items under [known limitations](#known-limitations). Use disposable installations and an authorized account.
 4. **Package QML for Windows.** The updater expects one executable, and Qt needs its libraries beside it. Choose an installer or a static Qt build, then extend the asset list. Settings offers the choice as soon as both programs are installed.

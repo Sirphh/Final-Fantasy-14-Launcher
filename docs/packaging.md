@@ -95,12 +95,14 @@ A failure in the experimental Qt interface therefore also stops a release. This 
 - **Packages are unsigned.** `SHA256SUMS` detects a damaged download, not a compromised release.
 - **Automated windows use software rendering** and contain no game, account or Steam session.
 
-## Before the first stable release with the Qt interface
+## Checks on real systems
 
-`0.6.0-beta.1` is a test version, which the updater doesn't offer. Automated checks cannot replace these.
+`1.0.0` is the first stable release with the Qt interface. Automated checks cannot replace these, and the open ones still need doing.
 
 - [x] Run CI on GitHub. Then run **Publish Release** as a dry run from `main` and review the `aethergate-release` artifact and notes.
 - [ ] Install each package on a real desktop. Switch interfaces both ways. Check the menu entry, its Play and Offline actions, the icon and window grouping on Wayland and X11 with each one.
-- [ ] Update a 0.5.0 AppImage, DEB and RPM to the new release. Confirm that each opens the standard interface with its settings intact and offers the Qt one.
-- [ ] After publishing, update an AppImage with a lower version from within the Qt interface. Check the download, checksum, replacement, backup and shortcut. No earlier release with Qt exists to test this in advance.
+- [x] Update a 0.5.0 AppImage to 1.0.0. In an isolated session it downloaded, verified and replaced itself, kept a backup, and opened the standard interface with its settings intact.
+- [ ] Update a 0.5.0 DEB and RPM in the same way.
+- [x] Update an AppImage from within the Qt interface. `0.6.0-beta.1` updated itself to 1.0.0 in an isolated session and reopened in Qt.
+- [ ] Check that a desktop shortcut still works after an update.
 - [ ] Complete the [Qt manual checks](../apps/qml/README.md#manual-verification-before-distribution).
