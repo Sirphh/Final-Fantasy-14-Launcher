@@ -98,7 +98,7 @@ impl Model {
             |m, result| {
                 m.content.dirty = true;
                 m.content.promotions_loading = false;
-                m.content.promotions = result;
+                m.content.promotions.refresh(result);
             },
         );
     }

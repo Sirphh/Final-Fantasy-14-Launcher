@@ -50,6 +50,21 @@ impl<T> Default for Promotions<T> {
     }
 }
 
+impl<T> Promotions<T> {
+    /// Show the result of a refresh, but keep what it could not load again. Returns the
+    /// features that it replaces.
+    pub fn refresh(&mut self, latest: Self) -> Option<Vec<Feature<T>>> {
+        if latest.patches.is_empty() {
+            self.cached |= !self.patches.is_empty();
+        } else {
+            self.patches = latest.patches;
+            self.cached = latest.cached;
+        }
+        (!latest.features.is_empty())
+            .then(|| std::mem::replace(&mut self.features, latest.features))
+    }
+}
+
 impl Promotions {
     /// Convert decoded images to frontend resources on a worker, before display.
     pub fn map_art<T>(self, convert: impl Fn(Artwork) -> T) -> Promotions<T> {
@@ -541,6 +556,31 @@ pub fn worlds() -> Result<Vec<Region>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_refresh_keeps_what_was_loaded() {
+        let loaded = |title: &str| Promotions {
+            features: vec![Feature {
+                category: "EVENT",
+                title: title.into(),
+                url: String::new(),
+                art: None::<()>,
+                full_bleed: false,
+            }],
+            patches: vec![PublishedPatch {
+                title: title.into(),
+                url: String::new(),
+            }],
+            cached: false,
+        };
+        let mut shown = Promotions::default();
+        assert!(shown.refresh(Promotions::default()).is_none() && !shown.cached);
+        assert!(shown.refresh(loaded("first")).unwrap().is_empty());
+        assert!(shown.refresh(Promotions::default()).is_none() && shown.cached);
+        assert_eq!((shown.features.len(), shown.patches.len()), (1, 1));
+        assert_eq!(shown.refresh(loaded("second")).unwrap()[0].title, "first");
+        assert!(!shown.cached && shown.patches[0].title == "second");
+    }
 
     #[test]
     fn distinguishes_unrecognized_world_status_and_character_creation() {
