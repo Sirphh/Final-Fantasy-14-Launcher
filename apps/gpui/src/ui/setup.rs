@@ -1072,7 +1072,7 @@ impl Launcher {
             .when(approval.replaces, |card| {
                 card.child(text(
                     if approval.target == companion::Target::Standalone {
-                        "It replaces the companion Aethergate uses now. The current one stays on your disk."
+                        "It replaces the companion Aethergate uses now. One that you installed by hand stays on your disk."
                     } else {
                         "It replaces the companion in XLCore [XLM]. One that you installed by hand is kept beside it as xlcore-previous."
                     },

@@ -2,7 +2,7 @@
 
 Choose **Settings → Integrated sign-in** after installing the compatible XIVLauncher.Core build. **Play** keeps the Square Enix account form, one-time password prompt, update progress and launch errors in Aethergate’s launch panel. **Open external launcher** retries through the same edition’s external route after an integrated failure. You can also select **External XIVLauncher.Core** or **Official** in Settings.
 
-**Settings → Setup wizard → Integrated sign-in** can install the compatible companion, or update an installed one, from the complete Linux publish folder built below. Choose the folder, review where the files will go, and select **Install components**. Aethergate copies the folder and checks the companion protocol before enabling it. An update leaves a companion that you installed in XLM by hand beside the new one as `xlcore-previous`. With native Steam and XLCore [XLM] 0.4.0 installed, the wizard can also add the Steam bridge and pre-launch hook. Select XLCore [XLM] for the matching game entry in Steam. The steps below include manual installation if you already manage those files yourself.
+**Settings → Setup wizard → Integrated sign-in** can install the compatible companion, or update an installed one, from the complete Linux publish folder built below. Choose the folder, review where the files will go, and select **Install components**. Aethergate copies the folder and checks the companion protocol before enabling it. An update removes the copy that Aethergate made before and keeps a companion that you installed by hand. In XLM it stays beside the new one as `xlcore-previous`. With native Steam and XLCore [XLM] 0.4.0 installed, the wizard can also add the Steam bridge and pre-launch hook. Select XLCore [XLM] for the matching game entry in Steam. The steps below include manual installation if you already manage those files yourself.
 
 Use the external launcher to configure the game and Wine paths.
 
@@ -86,6 +86,8 @@ cp -a "$xlcore_src/publish/." "$xlm_dir/aethergate/xlcore/"
 Run Aethergate as the same desktop user as native Steam, with a private `XDG_RUNTIME_DIR`. The hook keeps the selected Steam entry active while Aethergate runs the companion. The bridge sends the library app ID and waits. When automatic closing is enabled, Aethergate passes a Linux process handle (pidfd) for the companion to the bridge after `game_started`. The bridge confirms receipt and waits for the companion to exit, keeping the Steam entry active after the window closes. With an older bridge or a kernel that cannot provide a pidfd, Aethergate stays open to maintain the connection. The sign-in form talks directly to the companion over its own inherited socket. Launching the game directly from Steam follows XLM’s regular startup.
 
 Both interfaces use the same bridge, companion and hook. A working bridge is kept. If the Aethergate it leads to is later moved or removed, the wizard reports the bridge as missing, and **Install components** links it to the one you are using. Any other file at that path is left for you to review.
+
+The bridge of an AppImage mounts it like a normal start. If that is not possible, for example without FUSE, it unpacks about 150 MB into the temporary folder. A bridge installed by Aethergate 1.0.0 or earlier always unpacks, and the files stay there until the folder is cleared. **Install components** replaces it.
 
 ## Local protocol, version 2
 

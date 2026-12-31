@@ -180,6 +180,16 @@ pub fn xlm_companion(tool: &Path) -> PathBuf {
     tool.join("aethergate/xlcore/XIVLauncher.Core")
 }
 
+/// Where XLM keeps its companion in each Steam installation that can be found.
+#[cfg(unix)]
+pub(crate) fn xlm_companions() -> Vec<PathBuf> {
+    [false, true]
+        .into_iter()
+        .flat_map(|flatpak| steam_roots(flatpak).paths)
+        .map(|root| xlm_companion(&xlm_path(&root)))
+        .collect()
+}
+
 #[cfg(unix)]
 fn xlm_selected(tool: Option<&str>) -> bool {
     tool.is_some_and(|name| name.eq_ignore_ascii_case("xlm"))

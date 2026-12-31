@@ -16,7 +16,15 @@ use crate::{
 const BINARY: &str = "XIVLauncher.Core";
 const COPY_PREFIX: &str = "xlcore-";
 const HOOK: &[u8] = include_bytes!("../../../../packaging/xlm/aethergate.sh");
-const APPIMAGE_BRIDGE: &[u8] =
+/// Starts the AppImage as usual if it can mount itself. Without FUSE it has to unpack itself,
+/// which leaves 150 MB in the temporary folder.
+const APPIMAGE_BRIDGE: &[u8] = b"#!/bin/sh
+image=${0%/*}/aethergate-appimage
+\"$image\" --version </dev/null >/dev/null 2>&1 || export APPIMAGE_EXTRACT_AND_RUN=1
+exec \"$image\" \"$@\"
+";
+/// The bridge up to version 1.0.0, which always unpacked the image.
+const UNPACKING_BRIDGE: &[u8] =
     b"#!/bin/sh\nAPPIMAGE_EXTRACT_AND_RUN=1 exec \"${0%/*}/aethergate-appimage\" \"$@\"\n";
 
 #[derive(Clone, PartialEq, Eq)]
@@ -261,9 +269,12 @@ fn install_steam(
                                 .is_ok_and(|path| path == program) => {}
                     Err(error) => return Err(steam_error(error)),
                 }
-                write_new_file(&runner, APPIMAGE_BRIDGE, 0o755).map_err(steam_error)?;
+                write_file(&runner, APPIMAGE_BRIDGE, 0o755, false).map_err(steam_error)?;
             }
         },
+        Ok(_) if has_text(&runner, UNPACKING_BRIDGE) => {
+            write_file(&runner, APPIMAGE_BRIDGE, 0o755, true).map_err(steam_error)?;
+        }
         Ok(_) if integrated::companion(&runner).is_ok() => {}
         Ok(_) => return Err(
             "The existing Steam bridge is unavailable. Review the Steam setup guide to repair it."
@@ -276,7 +287,7 @@ fn install_steam(
         return Err("The Steam bridge could not be started. Check that Aethergate is still installed at its original path.".into());
     }
     if !hook_installed {
-        write_new_file(&hook, HOOK, 0o644).map_err(steam_error)?;
+        write_file(&hook, HOOK, 0o644, false).map_err(steam_error)?;
     }
     Ok(())
 }
@@ -299,17 +310,52 @@ fn publish_copy(copy: &Path, link: &Path) -> io::Result<()> {
         let _ = fs::rename(&backup, link);
         return Err(error);
     }
-    let previous = fs::read_link(&backup).ok().filter(|path| {
-        path.parent() == copy.parent()
-            && path
-                .file_name()
-                .is_some_and(|name| name.as_encoded_bytes().starts_with(COPY_PREFIX.as_bytes()))
-    });
+    let previous = fs::read_link(&backup)
+        .ok()
+        .filter(|path| copy.parent().is_some_and(|data| is_copy(path, data)));
     if let Some(previous) = previous {
         fs::remove_file(&backup)?;
         let _ = fs::remove_dir_all(previous);
     }
     Ok(())
+}
+
+/// Whether Aethergate made this folder in its data directory.
+fn is_copy(directory: &Path, data: &Path) -> bool {
+    directory.parent() == Some(data)
+        && directory
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(COPY_PREFIX.as_bytes()))
+}
+
+/// Remove our copy of a companion after a newer copy took its place in the settings.
+/// Companions installed by hand and copies that are still in use stay.
+pub(super) fn remove_replaced(previous: &Path, current: &Path) {
+    let Some(data) = data_directory().ok().and_then(|d| d.canonicalize().ok()) else {
+        return;
+    };
+    let copy = |command: &Path| {
+        let directory = command.parent().filter(|path| is_copy(path, &data));
+        directory.map(Path::to_owned)
+    };
+    let (Some(old), Some(new)) = (copy(previous), copy(current)) else {
+        return;
+    };
+    let inside = |path: io::Result<PathBuf>| path.is_ok_and(|path| path.starts_with(&old));
+    let running = || {
+        fs::read_dir("/proc").is_ok_and(|mut processes| {
+            processes.any(|process| {
+                process.is_ok_and(|process| inside(fs::read_link(process.path().join("exe"))))
+            })
+        })
+    };
+    let linked = || {
+        let companions = install::xlm_companions();
+        companions.iter().any(|path| inside(path.canonicalize()))
+    };
+    if old != new && !linked() && !running() {
+        let _ = fs::remove_dir_all(old);
+    }
 }
 
 /// Whether the bridge installed in XLM still leads to an Aethergate executable.
@@ -321,9 +367,12 @@ pub fn has_steam_bridge(tool: &Path) -> bool {
 }
 
 fn is_appimage_bridge(runner: &Path) -> bool {
-    fs::metadata(runner)
-        .is_ok_and(|meta| meta.is_file() && meta.len() == APPIMAGE_BRIDGE.len() as u64)
-        && fs::read(runner).is_ok_and(|contents| contents == APPIMAGE_BRIDGE)
+    has_text(runner, APPIMAGE_BRIDGE) || has_text(runner, UNPACKING_BRIDGE)
+}
+
+fn has_text(path: &Path, text: &[u8]) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == text.len() as u64)
+        && fs::read(path).is_ok_and(|contents| contents == text)
 }
 
 fn abandoned(link: &Path) -> bool {
@@ -331,14 +380,18 @@ fn abandoned(link: &Path) -> bool {
         && fs::metadata(link).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
-fn write_new_file(path: &Path, content: &[u8], mode: u32) -> io::Result<()> {
+fn write_file(path: &Path, content: &[u8], mode: u32, replace: bool) -> io::Result<()> {
     let mut stage = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     stage.write_all(content)?;
     stage
         .as_file()
         .set_permissions(fs::Permissions::from_mode(mode))?;
     stage.as_file().sync_all()?;
-    stage.persist_noclobber(path)?;
+    if replace {
+        stage.persist(path)?;
+    } else {
+        stage.persist_noclobber(path)?;
+    }
     Ok(())
 }
 
@@ -461,6 +514,55 @@ mod tests {
         });
         assert!(report.unwrap_err().contains("existing Steam bridge"));
         assert_eq!(fs::read_to_string(runner).unwrap(), "my own bridge");
+    }
+
+    #[test]
+    fn the_appimage_bridge_unpacks_the_image_only_if_it_cannot_mount() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = xlm(root.path());
+        let source = publish(
+            root.path(),
+            r#"{"type":"hello","version":2,"capabilities":["login","patch","cancel_prompt"],"steam_app_id":39210}"#,
+        );
+        let image = root.path().join("Aethergate.AppImage");
+        let data = root.path().join("companion copies");
+        let install = || {
+            let bridge = Bridge::AppImage(image.clone());
+            install_steam(&tool, Some(&source), &bridge, false, || Ok(data)).unwrap();
+        };
+        let runner = tool.join("aethergate/steam-bridge");
+        let start = |mounts: bool| {
+            let test = if mounts {
+                "true"
+            } else {
+                "[ -n \"$APPIMAGE_EXTRACT_AND_RUN\" ]"
+            };
+            let text = format!(
+                "#!/bin/sh\n{test} || exit 127\nprintf '<%s>' \"$APPIMAGE_EXTRACT_AND_RUN\" \"$@\"\n"
+            );
+            fs::write(&image, text).unwrap();
+            let output = std::process::Command::new(&runner)
+                .args(["--steam-bridge", "/run/user/a socket"])
+                .env_remove("APPIMAGE_EXTRACT_AND_RUN")
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        fs::write(&image, "").unwrap();
+        fs::set_permissions(&image, fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Setup replaces the script of an earlier version. Its image is still in place.
+        fs::create_dir(tool.join("aethergate")).unwrap();
+        symlink(&image, tool.join("aethergate/aethergate-appimage")).unwrap();
+        write_file(&runner, UNPACKING_BRIDGE, 0o755, false).unwrap();
+        assert!(has_steam_bridge(&tool));
+        install();
+        assert_eq!(fs::read(&runner).unwrap(), APPIMAGE_BRIDGE);
+        assert!(has_steam_bridge(&tool));
+
+        assert_eq!(start(true), "<><--steam-bridge></run/user/a socket>");
+        assert_eq!(start(false), "<1><--steam-bridge></run/user/a socket>");
     }
 
     #[test]

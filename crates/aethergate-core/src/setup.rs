@@ -132,7 +132,15 @@ pub async fn save(
     original: Option<LauncherConfig>,
     draft: LauncherConfig,
 ) -> std::io::Result<LauncherConfig> {
-    blocking::unblock(move || draft.save_setup(original.as_ref()).map(|()| draft)).await
+    blocking::unblock(move || {
+        draft.save_setup(original.as_ref())?;
+        #[cfg(unix)]
+        if let Some(original) = original {
+            companion::remove_replaced(&original.companion_command, &draft.companion_command);
+        }
+        Ok(draft)
+    })
+    .await
 }
 
 /// Check the selected native Windows launcher without starting it.

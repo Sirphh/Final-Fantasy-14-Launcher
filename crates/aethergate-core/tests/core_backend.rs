@@ -648,6 +648,67 @@ fn interface_and_login_choices_are_saved_only_while_they_differ() {
     );
 }
 
+/// Each copy of a companion takes more than 100 MB.
+#[cfg(unix)]
+#[test]
+fn a_companion_update_removes_our_replaced_copy_only() {
+    use aethergate_core::setup;
+    use futures_lite::future::block_on;
+    use std::{os::unix::fs::symlink, process::Stdio};
+    isolated(
+        "a_companion_update_removes_our_replaced_copy_only",
+        |root| {
+            let data = setup::companion::data_directory().unwrap();
+            assert!(data.starts_with(root));
+            let copy = |directory: &Path| {
+                fs::create_dir_all(directory).unwrap();
+                let program = directory.join("XIVLauncher.Core");
+                fs::copy("/bin/sh", &program).unwrap();
+                program
+            };
+            let ours = |name: &str| copy(&data.join(format!("xlcore-{name}")));
+            let mut saved = None;
+            let mut save = |command: &Path| {
+                let config = LauncherConfig {
+                    companion_command: command.into(),
+                    ..saved.clone().unwrap_or_default()
+                };
+                saved = Some(block_on(setup::save(saved.take(), config)).unwrap());
+            };
+
+            let (first, second) = (ours("first"), ours("second"));
+            save(&first);
+            save(&second);
+            assert!(!first.parent().unwrap().exists() && second.is_file());
+
+            // A different choice is no update, and someone else's files are never ours to delete.
+            let own = copy(&root.join("home/xlcore-own build"));
+            save(&own);
+            assert!(second.is_file());
+            let third = ours("third");
+            save(&third);
+            assert!(own.is_file());
+
+            // XLM uses this one too.
+            let xlm = root.join("home/.steam/root/compatibilitytools.d/XLM/aethergate");
+            fs::create_dir_all(&xlm).unwrap();
+            symlink(third.parent().unwrap(), xlm.join("xlcore")).unwrap();
+            let fourth = ours("fourth");
+            save(&fourth);
+            assert!(third.is_file());
+
+            let mut running = Command::new(&fourth).stdin(Stdio::piped()).spawn().unwrap();
+            let fifth = ours("fifth");
+            save(&fifth);
+            assert!(fourth.is_file());
+            drop(running.stdin.take());
+            running.wait().unwrap();
+            save(&fourth);
+            assert!(!fifth.exists() && fourth.is_file());
+        },
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_routes_and_preferences() {

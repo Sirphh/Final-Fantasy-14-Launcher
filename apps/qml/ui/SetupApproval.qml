@@ -17,7 +17,7 @@ ColumnLayout {
     SetupText {
         visible: !!step.request.replaces
         text: step.request.steam ? "It replaces the companion in XLCore [XLM]. One that you installed by hand is kept beside it as xlcore-previous."
-            : "It replaces the companion Aethergate uses now. The current one stays on your disk."
+            : "It replaces the companion Aethergate uses now. One that you installed by hand stays on your disk."
     }
     SetupText {
         visible: !!step.request.steam
