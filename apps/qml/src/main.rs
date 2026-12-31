@@ -18,7 +18,12 @@ use aethergate_core::{
 };
 use bridge::Sender;
 use serde_json::{Value, json};
-use std::{collections::VecDeque, process::ExitCode, time::Instant};
+use std::{
+    collections::VecDeque,
+    panic::{AssertUnwindSafe, catch_unwind},
+    process::{ExitCode, abort},
+    time::Instant,
+};
 
 const HELP: &str = "Aethergate · FINAL FANTASY XIV launcher (experimental Qt Quick version)
 Usage: aethergate-qml [OPTION]
@@ -97,6 +102,17 @@ fn result(r: Result<(), String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Run a job on a thread of its own. If it panics, its result never arrives, and the
+/// window would wait for it for good. End this program instead, as a panic on Qt's thread
+/// does. The standard interface then opens in its place.
+fn spawn(job: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        if catch_unwind(AssertUnwindSafe(job)).is_err() {
+            abort();
+        }
+    });
 }
 
 /// What happens after the window closes.
@@ -189,7 +205,7 @@ impl Model {
         done: impl FnOnce(&mut Model, T) + Send + 'static,
     ) {
         let sender = self.sender();
-        std::thread::spawn(move || {
+        spawn(move || {
             let result = job();
             sender.post(move |model| done(model, result));
         });
@@ -314,5 +330,33 @@ impl Model {
             "busy":self.launch.blocks_play(),
             "standard":self.standard,"canSwitch":self.can_switch_interface(),
         })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::spawn;
+    use std::{env, os::unix::process::ExitStatusExt, process::Command, thread, time::Duration};
+
+    #[test]
+    fn a_panicking_worker_ends_the_program() {
+        const CHILD: &str = "AETHERGATE_TEST_CHILD";
+        if env::var_os(CHILD).is_some() {
+            spawn(|| panic!("expected"));
+            thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_panicking_worker_ends_the_program",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        const SIGABRT: i32 = 6;
+        assert_eq!(output.status.signal(), Some(SIGABRT));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("expected"));
     }
 }

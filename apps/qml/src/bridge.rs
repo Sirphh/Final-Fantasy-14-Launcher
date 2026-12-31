@@ -85,7 +85,7 @@ pub struct BackendRust {
 impl ffi::Backend {
     fn initialize(self: Pin<&mut Self>, offline: bool, drafts: bool) {
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
+        crate::spawn(move || {
             let startup = aethergate_core::setup::startup();
             let updater = aethergate_core::update::Updater::new(offline);
             let _ = thread.queue(move |mut backend| {
