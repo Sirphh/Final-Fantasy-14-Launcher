@@ -24,7 +24,7 @@ Column {
         factor: block.small
         HomeNotices { width: parent.width; form: block.form }
     }
-    Item { width: 1; height: block.whole(block.form ? 8 * block.small : 8) }
+    Item { width: 1; height: block.whole(block.form ? 8 * block.small : 8 / App.frame.scale) }
 
     Zoomed {
         visible: block.form
