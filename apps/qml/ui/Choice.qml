@@ -11,12 +11,13 @@ PressButton {
     Accessible.role: Accessible.RadioButton
     Accessible.checked: selected
     implicitHeight: 34
-    horizontalPadding: 9
+    // The label may come closer to the edges before it is cut short.
+    horizontalPadding: 4
     fill: selected ? App.theme.selected : App.theme.raised
     hoverFill: App.theme.hover
     edge: selected ? App.theme.accent : App.theme.rule
     contentItem: Item {
-        implicitWidth: label.implicitWidth + (dot.visible ? 15 : 0)
+        implicitWidth: label.implicitWidth + (dot.visible ? 15 : 0) + 10
         implicitHeight: label.implicitHeight
         Row {
             anchors.centerIn: parent

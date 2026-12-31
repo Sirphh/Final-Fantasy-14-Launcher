@@ -40,6 +40,16 @@
         }
         return Array.from(item.children).reduce((all, child) => all.concat(cut(child, left, right)), found)
     }
+    /// Texts that end with an ellipsis because they lack room.
+    function shortened(item = shell) {
+        if (!item.visible) return []
+        return Array.from(item.children).reduce((all, child) => all.concat(shortened(child)), item.truncated ? [item.text] : [])
+    }
+    /// Texts that can't be read to their end. One headline is too long for Home, and
+    /// other fonts can be wider.
+    function lost() {
+        return cut().concat(App.families.includes(App.sans) ? shortened().filter(text => !text.startsWith("A topic with")) : [])
+    }
     function capture(name) {
         capturing = true
         shell.grabToImage(result => {

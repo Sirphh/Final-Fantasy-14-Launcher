@@ -89,7 +89,7 @@ Main {
                 // Layouts and pictures arrive a moment later.
                 if (++win.settled < 3) return
                 const missing = win.texts[page].filter(text => !win.shows(text))
-                const cut = win.cut()
+                const cut = win.lost()
                 if (missing.length || cut.length) {
                     console.error(width, "×", height, size + "%", page, "lacks", missing.join(" · "), "and cuts", cut.join(" · "))
                     win.capture("page")
