@@ -16,7 +16,7 @@ QtObject {
     // 1 at the mockup sizes. Larger windows enlarge the whole composition, and
     // the interface size setting shrinks the result.
     readonly property real scale: clamp(Math.min(width / (wide ? 1280 : 960), height / (wide ? 800 : 1080)) * zoom, 1, 1.5)
-    readonly property real header: 144 * scale
+    readonly property real header: whole(144 * scale)
 
     // These are in mockup pixels, which Home scales by `scale`.
     readonly property real body: height / scale - 144 - 32
@@ -51,9 +51,10 @@ QtObject {
     function clamp(value, low, high) {
         return Math.min(high, Math.max(low, value))
     }
-    /// The nearest length that is whole pixels of the window, for sharp lines.
-    function whole(length) {
-        return Math.round(length * zoom) / zoom
+    /// The nearest length that is whole pixels of the window, for sharp lines. Inside
+    /// something scaled, `factor` tells by how much.
+    function whole(length, factor = 1) {
+        return Math.round(length * zoom * factor) / (zoom * factor)
     }
     function news(rows) {
         return 52 + 39 * rows

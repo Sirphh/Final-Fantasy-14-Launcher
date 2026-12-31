@@ -21,6 +21,7 @@ Row {
             width: buttons.cell
             height: buttons.cell
             padding: 0
+            density: buttons.density
             text: buttons.actions[index][0]
             hint: text
             hoverFill: index === 2 ? "#b23643" : Qt.alpha(buttons.color, 0.14)

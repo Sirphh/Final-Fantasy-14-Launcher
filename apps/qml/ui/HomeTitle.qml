@@ -47,6 +47,7 @@ Column {
     }
 
     Zoomed {
+        id: heading
         factor: title.factor
         Column {
             // The wordmarks have transparent margins, so pull their neighbors in.
@@ -93,19 +94,22 @@ Column {
             }
         }
     }
-    Item { width: 1; height: 9 * title.factor }
+    Item { width: 1; height: App.frame.whole(heading.height + 9 * title.factor, App.frame.scale) - heading.height }
     Zoomed {
         id: controls
         // The button stays large enough to read and to press, and the dots keep
         // their size.
         readonly property real unit: 1 / App.frame.scale / factor
+        readonly property real density: title.density * factor
         factor: Math.max(title.factor, 13 / 16 / App.frame.scale)
         Row {
             spacing: 10
             PressButton {
                 id: more
                 text: "Learn More"
-                height: Math.max(44, 32 * controls.unit)
+                width: App.frame.whole(implicitWidth, 1 / controls.unit)
+                height: App.frame.whole(Math.max(44, 32 * controls.unit), 1 / controls.unit)
+                density: controls.density
                 leftPadding: 25
                 rightPadding: 25
                 radius: 8
@@ -130,6 +134,7 @@ Column {
                         objectName: "slide" + modelData
                         width: 20 * controls.unit
                         height: width
+                        density: controls.density
                         text: modelData === "Custom" ? "Custom artwork" : modelData
                         hint: text
                         hoverFill: "#33ffffff"

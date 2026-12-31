@@ -12,7 +12,6 @@ PressButton {
     property bool above: false
     property int size: 14
     property color color: App.theme.ink
-    property real density: App.zoom
     readonly property bool trial: App.cfg.trial
     readonly property bool locked: App.state.busy
     text: account ? (App.cfg.edition === "Steam" ? "Steam Account" : "Square Enix Account")

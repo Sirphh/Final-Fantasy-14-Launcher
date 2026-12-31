@@ -15,9 +15,13 @@ AbstractButton {
     property string hint: ""
     property string hintLine: ""
     property int cursor: Qt.PointingHandCursor
+    /// Window pixels for each of its own, where a parent is scaled.
+    property real density: App.zoom
     readonly property bool lit: hovered || visualFocus
     readonly property bool explain: enabled && lit && !!hint
     padding: 1
+    // Rounded up to whole pixels of the window. Text ends in the middle of one.
+    implicitWidth: Math.ceil((implicitContentWidth + leftPadding + rightPadding) * density - 0.01) / density
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     opacity: !enabled ? 0.55 : down ? 0.8 : 1
@@ -32,7 +36,7 @@ AbstractButton {
     background: Rectangle {
         radius: control.radius
         color: control.hovered ? control.hoverFill : control.fill
-        border.width: App.hair
+        border.width: 1 / control.density
         border.pixelAligned: false
         border.color: control.visualFocus ? control.focusEdge : control.hovered ? control.hoverEdge : control.edge
     }

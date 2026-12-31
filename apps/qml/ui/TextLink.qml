@@ -25,7 +25,7 @@ PressButton {
             Rectangle {
                 visible: link.hovered
                 width: parent.width
-                height: App.hair
+                height: 1 / link.density
                 y: Math.round(parent.height - link.size * 0.2)
                 color: link.color
             }

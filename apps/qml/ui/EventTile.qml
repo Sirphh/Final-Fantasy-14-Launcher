@@ -10,7 +10,8 @@ PressButton {
     property string url: feature?.url ?? ""
     property string art: feature?.image ?? ""
     readonly property color ground: "#0a0f19"
-    readonly property real hair: App.hair / App.frame.scale
+    readonly property real hair: 1 / density
+    density: App.zoom * App.frame.scale
     text: feature?.title ?? ""
     hint: text
     padding: 0
@@ -24,7 +25,7 @@ PressButton {
             source: tile.art
             keep: Qt.point(0.5, 0.2)
             radius: tile.radius - 1
-            density: App.zoom * App.frame.scale
+            density: tile.density
         }
         Rectangle {
             anchors.fill: parent

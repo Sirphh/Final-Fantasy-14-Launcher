@@ -11,15 +11,15 @@ Item {
     readonly property var details: person?.details ?? ({})
 
     // The arrangement follows the room that is left beside the list.
-    readonly property real inset: App.frame.clamp(width * 0.016, 12, 24)
+    readonly property real inset: App.frame.whole(App.frame.clamp(width * 0.016, 12, 24))
     readonly property real room: Math.min(width, 1560) - 2 * inset
-    readonly property real gap: App.frame.clamp(room * 0.012, 10, 18)
+    readonly property real gap: App.frame.whole(App.frame.clamp(room * 0.012, 10, 18))
     readonly property bool stacked: room < 940
     readonly property bool compact: room < 660
     readonly property bool roomy: room >= 1120
-    readonly property real photo: Math.max(118, room * 0.185)
+    readonly property real photo: App.frame.whole(Math.max(118, room * 0.185))
     readonly property real shift: compact ? 0 : photo + gap
-    readonly property real gear: stacked ? Math.min(room, 450) : room * 0.305
+    readonly property real gear: App.frame.whole(stacked ? Math.min(room, 450) : room * 0.305)
     readonly property real jobs: room - shift - (stacked ? 0 : gear + gap)
     readonly property real summary: 94
     property bool expanded: false
@@ -86,7 +86,7 @@ Item {
 
     ColumnLayout {
         id: sheet
-        x: (profile.width - width) / 2
+        x: App.frame.whole((profile.width - width) / 2)
         y: profile.roomy ? App.frame.clamp(profile.stageHeight - 866, 24, 84) : 20
         width: profile.room
         spacing: profile.gap

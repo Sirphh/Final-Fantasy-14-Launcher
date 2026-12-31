@@ -27,7 +27,7 @@ Item {
 
     CharacterList {
         id: list
-        width: Math.max(250, App.frame.width * App.zoom * 0.217)
+        width: App.frame.whole(Math.max(250, App.frame.width * App.zoom * 0.217))
         height: parent.height
         onDiscover: {
             App.send("content.discover")

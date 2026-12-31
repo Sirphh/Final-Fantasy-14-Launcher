@@ -23,7 +23,7 @@ Sheet {
 
     Status { visible: page.turned }
     Feature { visible: page.featured && !page.turned }
-    NewsPanel { Layout.fillWidth: true; rows: 7; hair: App.hair }
+    NewsPanel { Layout.fillWidth: true; rows: 7; density: App.zoom }
     Feature { visible: page.featured && page.turned }
     Status { visible: !page.turned }
 }

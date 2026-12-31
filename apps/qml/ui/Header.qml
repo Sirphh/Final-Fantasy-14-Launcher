@@ -11,7 +11,7 @@ Control {
     // The wordmarks give way to the account menu in the narrowest windows.
     readonly property real brand: App.frame.width < 820 ? 0.76 : 1
     readonly property var tabs: [["Home", "Home"], ["News", "News"], ["Patches", "Patch Notes"], ["Worlds", "Worlds"], ["Character", "Character"], ["Settings", "Settings"]]
-    implicitHeight: 144 * unit
+    implicitHeight: App.frame.header
     padding: 0
     font.family: App.homeSans
     contentItem: Zoomed {
@@ -36,7 +36,8 @@ Control {
                     mipmap: true
                 }
                 Rectangle {
-                    x: 254
+                    // A line between two pixels of the window would be soft.
+                    x: (App.frame.whole(32 + 254 * header.brand, header.unit) - 32) / header.brand
                     y: 12
                     width: 1 / (header.density * header.brand)
                     height: 44
@@ -80,6 +81,7 @@ Control {
                         leftPadding: 22
                         rightPadding: 22
                         height: 48
+                        density: header.density
                         hoverFill: "#16ffffff"
                         Accessible.role: Accessible.PageTab
                         contentItem: Item {

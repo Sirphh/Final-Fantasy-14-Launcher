@@ -25,8 +25,8 @@ PageScroll {
         id: panel
         y: App.frame.gap
         width: rail.availableWidth
-        height: implicitHeight
-        inset: rail.compact ? 12 : 16 * rail.factor
+        height: App.frame.whole(implicitHeight)
+        inset: rail.compact ? 12 : App.frame.whole(16 * rail.factor)
         spacing: rail.compact ? 7 : 13 * rail.factor
         gradient: Gradient {
             GradientStop { position: 0; color: App.theme.raised }

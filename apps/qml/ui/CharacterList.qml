@@ -23,7 +23,7 @@ Item {
         color: Qt.alpha(App.theme.muted, 0.29)
     }
     ColumnLayout {
-        readonly property real inset: Math.min(App.frame.clamp(list.width * 0.08, 10, 30), (list.width - 229) / 2)
+        readonly property real inset: App.frame.whole(Math.min(App.frame.clamp(list.width * 0.08, 10, 30), Math.floor((list.width - 229) / 2)))
         x: inset
         y: 16
         width: parent.width - 2 * inset

@@ -1,8 +1,8 @@
 import QtQuick
 import Aethergate.Native 1.0
 
-// Every page with content, in both of Home's arrangements, the smallest window and a
-// large one, at the standard and the smallest interface size.
+// Every page with content, in both of Home's arrangements, the smallest window and two
+// large ones, at the standard and the smallest interface size.
 Main {
     id: win
     property int elapsed: 0
@@ -11,7 +11,7 @@ Main {
     readonly property var stops: {
         const all = []
         for (const size of [100, 70])
-            for (const [width, height] of [[1280, 800], [960, 1080], [760, 470], [2510, 1340]])
+            for (const [width, height] of [[1280, 800], [960, 1080], [760, 470], [1243, 1340], [2510, 1340]])
                 for (const page of Object.keys(texts))
                     all.push({ size, width, height, page })
         return all
@@ -90,8 +90,9 @@ Main {
                 if (++win.settled < 3) return
                 const missing = win.texts[page].filter(text => !win.shows(text))
                 const cut = win.lost()
-                if (missing.length || cut.length) {
-                    console.error(width, "×", height, size + "%", page, "lacks", missing.join(" · "), "and cuts", cut.join(" · "))
+                const blurred = size === 100 ? win.blurred() : []
+                if (missing.length || cut.length || blurred.length) {
+                    console.error(width, "×", height, size + "%", page, "lacks", missing.join(" · "), "cuts", cut.join(" · "), "blurs", blurred.join(" · "))
                     win.capture("page")
                     if (++win.failures > 5) { Qt.exit(4); return }
                 }

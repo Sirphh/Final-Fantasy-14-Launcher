@@ -9,7 +9,7 @@ ProfilePanel {
     property var average: null
     property string portrait: ""
     property bool roomy: false
-    readonly property real size: App.frame.clamp(width * 0.132, 38, 54)
+    readonly property real size: App.frame.whole(App.frame.clamp(width * 0.132, 38, 54))
     readonly property bool loading: !!App.content.character.loading
     inset: roomy ? 18 : 12
     spacing: 12

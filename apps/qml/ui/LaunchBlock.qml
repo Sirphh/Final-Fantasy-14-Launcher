@@ -13,14 +13,18 @@ Column {
     // Notices and forms don't grow with the window. In return a smaller
     // interface only shrinks them once Home is below its own size.
     readonly property real small: Math.min(1, density) / density
-    width: 300
+    function whole(length) {
+        return App.frame.whole(length, App.frame.scale)
+    }
+    width: whole(300)
 
     Zoomed {
         width: parent.width
+        height: block.whole(implicitHeight)
         factor: block.small
         HomeNotices { width: parent.width; form: block.form }
     }
-    Item { width: 1; height: block.form ? 8 * block.small : 8 }
+    Item { width: 1; height: block.whole(block.form ? 8 * block.small : 8) }
 
     Zoomed {
         visible: block.form
@@ -54,17 +58,18 @@ Column {
         objectName: "version"
         visible: !block.form
         width: parent.width
-        height: block.wide ? 30 : 44
+        height: block.whole(block.wide ? 30 : 44)
         above: block.wide
         fill: block.wide ? "transparent" : App.plate
         hoverFill: block.wide ? Qt.alpha(App.theme.ink, 0.11) : App.theme.raised
         density: block.density
     }
-    Item { visible: !block.form; width: 1; height: block.wide ? 8 : 6 }
+    Item { visible: !block.form; width: 1; height: block.whole(block.wide ? 8 : 6) }
     PlayButton {
         visible: !block.form
         width: parent.width
-        height: 88
+        height: block.whole(88)
+        density: block.density
         flat: true
         size: 34
         topPadding: ready ? 4 : 1
@@ -74,7 +79,7 @@ Column {
         readonly property bool plated: App.light && !block.wide
         visible: !block.form
         width: parent.width
-        height: block.wide ? 44 : 46
+        height: block.whole(block.wide ? 44 : 46)
         Rectangle {
             visible: tools.plated && links.visible
             y: 6
@@ -98,6 +103,7 @@ Column {
                 objectName: "link" + place.label.replace(" ", "")
                 anchors.verticalCenter: parent?.verticalCenter
                 height: 28
+                density: block.density
                 padding: 1
                 text: place.label
                 color: Qt.tint(App.theme.ink, Qt.alpha(App.theme.muted, 0.4))
