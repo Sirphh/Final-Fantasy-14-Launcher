@@ -276,9 +276,9 @@ impl Model {
         }
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self, active: bool) {
         self.observe();
-        self.content_tick();
+        self.content_tick(active);
     }
 
     fn window_effects(&mut self) {

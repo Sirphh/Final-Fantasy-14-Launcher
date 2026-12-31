@@ -86,7 +86,9 @@ int run(bool offline, bool drafts, const QString &root) {
             });
     }, Qt::QueuedConnection);
     QTimer timer;
-    QObject::connect(&timer, &QTimer::timeout, &backend, &Backend::tick);
+    QObject::connect(&timer, &QTimer::timeout, &backend, [&backend] {
+        backend.tick(QGuiApplication::applicationState() == Qt::ApplicationActive);
+    });
     timer.start(1000);
     backend.initialize(offline, drafts);
     return app.exec();

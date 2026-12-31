@@ -399,7 +399,8 @@ impl Launcher {
                             cx.notify();
                         }
                     }
-                    if s.worlds.refresh_due() {
+                    let playing = s.launch.session().running() && cx.active_window().is_none();
+                    if s.worlds.refresh_due(playing) {
                         s.refresh_worlds(cx);
                     }
                 });

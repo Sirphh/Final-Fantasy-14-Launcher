@@ -41,13 +41,15 @@ impl Model {
         self.refresh_worlds();
     }
 
-    pub(crate) fn content_tick(&mut self) {
+    /// `active` says that the player is using this window.
+    pub(crate) fn content_tick(&mut self, active: bool) {
         let age = self.content.worlds.age_minutes(Instant::now());
         if age != self.content.displayed_age {
             self.content.displayed_age = age;
             self.content.dirty |= self.cfg.pinned_world.is_some();
         }
-        if self.content.worlds.refresh_due() {
+        let playing = self.launch.session().running() && !active;
+        if self.content.worlds.refresh_due(playing) {
             self.refresh_worlds();
         }
     }

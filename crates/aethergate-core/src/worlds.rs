@@ -19,8 +19,11 @@ pub struct Status {
 }
 
 impl WorldFeed {
-    pub fn refresh_due(&self) -> bool {
-        !self.loading
+    /// Whether to ask again. While the player is busy in the game, that can wait until
+    /// they look at the launcher.
+    pub fn refresh_due(&self, playing: bool) -> bool {
+        !playing
+            && !self.loading
             && self
                 .attempt
                 .is_some_and(|at| at.elapsed() >= Duration::from_secs(180))
@@ -112,6 +115,19 @@ mod tests {
                 }],
             },
         ]
+    }
+
+    #[test]
+    fn the_status_is_not_fetched_while_the_player_is_in_the_game() {
+        let mut feed = WorldFeed::default();
+        assert!(!feed.refresh_due(false));
+        // The clock can start with the computer.
+        let Some(earlier) = Instant::now().checked_sub(Duration::from_secs(181)) else {
+            return;
+        };
+        feed.attempt = Some(earlier);
+        assert!(feed.refresh_due(false) && !feed.refresh_due(true));
+        assert!(feed.begin(false) && !feed.refresh_due(false));
     }
 
     #[test]

@@ -34,7 +34,7 @@ pub mod ffi {
         #[qsignal]
         fn effect(self: Pin<&mut Backend>, action: QString, value: QString);
         fn initialize(self: Pin<&mut Backend>, offline: bool, drafts: bool);
-        fn tick(self: Pin<&mut Backend>);
+        fn tick(self: Pin<&mut Backend>, active: bool);
         #[qinvokable]
         fn send(self: Pin<&mut Backend>, action: &QString, value: &QString);
         #[qinvokable]
@@ -106,9 +106,9 @@ impl ffi::Backend {
         });
     }
 
-    fn tick(mut self: Pin<&mut Self>) {
+    fn tick(mut self: Pin<&mut Self>, active: bool) {
         if let Some(model) = self.as_mut().rust_mut().get_mut().model.as_mut() {
-            model.tick();
+            model.tick(active);
             self.refresh();
         }
     }
