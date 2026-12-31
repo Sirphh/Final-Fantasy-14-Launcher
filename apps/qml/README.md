@@ -93,6 +93,21 @@ changes with that version, not only with your system's Qt.
 - Layouts forget some changes, for example when a window gets much narrower at once.
   [host.cpp](src/host.cpp) arranges them once more before each frame, so pages need
   nothing special. The `resized_pages` test fails without that.
+- A `ScrollView` keeps the scroll bars of its style when a page brings its own. Those
+  only follow a view that is created after them. The mouse wheel moves pages much
+  farther than with later versions. [PageScroll.qml](ui/PageScroll.qml) takes care of
+  all three. Give it helpers as properties, because its first child creates the view.
+
+### Sharp and complete at every size
+
+Windows and the interface size can have any value, so most lengths end within a pixel.
+The `every_page_at_every_size` test reports both of these mistakes.
+
+- Outlines, thin lines and icons between two pixels are blurred. Round their places
+  and sizes with `App.frame.whole()`, or with `whole()` inside a button. Letters don't
+  need that.
+- A text with `elide` is shortened as soon as it lacks a fraction of a pixel. Round the
+  room for it up. Layouts round `Layout.maximumWidth` down.
 
 ## Modes and player data
 
