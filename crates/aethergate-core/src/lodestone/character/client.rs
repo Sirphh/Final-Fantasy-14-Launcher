@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, Write},
     path::PathBuf,
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -268,8 +268,13 @@ impl Service {
     }
 
     pub fn forget(&self, id: Id) {
-        let _guard = self.active.lock().unwrap();
+        let _turn = self.turn();
         self.clear(id);
+    }
+
+    /// One request at a time. The lock holds no data that a panic could leave half done.
+    fn turn(&self) -> MutexGuard<'_, ()> {
+        self.active.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn clear(&self, id: Id) {
@@ -293,11 +298,23 @@ impl Service {
         tx: Sender<Update<T>>,
         convert: fn(Artwork) -> T,
     ) -> Result<(), Failure> {
-        let _guard = self.active.lock().unwrap();
-        if tx.is_closed() {
+        let mut load = Load::new(self, tx, convert);
+        let _turn = match (self.active.try_lock(), &request) {
+            (Ok(turn), _) => turn,
+            (_, Request::Open { id, refresh, .. }) if !refresh => {
+                // An earlier request can wait for the Lodestone for many seconds.
+                if let Some(saved) = self.cache.profile(*id) {
+                    load.send(Update::Profile(Box::new(saved.clone()), true));
+                    load.pictures(&saved, false, false);
+                    load.images.clear();
+                }
+                self.turn()
+            }
+            _ => self.turn(),
+        };
+        if load.tx.is_closed() {
             return Ok(());
         }
-        let mut load = Load::new(self, tx, convert);
         let mut profile = match request {
             Request::Find(Query::Search { name, world }) => {
                 let bytes = (self.fetch)(search_url(&name, &world).as_str(), PAGE_LIMIT)?;
@@ -675,6 +692,48 @@ mod tests {
         assert_eq!(profile.active_job().unwrap().level, Some(67));
         assert_eq!(profile.gear[0].item.as_ref().unwrap().level, Some(790));
         assert!(matches!(profile.achievements, Section::Private));
+    }
+
+    #[test]
+    fn a_saved_profile_shows_while_an_earlier_request_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (asked, asks) = async_channel::bounded(1);
+        let (release, released) = async_channel::bounded::<()>(1);
+        let service = Service {
+            cache: Cache(Some(dir.path().to_owned())),
+            active: Mutex::default(),
+            fetch: Box::new(move |_, _| {
+                asked.send_blocking(()).unwrap();
+                let _ = released.recv_blocking();
+                Err(Failure::Network)
+            }),
+        };
+        let saved = parse::profile(ID, PROFILE, 1).unwrap();
+        service.cache.save(&saved).unwrap();
+        thread::scope(|scope| {
+            let (tx, _rx) = async_channel::unbounded();
+            let search = Request::Find(Query::Preview(Id::MIN));
+            let slow = scope.spawn(|| service.run(search, tx));
+            asks.recv_blocking().unwrap();
+
+            let (tx, rx) = async_channel::unbounded();
+            let quick = scope.spawn(|| service.run(open(true), tx));
+            let until = Instant::now() + Duration::from_secs(5);
+            let mut shown = rx.try_recv();
+            while shown.is_err() && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+                shown = rx.try_recv();
+            }
+            let waited = !slow.is_finished();
+            // Nothing may stay blocked if an assertion fails.
+            drop(release);
+            assert!(
+                matches!(shown, Ok(Update::Profile(profile, true)) if profile.character.id == ID)
+            );
+            assert!(waited);
+            assert_eq!(slow.join().unwrap().unwrap_err(), Failure::Network);
+            quick.join().unwrap().unwrap();
+        });
     }
 
     #[test]
