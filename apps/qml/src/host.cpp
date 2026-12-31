@@ -1,3 +1,4 @@
+#include "aethergate-qml/src/align.h"
 #include "aethergate-qml/src/bridge.cxxqt.h"
 #include "aethergate-qml/src/host.h"
 #include "aethergate-qml/src/paint.h"
@@ -74,9 +75,13 @@ int run(bool offline, bool drafts, const QString &root) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         if (!window)
             app.exit(1);
-        else if (QLibraryInfo::version() < QVersionNumber(6, 5, 3))
+        else
             // Qt sends this before each frame, once it has arranged what it knows of.
-            QObject::connect(window, &QQuickWindow::afterAnimating, window, [window] { arrange(window->contentItem()); });
+            QObject::connect(window, &QQuickWindow::afterAnimating, window, [window] {
+                if (QLibraryInfo::version() < QVersionNumber(6, 5, 3))
+                    arrange(window->contentItem());
+                align(window);
+            });
     }, Qt::QueuedConnection);
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &backend, &Backend::tick);

@@ -50,21 +50,19 @@
     function lost() {
         return cut().concat(App.families.includes(App.sans) ? shortened().filter(text => !text.startsWith("A topic with")) : [])
     }
-    /// Outlines, thin lines and icons between the pixels of the window, which blurs them.
+    /// Boxes, icons and lines of text between the pixels of the screen, which blurs them.
     function blurred(item = shell) {
         if (!item.visible || !item.opacity) return []
         const found = []
-        const { width, height, radius, border } = item
-        // A box without an outline has a black one that isn't drawn. Round ones are always soft.
-        const outlined = border?.width > 0 && border.color.a > 0 && !Qt.colorEqual(border.color, "black") && radius < Math.min(width, height) / 2
-        const line = radius !== undefined && width > 0 && height > 0 && Math.min(width, height) < 1.5
+        const { width, height, baselineOffset } = item
+        const box = item.radius !== undefined && item.gradient !== undefined && width > 0 && height > 0
         const icon = typeof item.requestPaint === "function"
-        if (outlined || line || icon) {
-            const start = item.mapToItem(null, 0, 0), end = item.mapToItem(null, width, height)
-            // The ends of a line may be soft.
-            const edges = outlined || icon ? [start.x, start.y, end.x, end.y] : width < height ? [start.x, end.x] : [start.y, end.y]
+        const text = item.lineCount !== undefined && !!item.text
+        if (box || icon || text) {
+            const start = item.mapToItem(null, 0, text ? baselineOffset : 0), end = item.mapToItem(null, width, height)
+            const edges = (text ? [start.y] : [start.x, start.y, end.x, end.y]).map(edge => edge * Screen.devicePixelRatio)
             if (edges.some(edge => Math.abs(edge - Math.round(edge)) > 0.02))
-                found.push((item.parent.text || item.parent.objectName || item) + " (" + edges.map(edge => edge.toFixed(2)) + ")")
+                found.push((item.text || item.parent.text || item.parent.objectName || item) + " (" + edges.map(edge => edge.toFixed(2)) + ")")
         }
         return Array.from(item.children).reduce((all, child) => all.concat(blurred(child)), found)
     }

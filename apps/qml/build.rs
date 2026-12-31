@@ -2,6 +2,7 @@ use cxx_qt_build::CxxQtBuilder;
 
 fn main() {
     println!("cargo::rerun-if-changed=ui");
+    println!("cargo::rerun-if-changed=src/align.h");
     println!("cargo::rerun-if-changed=src/host.h");
     println!("cargo::rerun-if-changed=src/paint.h");
     let mut ui: Vec<_> = std::fs::read_dir("ui")
@@ -12,6 +13,7 @@ fn main() {
     ui.sort();
     CxxQtBuilder::new()
         .file("src/bridge.rs")
+        .cpp_file("src/align.cpp")
         .cpp_file("src/host.cpp")
         // Qt's meta-object compiler reads the header.
         .cpp_file("src/paint.h")
