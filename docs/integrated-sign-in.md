@@ -25,7 +25,7 @@ XIVLauncher.Core keeps the account in its own files and the password in your Sec
 
 Aethergate shows the progress of each game update. **Cancel** stops it: a patch that is already being installed finishes first, and the next **Play** continues the downloads where they stopped. Closing Aethergate does the same.
 
-Companions built before this was added have no **Cancel** for updates and download every patch even if you close Aethergate. They also stay in memory after an update. Aethergate ends them once the game has closed, unless it closed first. Build the companion again and update it in the setup wizard to avoid both.
+Companions built for Aethergate 1.0.0 or earlier have no **Cancel** for updates and download every patch even if you close Aethergate. They also stay in memory after an update. Aethergate ends them once the game has closed, unless it closed first. After a full disk they can refuse every later update, until you delete the empty `.aria2` files in the patch folder, usually `~/.xlcore/patch`. Build the companion again and update it in the setup wizard to avoid all of this.
 
 ## Launch and packaging combinations
 

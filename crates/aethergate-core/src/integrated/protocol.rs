@@ -108,7 +108,7 @@ impl Failure {
                 "XIVLauncher.Core reported a boot version conflict. Check the installation in the external launcher."
             }
             Self::Patch => {
-                "XIVLauncher.Core could not download, verify, or install the update. Check the game path, aria2, and connection."
+                "XIVLauncher.Core could not download, verify, or install the update. Check free disk space, the game path, aria2, and the connection."
             }
             Self::PatchSpace => "XIVLauncher.Core reported insufficient free space for the update.",
             Self::Launch => {

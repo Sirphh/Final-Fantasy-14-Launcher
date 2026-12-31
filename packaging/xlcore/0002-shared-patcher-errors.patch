@@ -68,6 +68,22 @@ index 77906ff..c340680 100644
  
              Log.Verbose($"[ARIA] Aria process not there, creating from {ariaPath} {ariaArgs}...");
  
+diff --git a/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisitionTask.cs b/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisitionTask.cs
+index a002318..de0aca6 100644
+--- a/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisitionTask.cs
++++ b/src/XIVLauncher.Common/Game/Patch/Acquisition/Aria/AriaPatchAcquisitionTask.cs
+@@ -15,6 +15,11 @@ public class AriaPatchAcquisitionTask(AriaManager manager, string url, FileInfo
+ 
+     public override async Task StartAsync()
+     {
++        // A full disk leaves an empty control file, and aria2 then refuses this download every time.
++        var control = new FileInfo(target.FullName + ".aria2");
++        if (control is { Exists: true, Length: 0 })
++            control.Delete();
++
+         await manager.AddUri([url], new Dictionary<string, string>
+         {
+             { "user-agent", Constants.PatcherUserAgent },
 diff --git a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs b/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
 index 8e225d6..c177dd7 100644
 --- a/src/XIVLauncher.Common/Game/Patch/PatchInstaller.cs
