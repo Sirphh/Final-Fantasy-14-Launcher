@@ -7,9 +7,10 @@ together. It comes [in the same package](../../docs/packaging.md) as the standar
 GPUI interface, and the player
 [switches between them](../../docs/shared-core.md#switching-interfaces) in Settings.
 
-The standard interface has a newer look and an **Interface size** setting. This one
-still needs both. [Home screen design](../../docs/home-design.md) has the sizes and
-colors for building them.
+Both have the same pages, look and **Interface size** setting. The sizes and colors
+are in [Home screen design](../../docs/home-design.md). When one interface changes,
+change the other as well. Only this one has an **Activity** page with a log of the
+session, under **Settings → General**.
 
 ## Build and run
 
@@ -17,7 +18,7 @@ Use a current stable Rust toolchain with edition 2024 support, a C++17 compiler
 compatible with the Qt SDK, and Qt 6 development tools. Qt 6.4 is the oldest
 supported version. CI tests it and Fedora's current Qt. The verified range is
 Qt 6.4.2 to 6.12.1 with Rust 1.100.0 and CXX-Qt 0.10.0 on x86-64 Linux.
-Avoid newer QML APIs, such as calling `click()` on a button, which needs 6.8.
+See [what to avoid with Qt 6.4](#working-with-qt-64).
 
 Install Qt Base and Qt Declarative, including `qmake6`, `moc`, `rcc`, Quick,
 QML and Quick Controls 2. The runtime needs the QtQuick, Window, Layouts,
@@ -71,10 +72,27 @@ QT_QPA_PLATFORM=xcb target/debug/aethergate-qml --offline
 ```
 
 Qt uses logical pixels and passes fractional display scales through unchanged.
-The launch panel moves below the page in narrow windows. Tab and Shift+Tab
+On Linux the header doubles as the title bar. Tab and Shift+Tab
 move focus, and Space or Enter activates the focused control. `Ctrl+Return` starts Play, `Ctrl+,` opens Settings, and `Ctrl+Q` closes
 the launcher. Escape backs out of a page or dismisses the active prompt
 when cancellation is available.
+
+### Working with Qt 6.4
+
+The AppImage contains Qt 6.4.2, and Debian 12 and Ubuntu 24.04 install it. Test
+changes with that version, not only with your system's Qt.
+
+- Avoid APIs from later versions. `qmllint` accepts them, and the window then doesn't
+  open. Examples are `FontInfo`, `MultiEffect`, different radii for the corners of a
+  `Rectangle`, and calling `click()` on a button.
+- A `Loader` can't create a `Component` from a file with
+  `pragma ComponentBehavior: Bound`. Show an item in one place or the other, or give
+  it another parent. [CharacterProfile.qml](ui/CharacterProfile.qml) does the latter.
+- A cast to an inline component, such as `item as Row`, gives `null`. Put the
+  component in its own file.
+- Layouts forget some changes, for example when a window gets much narrower at once.
+  [host.cpp](src/host.cpp) arranges them once more before each frame, so pages need
+  nothing special. The `resized_pages` test fails without that.
 
 ## Modes and player data
 
@@ -126,8 +144,10 @@ and dismissal. Qt does not guarantee erasure of every temporary string.
 Each receiver has one Rust consumer. Workers post results to the QObject's
 owning thread, which processes events in order and coalesces property updates.
 The [Qt host](src/host.cpp) applies high-DPI policy, runs the event loop and
-provides the clipboard and asynchronous image provider. The presentation
-lives in [ui](ui/). Keep [tooling metadata](tooling/Aethergate/Native/backend.qmltypes)
+provides the clipboard and asynchronous image provider. [paint.cpp](src/paint.cpp)
+draws pictures with round corners. The presentation lives in [ui](ui/).
+[Main.qml](ui/Main.qml) scales all of it by the interface size, and
+[Geometry.qml](ui/Geometry.qml) has the formulas for Home and the header. Keep [tooling metadata](tooling/Aethergate/Native/backend.qmltypes)
 in sync with the public QObject interface.
 
 ## Automated checks
@@ -143,8 +163,9 @@ cargo test --locked --workspace
 `bash .github/scripts/check.sh qml` runs the QML suite used by CI. Use
 `qmllint` from Qt 6.8 or later. Use the Qt SDK's copy if the tool is outside PATH. On Linux the UI tests
 start isolated processes with temporary homes, cached fixtures, private
-sockets and stub launchers. The default offscreen tests use Qt's software
-renderer. To repeat them on an actual display, choose the platform and
+sockets and stub launchers. They also open every page at several window and
+interface sizes and look for missing, cut off or shortened text.
+The default offscreen tests use Qt's software renderer. To repeat them on an actual display, choose the platform and
 optionally a directory for captures.
 
 ```sh
@@ -168,6 +189,8 @@ cargo test --locked -p aethergate-qml live_public_content -- --ignored --nocaptu
 
 - Check physical Wayland and Xorg desktops, mixed-DPI monitor moves, GPU
   animation pacing, keyboard navigation, the portal chooser and clipboard.
+- On GNOME, KDE Plasma and a tiling desktop, move, resize, snap, maximize and
+  minimize the window with Aethergate's own title bar.
 - Exercise native and Flatpak Steam, both library IDs, Proton, XLCore [XLM],
   the real hook and Steam session transfer, including retry after timeout.
 - With a disposable prefix, run the official installer and confirm boot

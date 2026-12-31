@@ -53,6 +53,8 @@ shipping GPUI, updater defaults, config schema, packaging and CI intact.
   Steam, Wine or XIVLauncher is missing.
 
 See the [manual verification list](README.md#manual-verification-before-distribution)
-for physical desktops, live accounts, actual games and native Windows. The separate
-QML identity in this record was later replaced by
-[one package for both interfaces](../../docs/packaging.md).
+for physical desktops, live accounts, actual games and native Windows.
+
+Two things in this record have changed since. The separate QML identity became
+[one package for both interfaces](../../docs/packaging.md), and the pages got the
+[look of the standard interface](../../docs/multi-frontend-migration.md#the-new-look-in-qt).

@@ -47,7 +47,7 @@ To try one without changing the saved choice, add `--interface qt` or `--interfa
 - The Qt interface needs OpenGL and Debian 12, Ubuntu 24.04, Fedora 44 or a newer release.
 - The **AppImage** includes Qt. The **DEB** and **RPM** install it from your distribution along with Aethergate. On Ubuntu, enable the **universe** repository.
 - If the Qt interface can’t start, for example because Qt was left out, Aethergate opens the standard one with a notice.
-- The Qt interface has its own layout and no **Interface size** bar. This README describes the standard one.
+- Both look and work the same. The Qt interface also has an **Activity** page with a log of the session, under **Settings → General**.
 - The Qt interface has not been tested with a real account or game session yet.
 
 ### Linux updates and setup
