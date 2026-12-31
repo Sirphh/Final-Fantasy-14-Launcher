@@ -54,7 +54,7 @@ To try one without changing the saved choice, add `--interface qt` or `--interfa
 
 **Settings → Aethergate updates** shows the running version and checks GitHub for stable releases at startup. Turn off **Check on startup** to check only when you select **Check for Updates**. Offline mode pauses both kinds of checks.
 
-- For an **AppImage**, select **Download AppImage**. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
+- For an **AppImage**, select **Download AppImage**. After an interruption the download continues where it stopped, and **Cancel download** ends it. Once Aethergate verifies the download against `SHA256SUMS`, select **Replace AppImage**. The current window stays open. Reopen Aethergate when convenient to run the new version. Aethergate displays where it saved the previous AppImage so you can run it again if needed.
 - For a **DEB** or **RPM** installation, follow the verification and package manager commands in Settings. Run those commands yourself in a terminal.
 
 **AppImage menu shortcuts.** The updater replaces the running AppImage in place, so its filename can still show an older version. Previously the menu could keep launching a different file, including a separate build in `~/.local/bin`. If you move the AppImage or the menu opens an older copy, open the AppImage you want once, even offline. Check the running version in Settings.
@@ -220,6 +220,7 @@ Conventional Commit subjects and descriptive commit subjects automatically popul
 
 ### Recover a failed release
 
+- If only the publish job failed, choose **Re-run failed jobs** first, while the artifacts of the run exist. It continues with the same commit and tag and replaces its own unfinished draft.
 - If the push step failed, check whether `main` advanced or a branch or tag rule rejected the push. The Git update is atomic. Once the issue is resolved, start a fresh run from current `main` if the candidate tag is absent.
 - If the candidate tag exists, use the failed run's summary and artifacts for recovery. Confirm the tag points to the candidate SHA in the summary, download its `aethergate-release` and source artifacts, and check out the tag. Run `python3 .github/scripts/release.py verify <package directory>`, which requires exactly the four packages and a matching `SHA256SUMS`. Create a draft for the existing tag if needed. Use `notes.md` from the source artifact. Upload all five files from that run. Remove incomplete uploads from the draft before re-uploading them. Verify the complete draft against the same checksums before publishing with the original channel and latest-release settings.
 - If the artifact expired or the source or checksums cannot be verified, rebuild from the existing tag using **Linux release packages** and **Windows release executable** or leave the failed version unpublished and release a new version. Do not move or reuse a tag. If the release is already public, inspect its assets and channel flags before taking further action.
