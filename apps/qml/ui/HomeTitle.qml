@@ -23,8 +23,17 @@ Column {
         property alias size: label.size
         property alias line: label.line
         property alias color: label.color
-        implicitWidth: Math.min(label.implicitWidth, title.room / title.factor)
+        implicitWidth: Math.min(natural.implicitWidth, title.room / title.factor)
         implicitHeight: label.implicitHeight
+        // Qt 6.4 measures a wrapped text again when its width changes, which would go
+        // in circles. This one never wraps.
+        LabelText {
+            id: natural
+            visible: false
+            text: label.text
+            size: label.size
+            font.family: App.homeSerif
+        }
         Repeater {
             model: 8
             LabelText {

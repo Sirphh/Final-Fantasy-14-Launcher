@@ -243,6 +243,7 @@ These defects came up along the way and are fixed.
 | With Qt 6.4, a scroll bar of Qt's own style left a gray mark at the edge of the window. | Build pages from Qt's template, which has no scroll bars. |
 | Letters had colored edges. Outlines, lines and small icons were blurred at most window sizes, and at every interface size below 100%. | Smooth letters in gray, and move everything with edges onto whole pixels before each frame. |
 | The sign-in form and the menus had the typeface of the other pages when they were on Home. | Take the typeface from the place they open in. |
+| With Qt 6.4 and some fonts, the title on Home measured itself in circles when it had to wrap. The first CI run on GitHub found this. | Measure a copy of the text that never wraps. |
 | About half of the World names lost their end when pinned to Home, and so did a few links and buttons at some sizes. | Never round the room for a text down. |
 | **Browse…** opened a chooser drawn by Qt, with white text on white in the AppImage, instead of the desktop's own. | Ask the desktop portal, like GPUI. Qt's chooser is for desktops without one and follows the theme. |
 
@@ -427,7 +428,7 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 
 ## Known limitations
 
-- **The new workflows have not run on GitHub.** Their scripts and the Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
+- **The package and release workflows have not run on GitHub.** Only CI has, since the push of `main` on 2026-12-31. The scripts of the others and the Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
 - **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Qt's own `qml.exe` froze the same way with a small animated test window, so the fault is in that Wine and Qt setup, not in Aethergate's code. It does not show how the default renderer behaves on Windows, so check that on a real PC first. A native MSVC build is also untested.
 - **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
 - **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, portal file choosers other than GTK's, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
