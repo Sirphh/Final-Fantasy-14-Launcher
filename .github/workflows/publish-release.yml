@@ -133,6 +133,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       attempt: ${{ github.run_attempt }}
+      sums_sha256: ${{ steps.assemble.outputs.sums_sha256 }}
     steps:
       - *checkout
       - *candidate
@@ -145,8 +146,11 @@ jobs:
           name: aethergate-windows-x86_64-${{ needs.windows.outputs.attempt }}
           path: ${{ runner.temp }}/aethergate/packages
       - name: Require every asset and write SHA256SUMS
+        id: assemble
         run: |
           python3 .github/scripts/release.py assemble "$RUNNER_TEMP/aethergate/packages"
+          sum=$(sha256sum < "$RUNNER_TEMP/aethergate/packages/SHA256SUMS")
+          echo "sums_sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
           { printf '### Verified release assets\n\n```\n'; cat "$RUNNER_TEMP/aethergate/packages/SHA256SUMS"; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -184,6 +188,7 @@ jobs:
           GIT_TERMINAL_PROMPT: 0
           VERSION: ${{ needs.prepare.outputs.version }}
           CANDIDATE: ${{ needs.prepare.outputs.commit }}
+          SUMS_SHA256: ${{ needs.assemble.outputs.sums_sha256 }}
         run: bash .github/scripts/publish.sh push
 
       - name: Upload assets to a draft and publish
@@ -191,4 +196,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           CANDIDATE: ${{ needs.prepare.outputs.commit }}
+          SUMS_SHA256: ${{ needs.assemble.outputs.sums_sha256 }}
         run: bash .github/scripts/publish.sh publish

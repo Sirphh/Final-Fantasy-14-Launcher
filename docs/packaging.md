@@ -81,7 +81,9 @@ A release is all or nothing.
 
 1. Each package job writes checksums for its own files, `SHA256SUMS.linux` or `SHA256SUMS.windows`.
 2. The **assemble** job needs both package jobs. It checks for missing, empty, altered and unexpected files, then writes the single `SHA256SUMS` and uploads `aethergate-release-<attempt>`. It also runs in a dry run.
-3. The **publish** job needs every suite and the assembled set. It verifies the set again before pushing, and compares GitHub's digests with it while the release is still a draft.
+3. The **publish** job needs every suite and the assembled set. It verifies the set again before pushing, including a digest of `SHA256SUMS` that the assemble job hands over directly, and compares GitHub's digests with it while the release is still a draft.
+
+If the publish job fails, for example because GitHub is unavailable, choose **Re-run failed jobs**. It continues with the same commit and tag and replaces the unfinished draft. It never touches a published release or a draft that someone else created.
 
 A failure in the experimental Qt interface therefore also stops a release. This is deliberate. A package without it would take the interface away from players who chose it.
 

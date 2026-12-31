@@ -9,13 +9,20 @@ names=$(python3 .github/scripts/release.py assets --version "$VERSION")
 mapfile -t assets <<<"$names"
 
 verify_assets() {
+    # The digest comes from the job that assembled the release, not from the stored files.
+    sha256sum --check --quiet <<<"$SUMS_SHA256  $packages/SHA256SUMS"
     python3 .github/scripts/release.py verify "$packages" --version "$VERSION"
+}
+
+# Only this workflow's own draft may be replaced. Any other release is not ours to touch.
+own_draft="(.draft and .tag_name == \"$tag\" and .author.login == \"github-actions[bot]\")"
+find_releases() {
+    gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select($1) | .id"
 }
 
 check_release_collision() {
     local matches
-    matches=$(gh api --paginate "repos/$repo/releases?per_page=100" \
-        --jq ".[] | select(.tag_name == \"$tag\" or .tag_name == \"$VERSION\") | .id")
+    matches=$(find_releases "(.tag_name == \"$tag\" or .tag_name == \"$VERSION\") and ($own_draft | not)")
     if [[ -n $matches ]]; then
         echo "A GitHub release already exists for $VERSION." >&2
         exit 1
@@ -34,6 +41,10 @@ case "$1" in
         check_release_collision
         git_remote=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
         refs=$("${git_remote[@]}" ls-remote origin refs/heads/main "refs/tags/$tag" "refs/tags/$VERSION")
+        if grep -qxF "$CANDIDATE"$'\t'"refs/tags/$tag" <<<"$refs"; then
+            echo "An earlier attempt already pushed $tag."
+            exit 0
+        fi
         if [[ $refs != "$GITHUB_SHA"$'\t'refs/heads/main ]]; then
             echo "main advanced or a tag already exists for $VERSION. Inspect Git refs before retrying." >&2
             exit 1
@@ -55,6 +66,11 @@ case "$1" in
             prerelease=true
         fi
 
+        # A failed attempt can leave a draft with missing or partial files.
+        drafts=$(find_releases "$own_draft")
+        for draft in $drafts; do
+            gh api --method DELETE "repos/$repo/releases/$draft"
+        done
         gh release create "$tag" --repo "$repo" --verify-tag --draft "${create_flags[@]}" \
             --title "Aethergate $VERSION" --notes-file "$source_dir/notes.md"
 
@@ -64,8 +80,7 @@ case "$1" in
         expected=$(sha256sum -- "${assets[@]}" | jq -Rn '
             [inputs | split("  ") | {name: .[1], digest: ("sha256:" + .[0])}] | sort_by(.name)
         ')
-        release_id=$(gh api --paginate "repos/$repo/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$tag\" and .draft) | .id")
+        release_id=$(find_releases "$own_draft")
         [[ $release_id =~ ^[0-9]+$ ]]
         gh api --paginate --slurp "repos/$repo/releases/$release_id/assets?per_page=100" |
             jq -e --argjson expected "$expected" '
