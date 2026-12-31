@@ -118,7 +118,8 @@ fn on_path(name: &Path) -> Option<PathBuf> {
         .find(|path| is_executable(path))
 }
 
-pub(crate) fn resolve_program(program: &Path) -> Result<PathBuf, String> {
+/// Find a program by its absolute path or its name on PATH.
+pub fn resolve_program(program: &Path) -> Result<PathBuf, String> {
     if program.is_absolute() {
         if is_executable(program) {
             return Ok(program.to_owned());

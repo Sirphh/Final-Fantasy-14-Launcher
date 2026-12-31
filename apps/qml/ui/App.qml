@@ -65,8 +65,10 @@ QtObject {
     /// The arrangement of Home that --layout-drafts shows. The first is Home itself.
     property int draft: 0
     readonly property bool home: page === "Home" && !draft
-    /// The player is asked whether to sign out.
+    /// The player is asked whether to sign out. The answer applies to one launch route.
     property bool askSignOut: false
+    readonly property string route: state.route
+    onRouteChanged: askSignOut = false
     /// The button that opened a menu, the control to describe, and the button
     /// that copied a launch report.
     property Item menu: null

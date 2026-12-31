@@ -18,6 +18,11 @@ ColumnLayout {
         Accessible.name: label
         onClicked: selected = !selected
     }
+    /// Copied text often ends with a line break, and some apps group the digits of a code.
+    function tidy(field, code) {
+        const text = code ? field.text.replace(/\D/g, "").slice(0, 6) : field.text.replace(/[\r\n]+$/, "")
+        if (field.text !== text) field.text = text
+    }
     function clearFields() {
         username.text = ""
         secret.text = ""
@@ -50,6 +55,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Accessible.name: "Square Enix ID"
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+        onTextEdited: form.tidy(username, false)
         onAccepted: secret.forceActiveFocus()
     }
     LabelText { text: form.account ? "Password" : "Authenticator code"; size: 12; muted: true; Layout.bottomMargin: -4 }
@@ -60,7 +66,8 @@ ColumnLayout {
         Accessible.name: form.account ? "Password" : "Authenticator code"
         echoMode: TextInput.Password
         inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | (form.account ? 0 : Qt.ImhDigitsOnly)
-        maximumLength: form.account ? 1024 : 6
+        maximumLength: 1024
+        onTextEdited: form.tidy(secret, !form.account)
         onAccepted: form.submit()
     }
     Toggle { id: otp; objectName: "otp"; visible: form.account; label: "One-time password" }

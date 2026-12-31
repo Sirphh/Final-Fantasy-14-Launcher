@@ -43,41 +43,49 @@ Main {
             case 3:
                 if (App.askSignOut || !win.find("play")) return
                 App.go("Settings")
+                // The question is about one launch route.
+                App.signOut()
+                App.send("engine", "External")
                 break
-            case 4: {
+            case 4:
+                if (App.integrated) return
+                if (App.askSignOut) { Qt.exit(13); return }
+                App.send("engine", "Integrated")
+                break
+            case 5: {
                 const qt = win.find("interfaceQt")
-                if (!qt) return
+                if (!qt || !App.integrated) return
                 if (!qt.selected || !qt.enabled) { Qt.exit(4); return }
                 win.find("signOut").clicked()
                 break
             }
-            case 5:
+            case 6:
                 if (!win.find("confirmSignOut")) return
                 // Asking alone changes nothing.
                 if (App.blocked || App.cfg.askForAccount) { Qt.exit(5); return }
                 win.find("confirmSignOut").clicked()
                 break
-            case 6:
+            case 7:
                 if (!App.cfg.askForAccount || App.blocked) return
                 if (!App.error || !App.message.includes("XIVLauncher.Core still has it")) { Qt.exit(6); return }
                 App.send("play")
                 break
-            case 7:
+            case 8:
                 if (App.state.play.prompt !== "account") return
                 if (App.state.play.canSave || win.find("stay") || App.state.canSwitch) { Qt.exit(7); return }
                 win.find("cancelSignIn").clicked()
                 break
-            case 8:
+            case 9:
                 if (App.state.play.active || App.blocked) return
                 App.send("signOut")
                 break
-            case 9:
+            case 10:
                 if (App.blocked || !App.message.startsWith("Signed out.")) return
                 // No login is left to skip, and the next form can offer to keep a new one.
                 if (App.error || App.cfg.askForAccount) { Qt.exit(8); return }
                 App.send("play")
                 break
-            case 10: {
+            case 11: {
                 const stay = win.find("stay")
                 if (!stay) return
                 if (stay.selected || win.find("username").font.family !== App.sans) { Qt.exit(9); return }
@@ -87,7 +95,7 @@ Main {
                 App.go("Home")
                 break
             }
-            case 11: {
+            case 12: {
                 // The form moves along with what was typed, and takes on Home's typeface.
                 if (!win.currentPage || win.rail) return
                 const username = win.find("username")
@@ -95,22 +103,22 @@ Main {
                 win.find("submit").clicked()
                 break
             }
-            case 12:
+            case 13:
                 if (!App.state.running) return
                 App.go("Settings")
                 App.send("interface", "Standard")
                 App.send("signOut")
                 if (App.state.canSwitch || App.state.play.signingOut) { Qt.exit(11); return }
                 break
-            case 13:
+            case 14:
                 if (App.state.play.active || App.blocked) return
                 if (App.error || App.cfg.interface !== "Qt") { Qt.exit(12); return }
                 win.currentPage.contentItem.contentY = 260
                 break
-            case 14:
+            case 15:
                 win.capture("account")
                 break
-            case 15:
+            case 16:
                 console.info("scenario passed")
                 win.find("interfaceStandard").clicked()
                 break

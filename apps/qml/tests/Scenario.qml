@@ -20,6 +20,13 @@ Main {
         }
     }
     TestCase { id: keyboard; when: false }
+    TextEdit { id: clipboard; visible: false }
+    function paste(text) {
+        clipboard.text = text
+        clipboard.selectAll()
+        clipboard.copy()
+        activeFocusItem.paste()
+    }
 @TOOLS@
     Timer {
         interval: 120
@@ -130,17 +137,18 @@ Main {
             case 19:
                 if (App.state.play.prompt !== "account") return
                 if (win.activeFocusItem?.objectName !== "username") return
-                win.activeFocusItem.text = "fixture-user"
+                win.paste("fixture-user\n")
                 win.activeFocusItem.accepted()
                 if (win.activeFocusItem?.objectName !== "secret") { Qt.exit(5); return }
-                win.activeFocusItem.text = "fixture-password"
+                win.paste("fixture-password\r\n")
                 win.activeFocusItem.accepted()
                 break
             case 20:
                 if (App.state.play.prompt !== "otp") return
                 if (Backend.submit("","123",false,false,false)) { Qt.exit(3); return }
                 if (win.activeFocusItem?.objectName !== "secret" || win.activeFocusItem.text) { Qt.exit(6); return }
-                win.activeFocusItem.text = "123456"
+                win.paste("123 456 \n")
+                if (win.activeFocusItem.text !== "123456") { Qt.exit(9); return }
                 win.activeFocusItem.accepted()
                 break
             case 21:

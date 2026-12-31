@@ -2,6 +2,7 @@ use crate::{Closing, Model, images};
 use aethergate_core::{
     Edition, LauncherConfig, SteamClient, artwork,
     interface::Interface,
+    resolve_program,
     session::Session,
     setup::{self, Engine, PathField},
 };
@@ -215,7 +216,7 @@ impl Model {
             "artError":self.settings.art_error,
             "edition":c.edition, "engine": format!("{:?}",Engine::selected(c)),
             "askForAccount":c.ask_for_account,
-            "trial":c.trial(), "steamTrial":c.steam_trial, "steamClient":c.steam_client,"appId":c.steam_app_id(),
+            "trial":c.trial(), "steamTrial":c.steam_trial, "steamClient":c.steam_client,
             "close":c.close_on_game_start,"minimize":c.minimize_on_game_start,"restore":c.restore_on_game_exit,
             "automatic":c.automatic_update_checks, "pinnedWorld":c.pinned_world.as_deref().unwrap_or_default(),
             "prefix":path(PathField::Prefix),"boot":path(PathField::Boot),
@@ -235,9 +236,9 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
     let flag = || v.parse::<bool>().map_err(|_| invalid());
     let executable = |default: PathBuf| {
         if v.is_empty() {
-            default
+            Ok(default)
         } else {
-            PathBuf::from(v)
+            resolve_program(v.as_ref())
         }
     };
     match key {
@@ -289,10 +290,10 @@ fn preference(c: &mut LauncherConfig, key: &str, v: &str) -> Result<(), String> 
                 _ => return Err(invalid()),
             }
         }
-        "steamCommand" => c.steam_command = executable(LauncherConfig::default().steam_command),
-        "wineCommand" => c.wine_command = executable(LauncherConfig::default().wine_command),
+        "steamCommand" => c.steam_command = executable(LauncherConfig::default().steam_command)?,
+        "wineCommand" => c.wine_command = executable(LauncherConfig::default().wine_command)?,
         "companionCommand" => {
-            c.companion_command = executable(LauncherConfig::default().companion_command)
+            c.companion_command = executable(LauncherConfig::default().companion_command)?
         }
         _ => return Err(invalid()),
     }
@@ -308,8 +309,13 @@ mod tests {
         preference(&mut c, "trial", "true").unwrap();
         preference(&mut c, "edition", "Windows").unwrap();
         assert!(!c.trial() && c.steam_trial);
-        preference(&mut c, "wineCommand", "/games/Wine Stable/bin/wine").unwrap();
-        assert_eq!(c.wine_command, PathBuf::from("/games/Wine Stable/bin/wine"));
+        let program = std::env::current_exe().unwrap();
+        preference(&mut c, "wineCommand", program.to_str().unwrap()).unwrap();
+        assert_eq!(c.wine_command, program);
+        for wrong in [file!(), "/does/not/exist", env!("CARGO_MANIFEST_DIR")] {
+            let error = preference(&mut c, "wineCommand", wrong).unwrap_err();
+            assert!(error.contains(wrong) && c.wine_command == program);
+        }
         preference(&mut c, "wineCommand", "").unwrap();
         assert_eq!(c.wine_command, LauncherConfig::default().wine_command);
         assert!(preference(&mut c, "theme", "Unknown").is_err());
