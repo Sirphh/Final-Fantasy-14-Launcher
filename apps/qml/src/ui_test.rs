@@ -282,6 +282,8 @@ printf ok > "$HOME/installer"
             "QT_QPA_PLATFORM",
             env::var("AETHERGATE_TEST_PLATFORM").unwrap_or_else(|_| "offscreen".into()),
         )
+        // Nothing may open on the desktop of whoever runs this.
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
         .env("QT_FORCE_STDERR_LOGGING", "1")
         .env_remove("QT_QPA_PLATFORMTHEME")
         .env_remove("QT_STYLE_OVERRIDE")

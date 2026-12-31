@@ -36,8 +36,9 @@ sudo apt install qt6-base-dev qt6-declarative-dev qt6-wayland \
   qml6-module-qtquick-window qml6-module-qttest
 ```
 
-Without a portal or theme, Qt draws its own file chooser. That needs
-`Qt.labs.folderlistmodel`. A desktop portal and a platform theme can supply the native file chooser.
+**Browse…** asks the desktop portal for the desktop's own file chooser, like the
+standard interface. Without a portal, Qt draws one in the window, which needs
+`Qt.labs.folderlistmodel`.
 Install `curl` on Linux for the public news, patch and world feeds. The core
 uses its own HTTPS client for character profiles and launcher updates.
 
@@ -161,7 +162,8 @@ Each receiver has one Rust consumer. Workers post results to the QObject's
 owning thread, which processes events in order and coalesces property updates.
 The [Qt host](src/host.cpp) applies high-DPI policy, runs the event loop and
 provides the clipboard and asynchronous image provider. [paint.cpp](src/paint.cpp)
-draws pictures with round corners, and [align.cpp](src/align.cpp) keeps edges sharp.
+draws pictures with round corners, [align.cpp](src/align.cpp) keeps edges sharp, and
+[chooser.cpp](src/chooser.cpp) talks to the desktop portal.
 The presentation lives in [ui](ui/).
 [Main.qml](ui/Main.qml) scales all of it by the interface size, and
 [Geometry.qml](ui/Geometry.qml) has the formulas for Home and the header. Keep [tooling metadata](tooling/Aethergate/Native/backend.qmltypes)

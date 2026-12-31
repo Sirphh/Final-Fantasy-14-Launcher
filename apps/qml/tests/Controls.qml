@@ -36,7 +36,7 @@ Main {
         running: true
         repeat: true
         onTriggered: {
-            if (++win.elapsed > 180) {
+            if (++win.elapsed > 190) {
                 console.error("Timed out at control", win.step, App.message)
                 Qt.exit(2)
                 return
@@ -140,68 +140,82 @@ Main {
                 break
             case 17:
                 if (App.cfg.interfaceSize !== 100) return
+                win.button("Browse…").clicked()
+                break
+            case 18:
+                // There is no portal here, so Qt draws the chooser. Escape only closes that.
+                if (!win.picker.shown) return
+                player.keyClick(Qt.Key_Escape)
+                break
+            case 19:
+                if (win.picker.shown) return
+                if (App.page !== "Settings") { Qt.exit(10); return }
+                // A window manager would do that.
+                win.requestActivate()
+                break
+            case 20:
                 win.find("railVersion").forceActiveFocus(Qt.TabFocusReason)
                 player.keyClick(Qt.Key_Space)
                 break
-            case 18:
+            case 21:
                 if (!win.button("Steam · Full Game")?.activeFocus) return
                 player.keyClick(Qt.Key_Up)
                 break
-            case 19:
+            case 22:
                 // The last choice is the one above the first.
                 if (!win.button("Windows · Free Trial")?.activeFocus) return
                 player.keyClick(Qt.Key_Return)
                 break
-            case 20:
+            case 23:
                 if (!App.cfg.trial || App.menu) return
                 if (App.cfg.edition !== "Windows" || !win.find("railVersion").activeFocus) { Qt.exit(5); return }
                 win.find("account").clicked()
                 break
-            case 21:
+            case 24:
                 if (!win.button("Square Enix Windows")) return
                 if (win.button("Square Enix Windows").font.family !== App.homeSans) { Qt.exit(9); return }
                 // A press outside only closes the menu when nothing is below it.
                 player.mouseClick(win.shell, 20, win.shell.height - 20)
                 break
-            case 22:
+            case 25:
                 if (App.menu || win.button("Square Enix Windows")) return
                 App.go("Home")
                 break
-            case 23:
+            case 26:
                 if (!win.find("pinnedWorld")) return
                 App.send("content.region", "Europe")
                 win.find("pinnedWorld").clicked()
                 break
-            case 24:
+            case 27:
                 if (App.page !== "Worlds" || App.content.region !== "North America" || !win.shows("Gilgamesh")) return
                 win.button("Unpin").clicked()
                 break
-            case 25:
+            case 28:
                 if (App.cfg.pinnedWorld || win.button("Unpin")) return
                 App.go("Home")
                 break
-            case 26:
+            case 29:
                 if (!win.find("slideEndwalker")) return
                 if (win.find("pinnedWorld")) { Qt.exit(6); return }
                 win.find("slideEndwalker").clicked()
                 break
-            case 27:
+            case 30:
                 if (App.shown !== "Endwalker" || !win.shows("Beyond the Final Days")) return
                 win.find("maximize").clicked()
                 break
-            case 28:
+            case 31:
                 if (win.visibility !== Window.Maximized) return
                 win.find("maximize").clicked()
                 break
-            case 29:
+            case 32:
                 if (win.visibility !== Window.Windowed) return
                 win.find("minimize").clicked()
                 break
-            case 30:
+            case 33:
                 if (win.visibility !== Window.Minimized) return
                 win.restore()
                 break
-            case 31:
+            case 34:
                 if (win.visibility !== Window.Windowed) return
                 console.info("scenario passed")
                 win.find("close").clicked()

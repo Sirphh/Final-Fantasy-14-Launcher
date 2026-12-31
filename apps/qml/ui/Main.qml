@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Window
 import Aethergate.Native 1.0
 
@@ -8,6 +7,7 @@ ApplicationWindow {
     id: window
     readonly property alias currentPage: page.item
     readonly property alias shell: stage
+    readonly property alias picker: picker
     title: "Aethergate · FINAL FANTASY XIV Launcher"
     visible: true
     // The header doubles as the title bar on Linux.
@@ -18,16 +18,25 @@ ApplicationWindow {
     height: Math.max(minimumHeight, Math.min(800, Screen.desktopAvailableHeight * 0.92))
     color: App.theme.canvas
     font.family: App.sans
-    palette.window: App.theme.canvas
-    palette.text: App.theme.ink
-    palette.windowText: App.theme.ink
-    palette.base: App.theme.surface
-    palette.button: App.theme.raised
-    palette.buttonText: App.theme.ink
-    palette.highlight: App.theme.selected
-    palette.highlightedText: App.theme.ink
+    // Only the chooser that Qt draws itself goes by these.
+    palette {
+        window: App.theme.canvas
+        windowText: App.theme.ink
+        base: App.theme.surface
+        alternateBase: App.theme.raised
+        text: App.theme.ink
+        placeholderText: App.theme.muted
+        button: App.theme.raised
+        buttonText: App.theme.ink
+        highlight: App.theme.selected
+        highlightedText: App.theme.ink
+        light: App.theme.surface
+        midlight: App.theme.selected
+        mid: App.theme.hover
+        dark: App.theme.rule
+        shadow: "#000000"
+    }
     property bool allowClose: false
-    property string pickerAction
     // The state to return to after the launcher minimizes itself for a game.
     property int restingState: Window.Windowed
     onVisibilityChanged: state => {
@@ -67,28 +76,10 @@ ApplicationWindow {
             }
         }
     }
-    Connections {
-        target: App
-        function onPick(action, folder) {
-            window.pickerAction = action
-            if (folder) folders.open()
-            else files.open()
-        }
-    }
-    FileDialog {
-        id: files
-        title: window.pickerAction === "path.art" ? "Choose Home artwork" : "Choose an executable"
-        nameFilters: window.pickerAction === "path.art" ? ["Pictures (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)", "All files (*)"]
-            : window.pickerAction.endsWith("Command") ? ["All files (*)"] : ["Windows programs (*.exe *.EXE)", "All files (*)"]
-        onAccepted: Backend.pick(window.pickerAction, selectedFile)
-    }
-    FolderDialog {
-        id: folders
-        title: "Choose a folder"
-        onAccepted: Backend.pick(window.pickerAction, selectedFolder)
-    }
+    FilePicker { id: picker }
     Shortcut {
         sequence: "Escape"
+        enabled: !picker.shown
         onActivated: {
             if (App.menu) menu.close()
             else if ((page.item as Character)?.back()) return

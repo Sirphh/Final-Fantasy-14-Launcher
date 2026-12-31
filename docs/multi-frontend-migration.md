@@ -47,6 +47,7 @@ One `Backend` QObject owns a Rust `Model`, which holds the shared controller, up
 | [`host.cpp`](../apps/qml/src/host.cpp), `host.h` | Qt application, unrounded display scaling, Basic control style, asynchronous image provider, clipboard and the one-second tick. On Qt 6.4 it also [arranges layouts once more](../apps/qml/README.md#working-with-qt-64) before each frame. |
 | [`paint.cpp`](../apps/qml/src/paint.cpp), `paint.h` | The `Picture` item, which crops a picture to its focus and rounds its corners. |
 | [`align.cpp`](../apps/qml/src/align.cpp), `align.h` | Moves outlines, icons and letters onto whole pixels of the screen before each frame. |
+| [`chooser.cpp`](../apps/qml/src/chooser.cpp), `chooser.h` | Asks the desktop portal for a file or folder. Without a portal, [`FilePicker.qml`](../apps/qml/ui/FilePicker.qml) opens the chooser that Qt draws. |
 | [`play.rs`](../apps/qml/src/play.rs) | Play, Steam retry, external fallback, companion prompts, patch progress and signing out. |
 | [`settings.rs`](../apps/qml/src/settings.rs) | Ordered queue of checked saves, path validation and custom artwork. |
 | [`setup.rs`](../apps/qml/src/setup.rs), `setup/linux.rs` | First-run wizard, companion approval, installation diagnostics and file checks. |
@@ -222,13 +223,14 @@ The Qt pages were rebuilt after the [design of the standard interface](home-desi
 | `check.sh lint`, `core`, `gpui` and `qml`, workspace Clippy, core rustdoc and actionlint | Passed. actionlint reports the same informational note as before. |
 | `cargo test --locked` (core and GPUI) | **138 passed, 2 ignored** |
 | `cargo test --locked --no-default-features` | **119 passed, 2 ignored** |
-| `cargo test --locked -p aethergate-qml`, with Qt 6.4.2 and with 6.12.1 | **18 passed, 1 ignored** each |
+| `cargo test --locked -p aethergate-qml`, with Qt 6.4.2 and with 6.12.1 | **19 passed, 1 ignored** each |
 | `live_public_content` | Passed with 14 headlines, four regions and six patch notes |
 | Windows MSVC cross-target Clippy (core and GPUI) | Passed |
 | AppImage, DEB and RPM, with `verify-linux.sh` on Debian 12 and 13, Ubuntu 24.04 and 26.04, and Fedora 44 | Built and passed |
-| The packaged AppImage, which contains Qt 6.4.2, compared with GPUI | Apart from extras such as the Activity page, the pages match at 1280 × 800, 1243 × 1340 and 2510 × 1340, in three themes, and at 80% interface size. |
+| The packaged AppImage, which contains Qt 6.4.2, compared with GPUI | Apart from extras such as the Activity page, the pages match at 1280 × 800, 1243 × 1340 and 2510 × 1340, in three themes, and at 80% and 85% interface size. |
 | The packaged AppImage in an isolated Wayland session | Tried sign-in with a one-time password, a patch, the start of the game, signing out, setup, pinned Worlds, every menu and switching interfaces. The companion, Steam and the game were stand-ins. |
 | Moving, resizing, maximizing, minimizing and closing the window | Passed under Openbox on X11 with Qt 6.4.2 |
+| **Browse…** with GTK's desktop portal, with a portal that has no chooser, and without a session bus | A picture and a folder were chosen and saved, and Cancel changed nothing. Without a usable portal, Qt's own chooser opened. Tried on Wayland with Qt 6.4.2 and 6.12.1. On X11 the chooser stays above the launcher. |
 | Shortened or cut off texts, looked for once in all seven interface sizes and in windows from 760 to 2560 pixels wide | None in 13,264 combinations of page and size, and none in the menus, the sign-out question or setup |
 
 These defects came up along the way and are fixed.
@@ -242,6 +244,7 @@ These defects came up along the way and are fixed.
 | Letters had colored edges. Outlines, lines and small icons were blurred at most window sizes, and at every interface size below 100%. | Smooth letters in gray, and move everything with edges onto whole pixels before each frame. |
 | The sign-in form and the menus had the typeface of the other pages when they were on Home. | Take the typeface from the place they open in. |
 | About half of the World names lost their end when pinned to Home, and so did a few links and buttons at some sizes. | Never round the room for a text down. |
+| **Browse…** opened a chooser drawn by Qt, with white text on white in the AppImage, instead of the desktop's own. | Ask the desktop portal, like GPUI. Qt's chooser is for desktops without one and follows the theme. |
 
 #### Merge with the new look
 
@@ -417,7 +420,7 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 | `every_page_at_every_size` | Each page at five window sizes and two interface sizes. Nothing is missing, cut off, shortened or between pixels, there is one scroll bar, and Home's formulas fit every size. Added with the new look, like the next four. |
 | `pages_on_a_scaled_display` | The same pages at 85% interface size on a display with 125% scaling. |
 | `resized_pages` | A page that stays open while the window changes looks like one opened at that size. |
-| `controls_and_menus` | Menus, tooltips, the size bar, the mouse wheel, the character page, a pinned world, slides and the window buttons, with the pointer and the keyboard. |
+| `controls_and_menus` | Menus, tooltips, the size bar, the mouse wheel, Qt's file chooser, the character page, a pinned world, slides and the window buttons, with the pointer and the keyboard. |
 | `layout_drafts` | The three alternative layouts of `--layout-drafts`. |
 
 [CLI tests](../apps/qml/tests/cli.rs) cover both Steam library entries, launch failures and the private bridge socket without a display.
@@ -427,7 +430,7 @@ These scenarios run the real window against isolated fixtures, offscreen by defa
 - **The new workflows have not run on GitHub.** Their scripts and the Linux packages passed locally. See [packaging limitations](packaging.md#known-limitations).
 - **QML has no Windows package and has not run on real Windows.** It was cross-compiled and opened under Wine. There, Qt's default Direct3D renderer and its software renderer drew the first frame and stopped repainting, while the application kept working and OpenGL was fine. Qt's own `qml.exe` froze the same way with a small animated test window, so the fault is in that Wine and Qt setup, not in Aethergate's code. It does not show how the default renderer behaves on Windows, so check that on a real PC first. A native MSVC build is also untested.
 - **Saving a login is untested with the real login service and a Steam account.** Players also have to [build the companion](integrated-sign-in.md) themselves, and one built for 0.5.0 cannot sign out.
-- **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, the portal file chooser, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
+- **QML has not met real services or hardware.** Real accounts, keyring, OTP, patching and game startup are untested, as are real Steam, Proton and XLM, the official installer under Wine, portal file choosers other than GTK's, clipboard, physical GPUs, mixed-DPI monitors, a native Xorg session and screen readers.
 - **Some advisories depend on GPUI 0.2.2.** It pins `grid 0.18`, whose overflow needs a layout of implausible size, and several unmaintained crates. They need a GPUI update.
 - **Qt has two limits of its own.** It cannot guarantee that every temporary credential string is erased from memory. It also has no function for the window menu that GPUI opens with a right click on the title bar.
 - **GPUI 0.2.2 does not notice when an X11 server goes away.** The standard interface then keeps running at full CPU use until it is stopped. On Wayland it exits. `1e11bcb` does the same.
