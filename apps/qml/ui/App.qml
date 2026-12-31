@@ -42,10 +42,12 @@ QtObject {
     readonly property var families: Qt.fontFamilies()
     readonly property string sans: linux ? "Noto Sans" : "Segoe UI"
     readonly property string serif: linux ? "Liberation Serif" : "Georgia"
-    // Qt settles for a medium weight where a font has no semibold one. Bold is
-    // closer to what the design asks for.
-    readonly property FontInfo semibold: FontInfo { font.family: app.sans; font.weight: Font.DemiBold }
-    readonly property int strong: /semi|demi/i.test(semibold.styleName) ? Font.DemiBold : Font.Bold
+    // Qt settles for a medium weight where a font has no semibold one, which
+    // shows as text of the same width. Bold is closer to what the design asks for.
+    component Sample: TextMetrics { font.pixelSize: 100; text: "Semibold" }
+    readonly property Sample medium: Sample { font.family: app.sans; font.weight: Font.Medium }
+    readonly property Sample semibold: Sample { font.family: app.sans; font.weight: Font.DemiBold }
+    readonly property int strong: semibold.advanceWidth > medium.advanceWidth ? Font.DemiBold : Font.Bold
     // The mockups' typefaces for Home and the header, where they are installed.
     readonly property string homeSans: families.includes("Roboto") ? "Roboto" : sans
     readonly property string homeSerif: families.includes("Noto Serif") ? "Noto Serif" : serif

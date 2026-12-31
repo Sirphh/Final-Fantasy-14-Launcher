@@ -72,14 +72,16 @@ Item {
         }
         LabelText { Layout.fillWidth: true; text: attribute.text; size: profile.roomy ? 16 : 14; elide: Text.ElideRight }
     }
-    Component {
+    // Moves below the other cards where the page is narrow.
+    Equipment {
         id: equipment
-        Equipment {
-            pieces: profile.details.equipment ?? []
-            average: profile.details.average ?? null
-            portrait: profile.person?.portrait ?? ""
-            roomy: profile.roomy
-        }
+        parent: profile.stacked ? below : beside
+        width: parent.width
+        height: parent.height
+        pieces: profile.details.equipment ?? []
+        average: profile.details.average ?? null
+        portrait: profile.person?.portrait ?? ""
+        roomy: profile.roomy
     }
 
     ColumnLayout {
@@ -178,12 +180,12 @@ Item {
                             onToggled: profile.expanded = !profile.expanded
                         }
                     }
-                    Loader {
-                        active: !profile.stacked
-                        visible: active
+                    Item {
+                        id: beside
+                        visible: !profile.stacked
+                        implicitHeight: equipment.implicitHeight
                         Layout.preferredWidth: profile.gear
                         Layout.fillHeight: true
-                        sourceComponent: equipment
                     }
                 }
             }
@@ -194,12 +196,12 @@ Item {
             Layout.fillWidth: true
             history: profile.details.history ?? ({})
         }
-        Loader {
-            active: profile.stacked
-            visible: active
+        Item {
+            id: below
+            visible: profile.stacked
+            implicitHeight: equipment.implicitHeight
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: profile.gear
-            sourceComponent: equipment
         }
         ProfilePanel {
             Layout.fillWidth: true
@@ -207,8 +209,8 @@ Item {
                 id: facts
                 // As many next to each other as fit without wrapping their text.
                 readonly property real pair: fields.implicitWidth + status.implicitWidth + 2 * columnSpacing
-                readonly property bool beside: pair + actions.implicitWidth + 2 * columnSpacing <= width
-                columns: beside ? 5 : pair <= width ? 3 : 1
+                readonly property bool level: pair + actions.implicitWidth + 2 * columnSpacing <= width
+                columns: level ? 5 : pair <= width ? 3 : 1
                 columnSpacing: 12
                 rowSpacing: 12
                 ColumnLayout {
@@ -239,7 +241,7 @@ Item {
                     SetupText { visible: !!text; text: parent.directory.loading ?? ""; color: App.theme.link }
                     SetupText { visible: !!text; text: parent.problem; color: App.theme.caution }
                 }
-                Item { visible: facts.beside; Layout.fillWidth: true }
+                Item { visible: facts.level; Layout.fillWidth: true }
                 ProfileActions { id: actions; Layout.fillWidth: false; Layout.columnSpan: facts.columns === 3 ? 3 : 1 }
             }
         }

@@ -41,12 +41,12 @@ Item {
     function chosen(option) {
         return option.game === App.cfg.edition && (option.trial ?? App.cfg.trial) === App.cfg.trial
     }
-    function entry(index) {
-        return list.itemAt(index) as Entry
+    function focusEntry(index) {
+        (list.itemAt(index) as MenuEntry)?.button.forceActiveFocus(reason)
     }
     function step(from, backwards) {
         reason = Qt.TabFocusReason
-        entry((from + (backwards ? list.count - 1 : 1)) % list.count)?.button.forceActiveFocus(reason)
+        focusEntry((from + (backwards ? list.count - 1 : 1)) % list.count)
     }
     function place() {
         if (!trigger)
@@ -63,7 +63,7 @@ Item {
         reason = trigger.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason
         Qt.callLater(() => {
             place()
-            entry(0)?.button.forceActiveFocus(reason)
+            focusEntry(0)
         })
     }
     onBusyChanged: App.menu = null
@@ -98,52 +98,6 @@ Item {
             color: Qt.rgba(0, 0, 0, 0.055)
         }
     }
-    component Entry: Column {
-        id: entry
-        required property int index
-        required property var modelData
-        readonly property alias button: option
-        readonly property bool chosen: menu.chosen(modelData)
-        spacing: 4
-        Rectangle {
-            visible: !!entry.modelData.line
-            width: parent.width
-            height: App.hair
-            color: App.theme.rule
-        }
-        PressButton {
-            id: option
-            width: parent.width
-            text: entry.modelData.label
-            padding: 9
-            fill: entry.chosen ? App.theme.selected : "transparent"
-            hoverFill: App.theme.hover
-            Accessible.role: Accessible.MenuItem
-            contentItem: Item {
-                implicitHeight: label.implicitHeight
-                LabelText {
-                    id: label
-                    width: parent.width - 16
-                    text: option.text
-                    size: 13
-                    color: entry.modelData.link ? App.theme.link : App.theme.ink
-                    elide: Text.ElideRight
-                }
-                LabelText {
-                    visible: entry.chosen
-                    anchors.right: parent.right
-                    text: "✓"
-                    size: 13
-                    color: App.theme.link
-                }
-            }
-            Keys.onUpPressed: menu.step(entry.index, true)
-            Keys.onDownPressed: menu.step(entry.index, false)
-            Keys.onTabPressed: menu.close()
-            Keys.onBacktabPressed: menu.close()
-            onClicked: menu.choose(entry.modelData)
-        }
-    }
     Card {
         id: card
         height: rows.height + 10
@@ -159,7 +113,13 @@ Item {
             Repeater {
                 id: list
                 model: menu.options
-                Entry { width: rows.width }
+                MenuEntry {
+                    width: rows.width
+                    chosen: menu.chosen(modelData)
+                    onPicked: menu.choose(modelData)
+                    onStepped: backwards => menu.step(index, backwards)
+                    onDismissed: menu.close()
+                }
             }
         }
     }

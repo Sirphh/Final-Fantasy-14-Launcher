@@ -99,7 +99,7 @@ Main {
                 player.keyClick(Qt.Key_Space)
                 break
             case 15:
-                if (!win.button("Windows · Full Game")?.activeFocus && !win.button("Steam · Full Game")?.activeFocus) return
+                if (!win.button("Steam · Full Game")?.activeFocus) return
                 player.keyClick(Qt.Key_Up)
                 break
             case 16:
