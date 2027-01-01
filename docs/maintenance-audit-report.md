@@ -1,6 +1,6 @@
 # Maintenance audit report
 
-This report covers the security, size, performance and stability work of December 31, 2026. It is on the local branch `maintenance/hardening-overhaul`, which starts at `fac114b`, the state of `main` after the release of 1.0.0. Nothing was pushed, merged or published, and the version is unchanged.
+This report covers the security, size, performance and stability work of December 31, 2026. It was done on the branch `maintenance/hardening-overhaul`, which starts at `fac114b`, the state of `main` after the release of 1.0.0. It was merged into `main` afterwards, for the release of 1.0.1. The text describes the state before that, except where it says otherwise.
 
 "Before" means commit `2245e26`. Its code is the same as in 1.0.0 except for the version number. "Now" means the end of this branch. Both were built with the same recipe in the same containers. Sizes are in bytes or decimal megabytes, memory is in MiB. All measurements come from one computer.
 
@@ -200,6 +200,8 @@ Both interfaces now take these from the core instead of having their own version
 
 `cargo audit` checks 766 crates: 0 vulnerabilities, 0 withdrawn versions, and the 14 unmaintained and 3 unsound notices from above. `cargo deny check` passes with the new rules. With the same rules, the old lockfile fails because of `chrono` and the three withdrawn crates.
 
+A new advisory for `zbus` 5.19.2 (RUSTSEC-2026-0752) appeared after the audit. It concerns programs that offer a D-Bus service, which Aethergate doesn't. The lockfile now has the fixed 5.19.3.
+
 ## Tests
 
 | Check | Before | Now |
@@ -241,7 +243,7 @@ These used the real programs, but stand-ins for everything that needs an account
 
 ## Not finished or not possible
 
-- **No push, so no CI run.** The workflows were checked with `actionlint` and `zizmor`, and their scripts ran locally in the same images. The jobs themselves have not run on GitHub.
+- **Workflows on GitHub.** They had not run there when the audit ended. After the merge, CI and a dry run of **Publish Release** passed, including the Windows build.
 - **Windows** needs a Windows computer. Here, Clippy checked the code for Windows and `llvm-rc` compiled the new icon, but the program was never linked or started.
 - **GPUI's unmaintained crates** can't be replaced without a newer GPUI.
 
