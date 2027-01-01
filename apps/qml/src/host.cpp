@@ -4,6 +4,8 @@
 #include "aethergate-qml/src/host.h"
 #include "aethergate-qml/src/paint.h"
 #include <QClipboard>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLibraryInfo>
@@ -11,6 +13,7 @@
 #include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QVersionNumber>
 #ifdef __GLIBC__
@@ -61,6 +64,10 @@ int run(bool offline, bool drafts, const QString &root) {
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     QGuiApplication app(argc, argv);
     app.setApplicationName(name);
+    // Qt runs compiled pages from here. Without this, whoever the umask allows could change them.
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (QDir().mkpath(cache))
+        QFile::setPermissions(cache, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     app.setDesktopFileName(name);
     app.setWindowIcon(QIcon(":/art/crystal.png"));
     QQuickStyle::setStyle("Basic");

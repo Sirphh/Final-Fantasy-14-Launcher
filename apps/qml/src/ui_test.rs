@@ -349,6 +349,9 @@ printf ok > "$HOME/installer"
             && stderr.contains("scenario passed")
             && !stderr.contains("qrc:/ui/")
     );
+    // Qt keeps its compiled pages here.
+    let pages = fs::metadata(home.join("aethergate")).unwrap();
+    assert_eq!(pages.permissions().mode() & 0o777, 0o700);
     if name == "cancel_and_retry_externally" {
         assert_eq!(fs::read(home.join("handoff")).unwrap(), b"ok");
     }
