@@ -2,6 +2,33 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [1.1.0] - 2027-01-01
+
+Aethergate 1.1.0 replaces the colored themes with artwork. The hue those themes put over everything didn't look all that good, so now you pick a picture and the launcher takes its accent color from it. Your settings carry over.
+
+### Added
+
+- **Seven pictures for Home:** Dawntrail, the Crystarium, Pictomancer, Coerthas, Old Sharlayan, Mare Lamentorum and Kugane. Choose one with the dots on Home or under **Settings → Home artwork**, or let them rotate.
+- **An accent color that follows the artwork.** Play, links, the active tab, selected options and the keyboard focus match the picture on screen, on every page. Your own picture gets a matching color too.
+
+### Changed
+
+- The Dark theme is a neutral dark gray instead of blue, and Play is a flat button in the accent color.
+- **Theme default** shows Dawntrail in every theme, and themes no longer tint the artwork.
+
+### Fixed
+
+- The Qt interface draws the edges of wide boxes more precisely.
+
+### Removed
+
+- The themes Deep Blue, Emerald Green, Vibrant Orange, Amethyst and Crimson. If you use one of them, Aethergate opens in Dark. Light and OLED Black are still there.
+- The Endwalker and Shadowbringers key art. If you chose one of them, you see Old Sharlayan or the Crystarium instead.
+
+**Going back to 1.0.1:** it can't read settings that name one of the new pictures. Choose Dawntrail before you downgrade.
+
+**Full changelog:** [v1.0.1...v1.1.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v1.0.1...v1.1.0)
+
 ## [1.0.1] - 2027-01-01
 
 Aethergate 1.0.1 is smaller, uses less memory and fixes security and reliability problems. Your settings carry over.
