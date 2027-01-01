@@ -34,15 +34,15 @@ PressButton {
             width: 38
             height: 22
             radius: 11
-            color: toggle.on ? App.theme.play : App.theme.raised
-            border.color: toggle.on ? App.theme.playEdge : App.theme.rule
+            color: toggle.on ? App.accent : App.theme.raised
+            border.color: toggle.on ? App.accent : App.theme.rule
             border.width: App.hair
             border.pixelAligned: false
             Dot {
                 size: 14
                 x: toggle.on ? 20 : 4
                 anchors.verticalCenter: parent.verticalCenter
-                color: toggle.on ? App.theme.primaryInk : App.theme.muted
+                color: toggle.on ? App.accentInk : App.theme.muted
                 Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
             }
         }

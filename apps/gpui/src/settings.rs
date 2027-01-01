@@ -15,7 +15,7 @@ type AfterSave = Box<dyn FnOnce(&mut Launcher, &mut Context<Launcher>)>;
 
 struct Edit {
     change: Box<dyn FnOnce(&mut LauncherConfig)>,
-    artwork: Option<Arc<RenderImage>>,
+    artwork: Option<artwork::Custom>,
     after: AfterSave,
 }
 
@@ -100,7 +100,7 @@ impl Launcher {
     pub(super) fn set_cfg_then(
         &mut self,
         change: impl FnOnce(&mut LauncherConfig) + 'static,
-        artwork: Option<Arc<RenderImage>>,
+        artwork: Option<artwork::Custom>,
         after: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -214,13 +214,12 @@ impl Launcher {
     pub(super) fn apply_saved_cfg(
         &mut self,
         next: LauncherConfig,
-        imported_artwork: Option<Arc<RenderImage>>,
+        imported_artwork: Option<artwork::Custom>,
         cx: &mut Context<Self>,
     ) {
         let route_changed = next.route_changed(&self.cfg);
         if self.layout_draft.is_none()
-            && (next.theme != self.cfg.theme
-                || next.artwork != self.cfg.artwork
+            && (next.artwork != self.cfg.artwork
                 || next.rotate_artwork != self.cfg.rotate_artwork
                 || next.custom_artwork != self.cfg.custom_artwork
                 || imported_artwork.is_some())

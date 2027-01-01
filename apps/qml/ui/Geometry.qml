@@ -35,6 +35,9 @@ QtObject {
     readonly property real lightEnd: height - (32 + panels + 8) * scale
     readonly property int art: Math.round(light ? lightEnd : height * (wide ? 0.9 : 0.722))
     readonly property int fade: Math.round(light ? lightEnd - (wide ? height * 0.1 : 24 * scale) : height * (wide ? 0.5 : 0.45))
+    // The height that the picture covers. Some have a copyright line printed along their
+    // bottom edge. The long fade of the dark themes hides it, and Light cuts it off.
+    readonly property int picture: light ? Math.round(lightEnd / 0.96) : art
 
     // The same on the other pages. The Light theme is done with the artwork
     // before the page starts, which is 20 px below the header at least.

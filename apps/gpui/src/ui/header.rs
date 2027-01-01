@@ -1,6 +1,5 @@
 use super::*;
 use crate::artwork::Bundled;
-use aethergate_core::Theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Menu {
@@ -45,6 +44,14 @@ impl OpenMenu {
 }
 
 impl Menu {
+    /// The account menu opens from the artwork, and the game menu from a panel.
+    fn ground(self, p: &Palette) -> Palette {
+        match self {
+            Self::Account => p.on_art(),
+            Self::Game => *p,
+        }
+    }
+
     fn options(self, integrated: bool) -> &'static [(&'static str, Edition, Option<bool>)] {
         use Edition::*;
         match self {
@@ -167,7 +174,7 @@ impl Launcher {
                         })
                     })
                     .child(icon(path, glyph, color))
-                    .tooltip(character::hint(self.cfg.theme, name, vec![]))
+                    .tooltip(character::hint(name, vec![]))
                     .on_click(cx.listener(move |s, _, w, _| match i {
                         0 => w.minimize_window(),
                         1 => w.zoom_window(),
@@ -247,7 +254,8 @@ impl Launcher {
             plate,
             above,
         } = look;
-        let trigger = p
+        let trigger = menu
+            .ground(p)
             .control(if menu == Menu::Account {
                 "accounts"
             } else {
@@ -299,7 +307,7 @@ impl Launcher {
         let locked = self.selector_locked();
         let trigger = trigger
             .when(!locked, |b| {
-                b.when(open, |s| s.border_color(rgb(p.accent)))
+                b.when(open, |s| s.border_color(rgb(menu.ground(p).accent)))
                     .on_click(cx.listener(move |s, _, window, cx| {
                         if open {
                             s.dismiss_menu(window, cx);
@@ -349,7 +357,7 @@ impl Launcher {
                             .when(selected, |b| b.bg(rgb(p.selected)))
                             .hover(|s| s.bg(rgb(p.hover)))
                             .child(text(title, 13., p.ink))
-                            .when(selected, |b| b.child(text("✓", 13., p.link).ml_auto()))
+                            .when(selected, |b| b.child(text("✓", 13., p.accent).ml_auto()))
                             .on_click(cx.listener(move |s, _, window, cx| {
                                 s.dismiss_menu(window, cx);
                                 if !selected {
@@ -400,7 +408,6 @@ impl Launcher {
     }
 
     fn tabs(&self, s: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let underline = if p.is_light() { 0x75c7ff } else { p.accent };
         let mut tabs = div().flex().items_center();
         for (name, page) in [
             ("Home", Page::Home),
@@ -426,7 +433,7 @@ impl Launcher {
                     .h(px(48. * s))
                     .whitespace_nowrap()
                     .text_size(px(17. * s))
-                    .text_color(rgb(if selected { 0xffffff } else { 0xd3d6e3 }))
+                    .text_color(rgb(DARK.ink))
                     // The regular label sets the width, so the bold one doesn't
                     // move the other tabs.
                     .child(div().when(selected, |label| label.invisible()).child(name))
@@ -450,13 +457,13 @@ impl Launcher {
                                 .right(px(-1.))
                                 .rounded_t(px(2.))
                                 .h(px(3. * s))
-                                .bg(rgb(underline)),
+                                .bg(rgb(p.accent)),
                         )
                     })
                     // A new version of Aethergate waits in the settings.
                     .when(update, |b| {
                         b.child(
-                            p.dot(Palette::for_theme(Theme::Dark).caution)
+                            p.dot(DARK.caution)
                                 .size(px(7. * s))
                                 .absolute()
                                 .right(px(10. * s - 1.))
@@ -467,13 +474,14 @@ impl Launcher {
                         b.cursor_default().tab_stop(false).opacity(0.5)
                     })
                     .when(!disabled, |b| {
-                        b.hover(|s| s.bg(rgba(0xffffff16)).text_color(gpui::white()))
-                            .on_click(cx.listener(move |s, event, window, cx| {
+                        b.hover(|s| s.bg(rgba(0xffffff16))).on_click(cx.listener(
+                            move |s, event, window, cx| {
                                 if matches!(event, ClickEvent::Mouse(_)) {
                                     window.focus(&s.root_focus);
                                 }
                                 s.navigate(page, cx);
-                            }))
+                            },
+                        ))
                     }),
             );
         }
@@ -528,7 +536,7 @@ impl Launcher {
                             .top(y(35.5)),
                     )
                     .child(
-                        self.home_serif("Aethergate", 23. * brand, 0xf3f5fb)
+                        self.home_serif("Aethergate", 23. * brand, DARK.ink)
                             .absolute()
                             .left(x(351.))
                             .top(y(34.))
@@ -543,7 +551,7 @@ impl Launcher {
                     .left(px(32. * s))
                     .bottom_0()
                     .occlude()
-                    .child(self.tabs(s, p, cx)),
+                    .child(self.tabs(s, &p.on_art(), cx)),
             )
             .child(
                 div()
@@ -560,7 +568,7 @@ impl Launcher {
                         Bare {
                             scale: s,
                             height: 44. * s,
-                            color: 0xffffff,
+                            color: DARK.ink,
                             plate: None,
                             above: false,
                         },
@@ -572,8 +580,8 @@ impl Launcher {
                             44. * s,
                             23. * s,
                             "M6.5 11.5h11",
-                            0xf3f5fb,
-                            p,
+                            DARK.ink,
+                            &p.on_art(),
                             cx,
                         ))
                     }),

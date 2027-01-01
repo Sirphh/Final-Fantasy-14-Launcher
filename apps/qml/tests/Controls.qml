@@ -200,12 +200,14 @@ Main {
                 App.go("Home")
                 break
             case 29:
-                if (!win.find("slideEndwalker")) return
+                if (!win.find("slideOldSharlayan")) return
                 if (win.find("pinnedWorld")) { Qt.exit(6); return }
-                win.find("slideEndwalker").clicked()
+                win.find("slideOldSharlayan").clicked()
                 break
             case 30:
-                if (App.shown !== "Endwalker" || !win.shows("Beyond the Final Days")) return
+                // The accent changes over with the picture.
+                if (App.shown !== "OldSharlayan" || !win.shows("Endwalker") || App.change < 1) return
+                if (!Qt.colorEqual(App.accent, "#e8c573")) { Qt.exit(12); return }
                 win.find("maximize").clicked()
                 break
             case 31:

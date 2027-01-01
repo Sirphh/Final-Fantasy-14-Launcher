@@ -5,7 +5,7 @@ PressButton {
     id: link
     property string url: ""
     property int size: 13
-    property color color: App.theme.link
+    property color color: App.accent
     /// A smaller sign after the text.
     property string suffix: ""
     Accessible.role: Accessible.Link

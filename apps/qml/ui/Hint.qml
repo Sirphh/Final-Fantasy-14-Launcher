@@ -43,7 +43,7 @@ Item {
                 id: title
                 width: parent.width
                 text: overlay.about?.hint ?? ""
-                color: App.theme.link
+                color: App.accent
                 font.weight: App.strong
                 wrapMode: Text.Wrap
             }

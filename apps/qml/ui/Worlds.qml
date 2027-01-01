@@ -51,10 +51,12 @@ Sheet {
             model: page.feed.regions
             ActionButton {
                 required property string modelData
+                readonly property bool chosen: modelData === page.feed.region
                 text: modelData
-                fill: modelData === page.feed.region ? App.theme.selected : App.theme.raised
+                fill: chosen ? App.selected : App.theme.raised
+                edge: chosen ? App.accent : App.theme.rule
                 Accessible.role: Accessible.RadioButton
-                Accessible.checked: modelData === page.feed.region
+                Accessible.checked: chosen
                 onClicked: App.send("content.region", modelData)
             }
         }
@@ -98,7 +100,7 @@ Sheet {
                         Component.onCompleted: if (pinned) page.pinnedRow = row
                         Layout.fillWidth: true
                         implicitHeight: info.implicitHeight
-                        color: pinned ? App.theme.selected : "transparent"
+                        color: pinned ? App.selected : "transparent"
                         RowLayout {
                             id: info
                             width: parent.width

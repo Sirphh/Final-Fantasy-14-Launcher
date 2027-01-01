@@ -52,9 +52,9 @@ ProfilePanel {
                     rightPadding: leftPadding
                     radius: 5
                     text: modelData
-                    fill: chosen ? App.theme.hover : "transparent"
-                    hoverFill: App.theme.selected
-                    edge: Qt.alpha(App.theme.accent, chosen ? 0.48 : 0)
+                    fill: chosen ? App.selected : "transparent"
+                    hoverFill: App.theme.hover
+                    edge: chosen ? App.accent : "transparent"
                     Accessible.role: Accessible.PageTab
                     contentItem: LabelText { text: tab.text; size: 13; muted: !tab.chosen }
                     onClicked: levels.category = modelData

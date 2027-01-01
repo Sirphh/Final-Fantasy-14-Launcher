@@ -1,4 +1,4 @@
-use crate::interface::Interface;
+use crate::{artwork::Artwork, interface::Interface};
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::env;
@@ -35,21 +35,17 @@ impl SteamClient {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
     Light,
+    /// The other names are themes that Aethergate had up to 1.0.1.
     #[default]
+    #[serde(
+        alias = "DeepBlue",
+        alias = "EmeraldGreen",
+        alias = "VibrantOrange",
+        alias = "Amethyst",
+        alias = "Crimson"
+    )]
     Dark,
     OledBlack,
-    DeepBlue,
-    EmeraldGreen,
-    VibrantOrange,
-    Amethyst,
-    Crimson,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ExpansionArtwork {
-    Endwalker,
-    Shadowbringers,
-    Dawntrail,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,7 +105,7 @@ pub struct LauncherConfig {
     #[serde(skip_serializing_if = "is_true")]
     pub restore_on_game_exit: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub artwork: Option<ExpansionArtwork>,
+    pub artwork: Option<Artwork>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_artwork: Option<PathBuf>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -444,7 +440,7 @@ pub fn config_path() -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpansionArtwork, Interface, LauncherConfig, Theme};
+    use super::{Artwork, Interface, LauncherConfig, Theme};
     use std::path::PathBuf;
 
     #[test]
@@ -452,8 +448,8 @@ mod tests {
         let config = LauncherConfig {
             interface: Interface::Qt,
             ask_for_account: true,
-            theme: Theme::EmeraldGreen,
-            artwork: Some(ExpansionArtwork::Shadowbringers),
+            theme: Theme::OledBlack,
+            artwork: Some(Artwork::MareLamentorum),
             custom_artwork: Some(PathBuf::from("/home/player/Wallpapers/FFXIV.png")),
             rotate_artwork: true,
             official_launcher: Some(PathBuf::from("/games/ffxiv/boot/ffxivboot.exe")),
@@ -471,11 +467,32 @@ mod tests {
             toml::from_str("theme = \"Light\"\nartwork = \"Dawntrail\"\nrotate_artwork = true")
                 .unwrap();
         assert_eq!(light.theme, Theme::Light);
-        assert_eq!(light.artwork, Some(ExpansionArtwork::Dawntrail));
+        assert_eq!(light.artwork, Some(Artwork::Dawntrail));
         assert!(light.rotate_artwork);
         assert_eq!(light.custom_artwork, None);
 
         let dark: LauncherConfig = toml::from_str("theme = \"Dark\"").unwrap();
         assert_eq!(dark, LauncherConfig::default());
+    }
+
+    #[test]
+    fn loads_removed_themes_and_artwork() {
+        for theme in [
+            "DeepBlue",
+            "EmeraldGreen",
+            "VibrantOrange",
+            "Amethyst",
+            "Crimson",
+        ] {
+            let config: LauncherConfig = toml::from_str(&format!("theme = \"{theme}\"")).unwrap();
+            assert_eq!(config.theme, Theme::Dark, "{theme}");
+        }
+        for (name, artwork) in [
+            ("Shadowbringers", Artwork::Crystarium),
+            ("Endwalker", Artwork::OldSharlayan),
+        ] {
+            let config: LauncherConfig = toml::from_str(&format!("artwork = \"{name}\"")).unwrap();
+            assert_eq!(config.artwork, Some(artwork), "{name}");
+        }
     }
 }

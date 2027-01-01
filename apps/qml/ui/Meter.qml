@@ -19,11 +19,7 @@ ColumnLayout {
             id: bar
             height: parent.height
             width: track.width * (meter.fraction ?? 0.3)
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: App.theme.primaryBottom }
-                GradientStop { position: 1; color: App.theme.primaryTop }
-            }
+            color: App.accent
             NumberAnimation on x {
                 running: meter.visible && meter.fraction === null
                 from: -bar.width

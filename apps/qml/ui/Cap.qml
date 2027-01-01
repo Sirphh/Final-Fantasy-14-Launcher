@@ -4,5 +4,5 @@ import QtQuick
 LabelText {
     size: 10
     font.weight: App.strong
-    color: App.theme.accent
+    color: App.accent
 }

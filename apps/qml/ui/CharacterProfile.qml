@@ -123,7 +123,7 @@ Item {
                             text: "‹ " + (profile.person?.title ?? "") + " ›"
                             size: profile.roomy ? 23 : 19
                             font.family: App.serif
-                            color: App.theme.link
+                            color: App.accent
                             wrapMode: Text.Wrap
                         }
                         Flow {
@@ -240,7 +240,7 @@ Item {
                     spacing: 4
                     LabelText { text: (App.offline ? "Cached · Offline" : parent.directory.cached ? "Cached" : "Lodestone") + "  ·  Last updated"; size: 13; muted: true }
                     LabelText { text: profile.details.updated ?? ""; visible: !!text }
-                    SetupText { visible: !!text; text: parent.directory.loading ?? ""; color: App.theme.link }
+                    SetupText { visible: !!text; text: parent.directory.loading ?? ""; color: App.accent }
                     SetupText { visible: !!text; text: parent.problem; color: App.theme.caution }
                 }
                 Item { visible: facts.level; Layout.fillWidth: true }

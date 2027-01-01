@@ -30,11 +30,10 @@ pub mod steam_sign_in;
 pub mod update;
 pub mod worlds;
 
+pub use artwork::Artwork;
 #[cfg(windows)]
 pub use command::WindowsChild;
 pub use command::{
     CommandSpec, LaunchMode, build_command, is_boot, is_setup, play_mode, resolve_program,
 };
-pub use config::{
-    Characters, Edition, ExpansionArtwork, LauncherConfig, SteamClient, Theme, config_path,
-};
+pub use config::{Characters, Edition, LauncherConfig, SteamClient, Theme, config_path};

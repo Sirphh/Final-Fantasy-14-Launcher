@@ -4,13 +4,13 @@ PressButton {
     id: button
     property bool primary: false
     property int size: primary ? 15 : 13
-    property color ink: primary ? App.theme.primaryInk : App.theme.ink
+    property color ink: primary ? App.accentInk : App.theme.ink
     implicitHeight: Math.max(primary ? 44 : 32, implicitContentHeight)
     horizontalPadding: 13
-    fill: App.theme.raised
-    hoverFill: primary ? App.theme.primaryTop : App.theme.hover
-    edge: primary ? App.theme.primaryTop : App.theme.rule
-    focusEdge: primary ? App.theme.primaryInk : App.theme.focus
+    fill: primary ? App.accent : App.theme.raised
+    hoverFill: primary ? App.accentHover : App.theme.hover
+    edge: primary ? "transparent" : App.theme.rule
+    focusEdge: primary ? "transparent" : App.accent
     contentItem: LabelText {
         text: button.text
         size: button.size
@@ -20,15 +20,5 @@ PressButton {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
-    Rectangle {
-        parent: button.background
-        anchors.fill: parent
-        anchors.margins: App.hair
-        visible: button.primary && !button.hovered
-        radius: button.radius - 1
-        gradient: Gradient {
-            GradientStop { position: 0; color: App.theme.primaryTop }
-            GradientStop { position: 1; color: App.theme.primaryBottom }
-        }
-    }
+    Ring { around: button; visible: button.primary && button.visualFocus }
 }

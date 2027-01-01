@@ -36,6 +36,8 @@ pub mod ffi {
         fn initialize(self: Pin<&mut Backend>, offline: bool, drafts: bool);
         fn tick(self: Pin<&mut Backend>, active: bool);
         #[qinvokable]
+        fn pictures(self: &Backend) -> QString;
+        #[qinvokable]
         fn send(self: Pin<&mut Backend>, action: &QString, value: &QString);
         #[qinvokable]
         fn pick(self: Pin<&mut Backend>, action: &QString, url: &QUrl);
@@ -111,6 +113,11 @@ impl ffi::Backend {
             model.tick(active);
             self.refresh();
         }
+    }
+
+    /// The pictures that come with the launcher. They never change, unlike the properties.
+    fn pictures(&self) -> QString {
+        crate::settings::pictures().to_string().as_str().into()
     }
 
     fn send(mut self: Pin<&mut Self>, action: &QString, value: &QString) {

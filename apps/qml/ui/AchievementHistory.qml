@@ -21,8 +21,8 @@ ProfilePanel {
                 readonly property bool chosen: recent.category === modelData.name
                 horizontalPadding: 9
                 text: (modelData.name || "All") + (modelData.progress ? "  " + modelData.progress.join("/") : "")
-                fill: chosen ? App.theme.selected : App.theme.raised
-                edge: chosen ? App.theme.accent : App.theme.rule
+                fill: chosen ? App.selected : App.theme.raised
+                edge: chosen ? App.accent : App.theme.rule
                 onClicked: recent.category = modelData.name
             }
         }
@@ -36,7 +36,7 @@ ProfilePanel {
             Line { opacity: 0.35 }
             RowLayout {
                 spacing: 8
-                LabelText { Layout.preferredWidth: 110; text: entry.modelData.category; size: 13; color: App.theme.link; elide: Text.ElideRight }
+                LabelText { Layout.preferredWidth: 110; text: entry.modelData.category; size: 13; color: App.accent; elide: Text.ElideRight }
                 LabelText { Layout.fillWidth: true; text: entry.modelData.name; wrapMode: Text.Wrap }
                 LabelText { visible: !!text; text: entry.modelData.date ?? ""; size: 13; muted: true }
             }

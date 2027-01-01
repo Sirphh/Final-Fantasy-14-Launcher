@@ -8,6 +8,8 @@ Control {
     id: header
     readonly property real unit: App.frame.scale
     readonly property real density: App.zoom * unit
+    // The artwork stays dark in the Light theme.
+    readonly property color ink: App.palettes.colors.Dark.ink
     // The wordmarks give way to the account menu in the narrowest windows.
     readonly property real brand: App.frame.width < 820 ? 0.76 : 1
     readonly property var tabs: [["Home", "Home"], ["News", "News"], ["Patches", "Patch Notes"], ["Worlds", "Worlds"], ["Character", "Character"], ["Settings", "Settings"]]
@@ -59,7 +61,7 @@ Control {
                     font.family: App.homeSerif
                     size: 23
                     line: 32
-                    color: "#f3f5fb"
+                    color: header.ink
                 }
             }
             Row {
@@ -83,6 +85,7 @@ Control {
                         height: 48
                         density: header.density
                         hoverFill: "#16ffffff"
+                        focusEdge: App.artAccent
                         Accessible.role: Accessible.PageTab
                         contentItem: Item {
                             implicitWidth: regular.implicitWidth
@@ -94,7 +97,7 @@ Control {
                                 visible: !tab.chosen
                                 text: tab.text
                                 size: 17
-                                color: tab.hovered ? "white" : "#d3d6e3"
+                                color: header.ink
                             }
                             LabelText {
                                 anchors.centerIn: parent
@@ -102,7 +105,7 @@ Control {
                                 text: tab.text
                                 size: 17
                                 font.weight: Font.Bold
-                                color: "white"
+                                color: header.ink
                             }
                             Dot {
                                 visible: tab.update
@@ -117,7 +120,7 @@ Control {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: 3
-                            color: App.light ? "#75c7ff" : App.theme.accent
+                            color: App.artAccent
                         }
                         onClicked: App.go(page)
                     }
@@ -139,14 +142,15 @@ Control {
                         objectName: "account"
                         account: true
                         height: plate.cell
-                        color: "white"
+                        color: header.ink
                         density: header.density
                     }
                     WindowButtons {
                         cell: plate.cell
                         size: 23
                         minimize: "M6.5 11.5h11"
-                        color: "#f3f5fb"
+                        color: header.ink
+                        focusEdge: App.artAccent
                         density: header.density
                     }
                 }

@@ -16,21 +16,22 @@ fn columns(width: f32, card: f32, most: u16) -> u16 {
     (((width + GAP) / (card + GAP)) as u16).clamp(1, most)
 }
 
-fn category_label(story: &Story, scale: f32) -> Div {
+fn category_label(story: &Story, scale: f32, p: &Palette) -> Div {
     let label = story.category_label();
     let bg = match label {
-        "Maintenance" => 0x6e3044,
-        "Update" => 0x305636,
-        "Event" => 0x553b70,
-        _ => 0x2a3c5a,
+        "Maintenance" => rgb(0x6e3044),
+        "Update" => rgb(0x305636),
+        "Event" => rgb(0x553b70),
+        _ if p.is_light() => rgb(0x2a3c5a),
+        _ => rgba(0xffffff1a),
     };
-    text(label, 12. * scale, 0xf3f5fb)
+    text(label, 12. * scale, DARK.ink)
         .flex_none()
         .w(px(88. * scale))
         .line_height(px(22. * scale))
         .text_center()
         .rounded(px(4. * scale))
-        .bg(rgb(bg))
+        .bg(bg)
 }
 
 /// Break a title into lines that fit `room`, between words only. GPUI would
@@ -94,8 +95,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let empty = self.feed.stories.is_empty();
-        let edge = translucent(p.rule, 0.73);
-        let line = || div().h(px(1.)).w_full().flex_none().bg(edge);
+        let line = || div().h(px(1.)).w_full().flex_none().bg(p.panel_line());
         let notice = self.feed_notice().map(|message| {
             div()
                 .min_w(px(0.))
@@ -105,7 +105,7 @@ impl Launcher {
                 .child(text(message, 12. * s, p.muted).whitespace_nowrap())
                 .when(self.feed.failed && !self.feed.loading, |row| {
                     row.child(
-                        p.text_link("retry-news", "Retry", 12. * s, p.link)
+                        p.text_link("retry-news", "Retry", 12. * s, p.accent)
                             .flex_none()
                             .px_1()
                             .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
@@ -126,8 +126,8 @@ impl Launcher {
             .flex_col()
             .rounded(px(8. * s))
             .border_1()
-            .border_color(edge)
-            .bg(translucent(mix(p.canvas, p.surface, 0.72), 0.92))
+            .border_color(p.panel_line())
+            .bg(p.panel())
             .child(
                 div()
                     .flex_none()
@@ -140,14 +140,14 @@ impl Launcher {
                     .children(beside.map(|notice| notice.pt(px(4. * s))))
                     .child(div().flex_1())
                     .child(
-                        p.text_link("view-news", "View All", 13. * s, p.link)
+                        p.text_link("view-news", "View All", 13. * s, p.accent)
                             .flex_none()
                             .mt(px(8. * s))
                             .mr(px(-2.))
                             .flex()
                             .items_center()
                             .gap(px(4. * s))
-                            .child(text("↗", 10. * s, p.link))
+                            .child(text("↗", 10. * s, p.accent))
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::News, cx))),
                     ),
             )
@@ -181,7 +181,7 @@ impl Launcher {
                     .items_center()
                     .gap(px(14. * s))
                     .hover(|s| s.bg(rgb(p.hover)))
-                    .child(category_label(story, s))
+                    .child(category_label(story, s, p))
                     .child(
                         text(story.title.clone(), 14. * s, p.ink)
                             .min_w(px(0.))
@@ -191,7 +191,6 @@ impl Launcher {
                     )
                     .child(text(date, 12. * s, p.muted).flex_none())
                     .tooltip(character::hint(
-                        self.cfg.theme,
                         story.title.clone(),
                         vec![story.date.clone()],
                     ))
@@ -337,7 +336,7 @@ impl Launcher {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(category_label(story, 1.))
+                            .child(category_label(story, 1., p))
                             .child(text(date, 12., p.muted)),
                     )
                     .child(
@@ -430,7 +429,7 @@ impl Launcher {
     }
 
     fn tile(&self, id: &'static str, tile: Tile<'_>, height: f32, s: f32, p: &Palette) -> Div {
-        const GROUND: u32 = 0x0a0f19;
+        const GROUND: u32 = 0x0a0a0c;
         let radius = px(8. * s);
         let url = tile.url.to_owned();
         // Two lines of text sit a little above the middle.
@@ -454,9 +453,9 @@ impl Launcher {
                     ))
                     .px(px(19. * s))
                     .pt(px((top + 1.) * s))
-                    .child(text(tile.label, 13. * s, 0xf3f5fb).line_height(px(16. * s)))
+                    .child(text(tile.label, 13. * s, DARK.ink).line_height(px(16. * s)))
                     .child(
-                        self.home_serif(tile.title.to_owned(), 18. * s, 0xf3f5fb)
+                        self.home_serif(tile.title.to_owned(), 18. * s, 0xffffff)
                             .font_weight(FontWeight::BOLD)
                             .line_height(px(20. * s))
                             .line_clamp(2),
@@ -468,13 +467,9 @@ impl Launcher {
                     .inset_0()
                     .rounded(radius)
                     .border_color(translucent(p.rule, 0.5))
-                    .hover(|s| s.border_color(rgb(p.link)))
+                    .hover(|s| s.border_color(rgb(p.accent)))
                     .active(|s| s.bg(rgba(0x00000033)))
-                    .tooltip(character::hint(
-                        self.cfg.theme,
-                        tile.title.to_owned(),
-                        vec![],
-                    ))
+                    .tooltip(character::hint(tile.title.to_owned(), vec![]))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )
     }

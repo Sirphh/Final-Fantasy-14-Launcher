@@ -114,7 +114,7 @@ Item {
                         font.family: App.serif
                         wrapMode: Text.Wrap
                     }
-                    SetupText { visible: !!text; text: search.preview?.title ?? ""; size: 15; color: App.theme.link }
+                    SetupText { visible: !!text; text: search.preview?.title ?? ""; size: 15; color: App.accent }
                     SetupText { text: search.preview?.world ?? ""; size: 14; muted: false }
                     SetupText { text: search.preview?.job ?? ""; size: 14 }
                     ActionButton {
@@ -158,7 +158,7 @@ Item {
                     contentItem: RowLayout {
                         spacing: 8
                         LabelText { Layout.fillWidth: true; text: match.text; size: 15; elide: Text.ElideRight }
-                        LabelText { text: match.modelData.world + "    ›"; size: 13; color: App.theme.link }
+                        LabelText { text: match.modelData.world + "    ›"; size: 13; color: App.accent }
                     }
                     onClicked: {
                         App.send("content.preview", modelData.id)

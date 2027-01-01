@@ -23,7 +23,7 @@ Column {
         width: parent.width
         text: entry.modelData.label
         padding: 9
-        fill: entry.chosen ? App.theme.selected : "transparent"
+        fill: entry.chosen ? App.selected : "transparent"
         hoverFill: App.theme.hover
         Accessible.role: Accessible.MenuItem
         contentItem: Item {
@@ -33,7 +33,7 @@ Column {
                 width: parent.width - 16
                 text: option.text
                 size: 13
-                color: entry.modelData.link ? App.theme.link : App.theme.ink
+                color: entry.modelData.link ? App.accent : App.theme.ink
                 elide: Text.ElideRight
             }
             LabelText {
@@ -41,7 +41,7 @@ Column {
                 anchors.right: parent.right
                 text: "✓"
                 size: 13
-                color: App.theme.link
+                color: App.accent
             }
         }
         Keys.onUpPressed: entry.stepped(true)

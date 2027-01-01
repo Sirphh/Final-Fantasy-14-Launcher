@@ -38,7 +38,7 @@ ProfilePanel {
                         visible: summary.history.points !== undefined && summary.history.points !== null
                         text: summary.count(summary.history.points ?? 0) + " pts"
                         size: 21
-                        color: App.theme.link
+                        color: App.accent
                     }
                     ColumnLayout {
                         spacing: 4
@@ -57,7 +57,7 @@ ProfilePanel {
                     }
                 }
             }
-            LabelText { text: summary.expanded ? "⌄" : "›"; size: 24; color: App.theme.link }
+            LabelText { text: summary.expanded ? "⌄" : "›"; size: 24; color: App.accent }
         }
         onClicked: summary.toggled()
     }

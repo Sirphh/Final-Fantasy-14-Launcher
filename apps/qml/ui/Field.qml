@@ -5,8 +5,8 @@ TextField {
     id: field
     color: App.theme.ink
     placeholderTextColor: App.theme.muted
-    selectionColor: App.theme.primaryBottom
-    selectedTextColor: App.theme.primaryInk
+    selectionColor: App.accent
+    selectedTextColor: App.accentInk
     font.pixelSize: 14
     selectByMouse: true
     implicitHeight: 36
@@ -17,7 +17,7 @@ TextField {
     background: Rectangle {
         radius: 2
         color: App.theme.canvas
-        border.color: field.activeFocus ? App.theme.focus : App.theme.rule
+        border.color: field.activeFocus ? App.accent : App.theme.rule
         border.width: App.hair
         border.pixelAligned: false
     }

@@ -2,7 +2,8 @@ import QtQuick
 import Aethergate.Native 1.0
 
 // A trial account must get the trial installer. Closing the wizard discards
-// the draft, and a tall custom picture stands beside the title in a wide window.
+// the draft. A tall custom picture stands beside the title in a wide window and
+// brings an accent of its own.
 Main {
     id: win
     width: 1280
@@ -54,6 +55,8 @@ Main {
                 const place = art.parent
                 if (place.x < win.shell.width * 0.4 || place.width > win.shell.width * 0.56
                     || art.width < place.width - 1 || art.height < place.height - 1) { Qt.exit(5); return }
+                if (App.change < 1) return
+                if (!Qt.colorEqual(App.accent, App.cfg.customLook.accent.dark) || Qt.colorEqual(App.accent, App.pictures[0].look.accent.dark)) { Qt.exit(6); return }
                 console.info("scenario passed")
                 win.close()
                 break

@@ -4,8 +4,7 @@ import QtQuick
 // it opens Steam instead.
 PressButton {
     id: play
-    /// Home's Play is flat and stands on the artwork.
-    property bool flat: false
+    property int weight: App.strong
     property int size: 27
     property int quietSize: 18
     readonly property bool steam: App.state.waiting
@@ -19,29 +18,19 @@ PressButton {
     enabled: ready || steam
     opacity: down ? 0.8 : 1
     radius: 8
-    fill: ready && flat ? App.theme.play : App.theme.raised
-    hoverFill: ready ? App.theme.primaryTop : steam ? App.theme.hover : fill
-    edge: !ready ? App.theme.rule : flat ? App.theme.playEdge : App.theme.accent
-    focusEdge: ready ? App.theme.primaryInk : App.theme.focus
+    fill: ready ? App.accent : App.theme.raised
+    hoverFill: ready ? App.accentHover : steam ? App.theme.hover : fill
+    edge: ready ? "transparent" : App.theme.rule
+    focusEdge: ready ? "transparent" : App.accent
     contentItem: LabelText {
         text: play.text
         size: play.ready ? play.size : play.quietSize
-        font.weight: !play.ready ? Font.Normal : play.flat ? Font.Bold : App.strong
-        color: play.ready ? App.theme.primaryInk : App.theme.ink
+        font.weight: play.ready ? play.weight : Font.Normal
+        color: play.ready ? App.accentInk : App.theme.ink
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    Rectangle {
-        parent: play.background
-        visible: play.ready && !play.flat && !play.hovered
-        anchors.fill: parent
-        anchors.margins: App.hair
-        radius: play.radius - 1
-        gradient: Gradient {
-            GradientStop { position: 0; color: App.theme.primaryTop }
-            GradientStop { position: 1; color: App.theme.primaryBottom }
-        }
-    }
+    Ring { around: play; visible: play.ready && play.visualFocus }
     onClicked: App.send(steam ? "steam" : "play")
 }

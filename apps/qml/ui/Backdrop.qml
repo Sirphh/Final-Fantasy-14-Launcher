@@ -7,29 +7,22 @@ Item {
     id: backdrop
     readonly property Geometry frame: App.frame
     readonly property bool home: App.home
-    readonly property var files: ({
-        Custom: App.cfg.custom,
-        Dawntrail: "qrc:/art/Dawntrail.jpg",
-        Endwalker: "qrc:/art/Endwalker.jpg",
-        Shadowbringers: "qrc:/art/Shadowbringers.jpg"
-    })
-    readonly property string wanted: files[App.slide]
+    readonly property string wanted: App.picture(App.slide).file
     height: home ? frame.art : frame.pageEnd
     clip: true
 
     component Slide: Rectangle {
         id: slide
-        property string name: ""
+        property var picture: null
         property string file: ""
-        readonly property bool custom: name === "Custom"
+        readonly property bool custom: picture?.name === "Custom"
         readonly property bool portrait: custom && art.implicitHeight >= art.implicitWidth
-        // The left of these pictures has a title printed on it, so they start to
-        // the right of that and can't span a wide window. They sit beside the
-        // title there and blend into the scene.
-        readonly property int cut: name === "Endwalker" ? 1088 : name === "Shadowbringers" ? 1040 : 0
-        readonly property real share: cut ? (App.frame.wide ? 0.65 : 1.04) : portrait && App.frame.wide ? 0.55 : 1
-        // Keep faces and the swordsman in view where a window crops the art.
-        readonly property point keep: name === "Dawntrail" ? Qt.point(0.72, 0.22) : cut ? Qt.point(0.5, 0.09) : Qt.point(0.5, portrait ? 0.15 : 0.5)
+        // A tall picture can't span a wide window. It sits beside the title there
+        // and blends into the scene.
+        readonly property real share: portrait && App.frame.wide ? 0.55 : 1
+        // The part to keep in view where the window cuts the picture.
+        readonly property point keep: !picture || custom ? Qt.point(0.5, portrait ? 0.15 : 0.5)
+            : Qt.point(App.frame.wide ? picture.x : picture.narrowX, picture.y)
         readonly property bool ready: !!file && art.status === Image.Ready
         anchors.fill: parent
         color: App.scene
@@ -45,7 +38,6 @@ Item {
                 objectName: slide.z === 1 ? "artwork" : ""
                 asynchronous: true
                 source: slide.file
-                sourceClipRect: slide.cut ? Qt.rect(slide.cut, 0, 2560 - slide.cut, 1440) : Qt.rect(0, 0, 0, 0)
                 width: implicitWidth * factor
                 height: implicitHeight * factor
                 x: (place.width - width) * slide.keep.x
@@ -62,8 +54,6 @@ Item {
                 }
             }
         }
-        // Over the bundled art only.
-        Rectangle { anchors.fill: parent; visible: !slide.custom; color: App.theme.artworkTint }
         onReadyChanged: if (ready) backdrop.present(slide)
     }
 
@@ -80,20 +70,26 @@ Item {
             return
         }
         next.file = ""
-        next.name = App.slide
+        next.picture = App.picture(App.slide)
         next.file = wanted
     }
     function present(slide) {
-        App.shown = slide.name
-        if (slide === front)
+        App.shown = slide.picture.name
+        if (slide === front) {
+            App.look = slide.picture.look
+            App.oldLook = App.look
             return
+        }
+        App.oldLook = App.look
         slide.opacity = 0
         slide.z = 1
         front.z = 0
         front = slide
+        App.look = slide.picture.look
         fade.target = slide
         fade.restart()
     }
+    Binding { target: App; property: "change"; value: backdrop.front.opacity }
     NumberAnimation {
         id: fade
         property: "opacity"
@@ -120,7 +116,7 @@ Item {
 
     Item {
         width: parent.width
-        height: backdrop.frame.art
+        height: backdrop.frame.picture
         Slide { id: first; z: 1 }
         Slide { id: second }
     }
@@ -131,10 +127,10 @@ Item {
         readonly property int hold: Math.round(Math.max(backdrop.frame.height * 0.19, 148 * backdrop.frame.scale))
         visible: backdrop.home
         width: parent.width
-        height: Math.round(hold + backdrop.frame.height * 0.15)
+        height: Math.round(hold + backdrop.frame.height * (App.scrim("end") - 0.19))
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(App.scene, 0.95) }
-            GradientStop { position: top.hold / top.height; color: Qt.alpha(App.scene, 0.78) }
+            GradientStop { position: 0; color: Qt.alpha(App.scene, App.scrim("top")) }
+            GradientStop { position: top.hold / top.height; color: Qt.alpha(App.scene, App.scrim("middle")) }
             GradientStop { position: 1; color: Qt.alpha(App.scene, 0) }
         }
     }

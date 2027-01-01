@@ -46,7 +46,7 @@ PageScroll {
         ColumnLayout {
             visible: !rail.busy
             spacing: 4
-            LabelText { text: "Game Version"; size: rail.sized(14); font.weight: Font.Medium; color: App.theme.link }
+            LabelText { text: "Game Version"; size: rail.sized(14); font.weight: Font.Medium; color: App.accent }
             Selector {
                 objectName: "railVersion"
                 Layout.fillWidth: true

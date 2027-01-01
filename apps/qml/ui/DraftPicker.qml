@@ -16,12 +16,14 @@ Rectangle {
             ActionButton {
                 required property string modelData
                 required property int index
+                readonly property bool chosen: App.draft === index
                 objectName: "draft" + index
                 anchors.verticalCenter: parent?.verticalCenter
                 text: modelData
-                fill: App.draft === index ? App.theme.selected : App.theme.raised
+                fill: chosen ? App.selected : App.theme.raised
+                edge: chosen ? App.accent : App.theme.rule
                 Accessible.role: Accessible.RadioButton
-                Accessible.checked: App.draft === index
+                Accessible.checked: chosen
                 onClicked: {
                     App.draft = index
                     App.go("Home")

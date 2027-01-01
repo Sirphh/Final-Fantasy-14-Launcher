@@ -6,13 +6,14 @@ ContentPanel {
     id: appearance
     title: "Appearance"
     OptionGrid {
+        columns: 3
         Repeater {
             model: Object.keys(App.palettes.colors)
             Choice {
                 required property string modelData
                 objectName: "theme" + modelData
                 text: App.palettes.colors[modelData].name
-                swatch: App.palettes.colors[modelData].primaryBottom
+                swatch: App.palettes.colors[modelData].canvas
                 selected: App.cfg.theme === modelData
                 onClicked: App.send("theme", modelData)
             }

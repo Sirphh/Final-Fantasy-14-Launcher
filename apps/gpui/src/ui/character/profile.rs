@@ -195,7 +195,7 @@ impl CharacterView {
                         block.child(serif(
                             format!("‹ {title} ›"),
                             if layout.roomy { 23. } else { 19. },
-                            palette.link,
+                            palette.accent,
                         ))
                     }),
             )
@@ -228,7 +228,7 @@ impl CharacterView {
             )
     }
 
-    fn active(&self, profile: &Profile, layout: &Layout, theme: Theme, palette: &Palette) -> Div {
+    fn active(&self, profile: &Profile, layout: &Layout, palette: &Palette) -> Div {
         let person = &profile.character;
         let experience = profile.active_job().and_then(|job| job.experience);
         let size = if layout.roomy { 62. } else { 49. };
@@ -254,10 +254,10 @@ impl CharacterView {
                     .justify_between()
                     .items_center()
                     .when_some(person.level, |row, level| {
-                        row.child(text(format!("Lv. {level}"), 16., palette.link))
+                        row.child(text(format!("Lv. {level}"), 16., palette.accent))
                     })
                     .when_some(profile.average(), |row, average| {
-                        row.child(text(format!("Item Level  {average}"), 15., palette.link))
+                        row.child(text(format!("Item Level  {average}"), 15., palette.accent))
                     }),
             )
             .when_some(experience, |block, (current, total)| {
@@ -265,7 +265,7 @@ impl CharacterView {
                     div()
                         .id("active-xp")
                         .child(progress(current, total, palette))
-                        .tooltip(hint(theme, format!("EXP  {current} / {total}"), vec![])),
+                        .tooltip(hint(format!("EXP  {current} / {total}"), vec![])),
                 )
             });
         panel(palette)
@@ -284,7 +284,7 @@ impl CharacterView {
             .child(active)
     }
 
-    fn job(&self, job: &Job, named: bool, theme: Theme, palette: &Palette) -> Stateful<Div> {
+    fn job(&self, job: &Job, named: bool, palette: &Palette) -> Stateful<Div> {
         let level = job
             .level
             .map_or_else(|| "—".into(), |value| value.to_string());
@@ -326,10 +326,10 @@ impl CharacterView {
                 .whitespace_nowrap()
                 .flex_none(),
             )
-            .tooltip(hint(theme, job.name.clone(), info))
+            .tooltip(hint(job.name.clone(), info))
     }
 
-    fn role(&self, role: &Role, narrow: bool, theme: Theme, palette: &Palette) -> Div {
+    fn role(&self, role: &Role, narrow: bool, palette: &Palette) -> Div {
         let label = match role.name.as_str() {
             "Melee DPS" if narrow => "Melee",
             "Physical Ranged DPS" if narrow => "Phys. Ranged",
@@ -361,16 +361,12 @@ impl CharacterView {
                         .whitespace_nowrap()
                         .flex_none(),
                     )
-                    .tooltip(hint(theme, role.name.clone(), vec![])),
+                    .tooltip(hint(role.name.clone(), vec![])),
             )
-            .children(
-                role.jobs
-                    .iter()
-                    .map(|job| self.job(job, false, theme, palette)),
-            )
+            .children(role.jobs.iter().map(|job| self.job(job, false, palette)))
     }
 
-    fn levels(&self, profile: &Profile, width: f32, theme: Theme, palette: &Palette) -> Div {
+    fn levels(&self, profile: &Profile, width: f32, palette: &Palette) -> Div {
         let Section::Public(roles) = &profile.jobs else {
             let message = if matches!(profile.jobs, Section::Private) {
                 "Job levels are private."
@@ -401,7 +397,7 @@ impl CharacterView {
                 .gap_3()
                 .children(jobs.chunks(columns).map(|row| {
                     div().flex().gap_4().children(row.iter().map(|job| {
-                        self.job(job, true, theme, palette)
+                        self.job(job, true, palette)
                             .w(px((width - 48.) / columns as f32))
                     }))
                 }));
@@ -415,7 +411,7 @@ impl CharacterView {
                 div()
                     .flex()
                     .children(row.iter().enumerate().map(|(index, role)| {
-                        self.role(role, width < 600., theme, palette)
+                        self.role(role, width < 600., palette)
                             .flex_1()
                             .when(role.name.contains("Ranged"), |block| {
                                 block.flex_basis(px(35.))
@@ -451,10 +447,10 @@ impl Launcher {
                     .py_1()
                     .rounded(px(5.))
                     .when(state.category == index, |tab| {
-                        tab.bg(rgb(palette.hover))
-                            .border_color(translucent(palette.accent, 0.48))
+                        tab.bg(rgb(palette.selected))
+                            .border_color(rgb(palette.accent))
                     })
-                    .hover(|tab| tab.bg(rgb(palette.selected)))
+                    .hover(|tab| tab.bg(rgb(palette.hover)))
                     .child(text(
                         label,
                         13.,
@@ -485,7 +481,7 @@ impl Launcher {
                     .child(div().flex().gap_1().children(tabs)),
             )
             .child(palette.line().opacity(0.5))
-            .child(state.levels(profile, layout.jobs, self.cfg.theme, palette))
+            .child(state.levels(profile, layout.jobs, palette))
     }
 
     fn equipment(&self, profile: &Profile, layout: &Layout, palette: &Palette) -> Div {
@@ -561,18 +557,18 @@ impl Launcher {
                         .rounded(px(4.))
                         .bg(rgb(palette.raised))
                         .overflow_hidden()
-                        .hover(|block| block.border_color(rgb(palette.focus)))
+                        .hover(|block| block.border_color(rgb(palette.accent)))
                         .child(state.symbol(
                             &item.and_then(|item| item.icon.clone()),
                             size - 3.,
                             palette,
                         ))
-                        .tooltip(hint(self.cfg.theme, title, lines))
+                        .tooltip(hint(title, lines))
                         .when_some(url, |block, url| {
                             block
                                 .tab_index(0)
                                 .cursor_pointer()
-                                .focus(|block| block.border_color(rgb(palette.focus)))
+                                .focus(|block| block.border_color(rgb(palette.accent)))
                                 .on_click(move |_, _, cx| cx.open_url(&url))
                         })
                 }))
@@ -719,7 +715,7 @@ impl Launcher {
                                     row.child(text(
                                         format!("{} pts", count(points)),
                                         21.,
-                                        palette.link,
+                                        palette.accent,
                                     ))
                                 })
                                 .child(status),
@@ -728,7 +724,7 @@ impl Launcher {
                 .child(text(
                     if state.expanded { "⌄" } else { "›" },
                     24.,
-                    palette.link,
+                    palette.accent,
                 ))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.characters.expanded = !view.characters.expanded;
@@ -787,7 +783,7 @@ impl Launcher {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .child(text(recent.category.clone(), 13., palette.link).w(px(110.)))
+                    .child(text(recent.category.clone(), 13., palette.accent).w(px(110.)))
                     .child(
                         text(recent.name.clone(), 14., palette.ink)
                             .min_w(px(0.))
@@ -854,7 +850,7 @@ impl Launcher {
             ))
             .child(text(date, 14., palette.ink))
             .when_some(state.loading, |status, message| {
-                status.child(text(message, 13., palette.link))
+                status.child(text(message, 13., palette.accent))
             })
             .when_some(
                 state.message.or_else(|| {
@@ -901,7 +897,7 @@ impl Launcher {
             .flex_grow()
             .gap(gap)
             .when(!layout.compact, |column| column.ml(offset))
-            .child(state.active(profile, &layout, self.cfg.theme, palette))
+            .child(state.active(profile, &layout, palette))
             .child(self.job_panel(profile, &layout, palette, cx));
         let mut overview = div().relative().flex().flex_col().gap(gap);
         if layout.compact {

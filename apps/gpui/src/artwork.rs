@@ -6,22 +6,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-use aethergate_core::{ExpansionArtwork, LauncherConfig, Theme};
+use aethergate_core::{
+    Artwork, LauncherConfig,
+    artwork::{self, Accent, Details, Scrim},
+};
 use gpui::{prelude::*, *};
 
 use crate::{
     lodestone::Feature,
-    theme::{Palette, translucent},
+    theme::{Palette, mix, translucent},
     zoom::{px, room},
 };
 
 const ROTATION_INTERVAL: Duration = Duration::from_secs(30);
 const FADE_DURATION: Duration = Duration::from_millis(700);
-pub const EXPANSIONS: [ExpansionArtwork; 3] = [
-    ExpansionArtwork::Endwalker,
-    ExpansionArtwork::Shadowbringers,
-    ExpansionArtwork::Dawntrail,
-];
 
 /// A picture at its own size, half of it, a quarter, and so on. GPUI samples
 /// textures without mipmaps, which frays anything drawn far below its size.
@@ -153,7 +151,7 @@ impl Bundled {
             Self::Crystal => include_bytes!("../../../assets/crystal.png"),
             Self::DawntrailLogo => include_bytes!("../../../assets/artwork/dawntrail.png"),
             Self::Crossroads => include_bytes!("../../../assets/artwork/dawntrail.jpg"),
-            Self::Pictomancer => include_bytes!("../../../assets/artwork/pictomancer.jpg"),
+            Self::Pictomancer => Artwork::Pictomancer.jpeg(),
         };
         let pixels = image::load_from_memory(bytes).ok()?.into_rgba8();
         Some(Picture::new(render_image(pixels)))
@@ -292,32 +290,8 @@ fn cover(bounds: Bounds<Pixels>, size: Size<DevicePixels>, focus: Point<f32>) ->
     framed
 }
 
-pub fn title(expansion: ExpansionArtwork) -> &'static str {
-    match expansion {
-        ExpansionArtwork::Endwalker => "Endwalker",
-        ExpansionArtwork::Shadowbringers => "Shadowbringers",
-        ExpansionArtwork::Dawntrail => "Dawntrail",
-    }
-}
-
-fn decode(expansion: ExpansionArtwork) -> image::ImageResult<Arc<RenderImage>> {
-    // The originals include a title on the left. Keep the illustration on the
-    // right as a single, undistorted viewport and display attribution in the UI.
-    let (bytes, left): (&[u8], _) = match expansion {
-        ExpansionArtwork::Endwalker => (
-            include_bytes!("../../../assets/artwork/endwalker.jpg"),
-            1088,
-        ),
-        ExpansionArtwork::Shadowbringers => (
-            include_bytes!("../../../assets/artwork/shadowbringers.jpg"),
-            1040,
-        ),
-        ExpansionArtwork::Dawntrail => (include_bytes!("../../../assets/artwork/tural.jpg"), 0),
-    };
-    let wallpaper = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?;
-    let pixels = wallpaper
-        .crop_imm(left, 0, wallpaper.width() - left, wallpaper.height())
-        .into_rgba8();
+fn decode(artwork: Artwork) -> image::ImageResult<Arc<RenderImage>> {
+    let pixels = image::load_from_memory(artwork.jpeg())?.into_rgba8();
     Ok(render_image(pixels))
 }
 
@@ -328,23 +302,39 @@ pub fn render_image(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new([image::Frame::new(pixels)]))
 }
 
-pub fn load_custom(path: &Path) -> Result<Arc<RenderImage>, String> {
-    aethergate_core::artwork::load_custom(path).map(render_image)
+/// The player's own picture.
+pub struct Custom {
+    image: Arc<RenderImage>,
+    accent: Accent,
+}
+
+impl From<artwork::Custom> for Custom {
+    fn from(custom: artwork::Custom) -> Self {
+        Self {
+            image: render_image(custom.pixels),
+            accent: custom.accent,
+        }
+    }
+}
+
+fn load_custom(path: &Path) -> Result<Custom, String> {
+    artwork::load_custom(path).map(Custom::from)
 }
 
 #[derive(Default)]
 pub struct Backdrop {
-    theme: Theme,
-    cache: HashMap<ExpansionArtwork, Arc<RenderImage>>,
-    current: Option<ExpansionArtwork>,
-    transition: Option<(ExpansionArtwork, Instant)>,
+    cache: HashMap<Artwork, Arc<RenderImage>>,
+    /// The last one asked for. Until the first is decoded, it gives Home its title.
+    requested: Artwork,
+    current: Option<Artwork>,
+    transition: Option<(Artwork, Instant)>,
     /// Whether anything has drawn the current wallpaper. If not, the next can wait.
     seen: Cell<bool>,
     load: Option<Task<()>>,
     rotation: Option<Task<()>>,
     rotate: bool,
     custom_path: Option<PathBuf>,
-    custom_image: Option<Arc<RenderImage>>,
+    custom: Option<Custom>,
     custom_error: Option<String>,
     browsing: bool,
     custom_load: Option<Task<()>>,
@@ -354,19 +344,18 @@ impl Backdrop {
     pub fn configure(
         &mut self,
         cfg: &LauncherConfig,
-        imported: Option<Arc<RenderImage>>,
+        imported: Option<Custom>,
         cx: &mut Context<Self>,
     ) {
-        self.theme = cfg.theme;
         self.browsing = false;
         self.rotate = cfg.rotate_artwork && cfg.custom_artwork.is_none();
         if self.custom_path != cfg.custom_artwork || imported.is_some() {
             self.custom_load.take();
-            release(self.custom_image.take(), cx);
+            release(self.custom.take().map(|custom| custom.image), cx);
             self.custom_path.clone_from(&cfg.custom_artwork);
             self.custom_error = None;
-            self.custom_image = imported;
-            if self.custom_image.is_none()
+            self.custom = imported;
+            if self.custom.is_none()
                 && let Some(path) = self.custom_path.clone()
             {
                 let decode = cx.background_spawn(async move { load_custom(&path) });
@@ -374,7 +363,7 @@ impl Backdrop {
                     let result = decode.await;
                     let _ = view.update(cx, |backdrop, cx| {
                         match result {
-                            Ok(image) => backdrop.custom_image = Some(image),
+                            Ok(custom) => backdrop.custom = Some(custom),
                             Err(err) => backdrop.custom_error = Some(err),
                         }
                         cx.notify();
@@ -382,12 +371,11 @@ impl Backdrop {
                 }));
             }
         }
-        if self.custom_image.is_some() {
+        if self.custom.is_some() {
             self.load.take();
             self.rotation.take();
         } else {
-            let expansion = cfg.artwork.unwrap_or(Palette::for_theme(cfg.theme).artwork);
-            self.show(expansion, cx);
+            self.show(cfg.artwork.unwrap_or_default(), cx);
         }
         cx.notify();
     }
@@ -401,87 +389,137 @@ impl Backdrop {
         self.cache.get(&self.current?).cloned()
     }
 
-    pub fn selected(&self) -> Option<ExpansionArtwork> {
-        self.current
-            .filter(|_| self.browsing || self.custom_image.is_none())
+    /// The bundled picture on screen, if it isn't the player's own.
+    pub fn selected(&self) -> Option<Artwork> {
+        self.shown_custom()
+            .is_none()
+            .then(|| self.current.unwrap_or(self.requested))
     }
 
     pub fn has_custom(&self) -> bool {
-        self.custom_image.is_some()
+        self.custom.is_some()
+    }
+
+    fn shown_custom(&self) -> Option<&Custom> {
+        self.custom.as_ref().filter(|_| !self.browsing)
+    }
+
+    /// The picture that gives way to the current one, and how far that has come.
+    fn fading(&self) -> Option<(Artwork, f32)> {
+        let (old, start) = self.transition?;
+        let progress = start.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32();
+        (progress < 1.).then_some((old, progress * progress * (3. - 2. * progress)))
+    }
+
+    /// Something that belongs to the bundled picture. It changes over along with it.
+    fn blended<T>(&self, of: fn(&Details) -> T, blend: impl Fn(T, T, f32) -> T) -> T {
+        let new = of(self.current.unwrap_or(self.requested).details());
+        match self.fading() {
+            Some((old, progress)) => blend(of(old.details()), new, progress),
+            None => new,
+        }
+    }
+
+    /// The accent of the picture on screen.
+    pub fn accent(&self) -> Accent {
+        match self.shown_custom() {
+            Some(custom) => custom.accent,
+            None => self.blended(
+                |details| details.accent,
+                |old, new, progress| Accent {
+                    dark: mix(old.dark, new.dark, progress),
+                    light: mix(old.light, new.light, progress),
+                },
+            ),
+        }
+    }
+
+    /// The darkening behind Home's tabs.
+    pub fn scrim(&self) -> Scrim {
+        match self.shown_custom() {
+            Some(_) => Scrim::STANDARD,
+            None => self.blended(
+                |details| details.scrim,
+                |old, new, progress| {
+                    let blend = |old: f32, new: f32| old + (new - old) * progress;
+                    Scrim {
+                        top: blend(old.top, new.top),
+                        middle: blend(old.middle, new.middle),
+                        end: blend(old.end, new.end),
+                    }
+                },
+            ),
+        }
     }
 
     // Manual navigation is session-local. A saved custom image remains the
     // first slide and still suppresses automatic rotation.
-    pub fn select(&mut self, slide: Option<ExpansionArtwork>, cx: &mut Context<Self>) {
+    pub fn select(&mut self, slide: Option<Artwork>, cx: &mut Context<Self>) {
         self.browsing = slide.is_some();
-        if let Some(expansion) = slide {
-            self.show(expansion, cx);
+        if let Some(artwork) = slide {
+            self.show(artwork, cx);
         } else {
             self.load.take();
         }
         cx.notify();
     }
 
-    fn show(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
+    fn show(&mut self, artwork: Artwork, cx: &mut Context<Self>) {
         self.load.take();
         self.rotation.take();
-        if self.cache.contains_key(&expansion) {
-            self.display(expansion, cx);
+        self.requested = artwork;
+        if self.cache.contains_key(&artwork) {
+            self.display(artwork, cx);
         } else {
-            let decode = cx.background_spawn(async move { decode(expansion) });
+            let decode = cx.background_spawn(async move { decode(artwork) });
             self.load = Some(cx.spawn(async move |view, cx| {
                 let result = decode.await;
                 let _ = view.update(cx, |backdrop, cx| match result {
                     Ok(image) => {
-                        backdrop.cache.insert(expansion, image);
-                        backdrop.display(expansion, cx);
+                        backdrop.cache.insert(artwork, image);
+                        backdrop.display(artwork, cx);
                     }
                     Err(error) => {
-                        eprintln!("Could not decode {} artwork: {error}", title(expansion));
-                        backdrop.schedule_rotation(expansion, cx);
+                        eprintln!("Could not decode {}: {error}", artwork.details().file);
+                        backdrop.schedule_rotation(artwork, cx);
                     }
                 });
             }));
         }
     }
 
-    /// Keep only the wallpapers in view. Each takes 8 MB, and as much again as a texture.
+    /// Keep only the wallpapers in view. Most take 8 MB, and as much again as a texture.
     fn tidy(&mut self, cx: &mut Context<Self>) {
         let shown = [self.current, self.transition.map(|(old, _)| old)];
         let old = self.cache.extract_if(|id, _| !shown.contains(&Some(*id)));
         release(old.map(|(_, image)| image), cx);
     }
 
-    fn display(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
-        if self.current != Some(expansion) {
+    fn display(&mut self, artwork: Artwork, cx: &mut Context<Self>) {
+        if self.current != Some(artwork) {
             self.transition = self
                 .current
-                .replace(expansion)
+                .replace(artwork)
                 .map(|old| (old, Instant::now()));
             self.seen.set(false);
             self.tidy(cx);
             cx.notify();
         }
-        self.schedule_rotation(expansion, cx);
+        self.schedule_rotation(artwork, cx);
     }
 
-    fn schedule_rotation(&mut self, expansion: ExpansionArtwork, cx: &mut Context<Self>) {
+    fn schedule_rotation(&mut self, artwork: Artwork, cx: &mut Context<Self>) {
         if !self.rotate {
             return;
         }
-        let next = match expansion {
-            ExpansionArtwork::Endwalker => ExpansionArtwork::Shadowbringers,
-            ExpansionArtwork::Shadowbringers => ExpansionArtwork::Dawntrail,
-            ExpansionArtwork::Dawntrail => ExpansionArtwork::Endwalker,
-        };
         let timer = cx.background_executor().timer(ROTATION_INTERVAL);
         self.rotation = Some(cx.spawn(async move |view, cx| {
             timer.await;
             let _ = view.update(cx, |backdrop, cx| {
                 if backdrop.seen.get() {
-                    backdrop.show(next, cx);
+                    backdrop.show(artwork.next(), cx);
                 } else {
-                    backdrop.schedule_rotation(expansion, cx);
+                    backdrop.schedule_rotation(artwork, cx);
                 }
             });
         }));
@@ -490,28 +528,18 @@ impl Backdrop {
 
 impl Render for Backdrop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = Palette::for_theme(self.theme);
-        let scene = palette.scene();
+        let scene = cx.global::<Palette>().scene();
         self.seen.set(true);
         let wide = crate::ui::is_wide(room(window));
-        let layer = |image: &Arc<RenderImage>, opacity, expansion: Option<ExpansionArtwork>| {
+        let layer = |image: &Arc<RenderImage>, opacity, artwork: Option<Artwork>| {
             let image = image.clone();
-            let portrait = expansion.is_none() && image.size(0).height >= image.size(0).width;
-            // Art that can't span a wide window sits right of the title and
-            // blends into the scene. It fills the narrower arrangement, except
-            // for a sliver of the title printed on the originals.
-            let share =
-                match expansion {
-                    Some(ExpansionArtwork::Endwalker | ExpansionArtwork::Shadowbringers) => {
-                        if wide { 0.65 } else { 1.04 }
-                    }
-                    None if portrait && wide => 0.55,
-                    _ => 1.,
-                };
-            // Keep faces and the swordsman in view when a window crops the art.
-            let focus = match expansion {
-                Some(ExpansionArtwork::Dawntrail) => point(0.72, 0.22),
-                Some(_) => point(0.5, 0.09),
+            let portrait = artwork.is_none() && image.size(0).height >= image.size(0).width;
+            // A tall picture can't span a wide window. Put it right of the title
+            // and blend it into the scene.
+            let share = if portrait && wide { 0.55 } else { 1. };
+            let focus = match artwork.map(Artwork::details) {
+                Some(details) if wide => point(details.focus.0, details.focus.1),
+                Some(details) => point(details.narrow_x, details.focus.1),
                 None if portrait => point(0.5, 0.15),
                 None => point(0.5, 0.5),
             };
@@ -555,36 +583,26 @@ impl Render for Backdrop {
                         }),
                 )
         };
-        let mut opacity = 1.;
-        let mut previous = None;
-        if let Some((old, start)) = self.transition {
-            let progress = start.elapsed().as_secs_f32() / FADE_DURATION.as_secs_f32();
-            if progress < 1. {
-                opacity = progress * progress * (3. - 2. * progress);
-                previous = self.cache.get(&old).map(|image| (image, old));
-                window.request_animation_frame();
-            } else {
+        let fading = self.fading();
+        if self.transition.is_some() {
+            // The last of these draws the window once more with the final accent.
+            window.request_animation_frame();
+            if fading.is_none() {
                 self.transition = None;
                 self.tidy(cx);
             }
         }
-        let custom = self.custom_image.as_ref().filter(|_| !self.browsing);
-        let expansion = self.current.filter(|_| custom.is_none());
-        let current = expansion.and_then(|id| self.cache.get(&id));
-        div()
-            .size_full()
-            .overflow_hidden()
-            .children(
-                previous
-                    .filter(|_| custom.is_none())
-                    .map(|(image, old)| layer(image, 1., Some(old))),
-            )
-            .children(current.map(|image| layer(image, opacity, expansion)))
-            .children(custom.map(|image| layer(image, 1., None)))
-            .when_some(
-                palette.artwork_tint.filter(|_| current.is_some()),
-                |scene, tint| scene.child(div().absolute().inset_0().bg(rgba(tint))),
-            )
+        let scenes = div().size_full().overflow_hidden();
+        if let Some(custom) = self.shown_custom() {
+            return scenes.child(layer(&custom.image, 1., None));
+        }
+        let picture = |artwork| Some((self.cache.get(&artwork)?, artwork));
+        let previous = fading.and_then(|(old, _)| picture(old));
+        let opacity = fading.map_or(1., |(_, progress)| progress);
+        let current = self.current.and_then(picture);
+        scenes
+            .children(previous.map(|(image, old)| layer(image, 1., Some(old))))
+            .children(current.map(|(image, artwork)| layer(image, opacity, Some(artwork))))
     }
 }
 
@@ -608,8 +626,9 @@ mod tests {
         for ext in ["png", "jpg"] {
             let path = dir.path().join(format!("artwork.{ext}"));
             pixels.save(&path).unwrap();
-            let texture = load_custom(&path).unwrap();
-            assert_eq!(texture.size(0), gpui::size(32.into(), 24.into()));
+            let custom = load_custom(&path).unwrap();
+            assert_eq!(custom.image.size(0), gpui::size(32.into(), 24.into()));
+            assert_eq!(custom.accent.dark, 0x6eb8ed);
         }
 
         let path = dir.path().join("broken.png");

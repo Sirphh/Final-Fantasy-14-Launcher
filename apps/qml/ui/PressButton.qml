@@ -10,7 +10,7 @@ AbstractButton {
     property color hoverFill: fill
     property color edge: "transparent"
     property color hoverEdge: edge
-    property color focusEdge: App.theme.focus
+    property color focusEdge: App.accent
     /// Explains the control after a moment under the pointer, or with Tab.
     property string hint: ""
     property string hintLine: ""

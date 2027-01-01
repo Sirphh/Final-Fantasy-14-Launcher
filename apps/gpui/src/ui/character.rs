@@ -315,7 +315,6 @@ impl Launcher {
                         ),
                 )
                 .tooltip(hint(
-                    self.cfg.theme,
                     "Primary character",
                     vec!["Saved Lodestone snapshot".into()],
                 ))
@@ -402,10 +401,9 @@ impl Launcher {
                             } else {
                                 translucent(palette.muted, 0.52)
                             })
-                            .hover(|star| star.text_color(rgb(palette.focus)))
+                            .hover(|star| star.text_color(rgb(palette.accent)))
                             .child(if primary { "★" } else { "☆" })
                             .tooltip(hint(
-                                self.cfg.theme,
                                 if primary {
                                     "Primary character"
                                 } else {
@@ -466,7 +464,7 @@ impl Launcher {
                             .px_0()
                             .rounded(px(5.))
                             .text_size(px(22.))
-                            .tooltip(hint(self.cfg.theme, "Add character", vec![]))
+                            .tooltip(hint("Add character", vec![]))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.character_discovery(cx);
                                 if let Some(form) = &view.characters.form {
@@ -478,7 +476,7 @@ impl Launcher {
             .child(list)
             .when(state.profile.is_some(), |bar| {
                 bar.when_some(state.loading, |bar, message| {
-                    bar.child(text(message, 12., palette.link))
+                    bar.child(text(message, 12., palette.accent))
                 })
             })
             .when_some(
@@ -716,16 +714,13 @@ fn avatar(image: Option<Artwork>, size: f32, palette: &Palette) -> Div {
 struct Hint {
     title: String,
     lines: Vec<String>,
-    theme: Theme,
 }
 
 pub(super) fn hint(
-    theme: Theme,
     title: impl Into<String>,
     lines: Vec<String>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let hint = Hint {
-        theme,
         title: title.into(),
         lines,
     };
@@ -733,8 +728,8 @@ pub(super) fn hint(
 }
 
 impl Render for Hint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let palette = Palette::for_theme(self.theme);
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = cx.global::<Palette>();
         // Only a definite width leaves room for the second row of a long line.
         let long = |line: &String| line.chars().count() > 38;
         let wraps = long(&self.title) || self.lines.iter().any(long);
@@ -747,7 +742,7 @@ impl Render for Hint {
             .max_w(px(340.))
             .when(wraps, |card| card.w(px(340.)))
             .rounded(px(5.))
-            .child(text(self.title.clone(), 14., palette.link).font_weight(FontWeight::SEMIBOLD))
+            .child(text(self.title.clone(), 14., palette.accent).font_weight(FontWeight::SEMIBOLD))
             .children(
                 self.lines
                     .iter()

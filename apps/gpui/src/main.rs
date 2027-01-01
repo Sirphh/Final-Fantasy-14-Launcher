@@ -550,13 +550,13 @@ impl Launcher {
             let (path, checked) = unblock(move || {
                 let checked = field
                     .validate(&path)
-                    .map(|pixels| pixels.map(artwork::render_image));
+                    .map(|custom| custom.map(artwork::Custom::from));
                 (path, checked)
             })
             .await;
             let _ = view.update(cx, |s, cx| match checked {
-                Ok(image) => {
-                    s.set_cfg_then(move |cfg| field.set(cfg, Some(path)), image, |_, _| {}, cx);
+                Ok(custom) => {
+                    s.set_cfg_then(move |cfg| field.set(cfg, Some(path)), custom, |_, _| {}, cx);
                 }
                 Err(err) => s.status(err, true, cx),
             });
@@ -724,15 +724,14 @@ impl Launcher {
         session.prompt = None;
         session.progress = None;
         session.details.clear();
-        let palette = theme::Palette::for_theme(self.cfg.theme);
         let message = match event {
             Event::Hello { .. } => return,
             Event::Status { .. } => "",
             Event::Account { id, can_save } => {
                 session.prompt = Some(Prompt::Account {
                     id,
-                    username: cx.new(|cx| sign_in::Input::new(false, false, palette, cx)),
-                    password: cx.new(|cx| sign_in::Input::new(true, false, palette, cx)),
+                    username: cx.new(|cx| sign_in::Input::new(false, false, cx)),
+                    password: cx.new(|cx| sign_in::Input::new(true, false, cx)),
                     use_otp: false,
                     windows_trial: (self.cfg.edition == Edition::Windows)
                         .then_some(self.cfg.windows_trial),
@@ -744,7 +743,7 @@ impl Launcher {
             Event::Otp { id } => {
                 session.prompt = Some(Prompt::Otp {
                     id,
-                    code: cx.new(|cx| sign_in::Input::new(true, true, palette, cx)),
+                    code: cx.new(|cx| sign_in::Input::new(true, true, cx)),
                 });
                 session.focus_prompt = true;
                 "Enter your six-digit one-time password"

@@ -358,7 +358,7 @@ printf ok > "$HOME/installer"
     let settings = fs::read_to_string(home.join("ffxiv-native-launcher/config.toml")).unwrap();
     if name == "installer_and_preferences" {
         assert_eq!(fs::read(home.join("installer")).unwrap(), b"ok");
-        assert!(settings.contains("theme = \"Amethyst\""));
+        assert!(settings.contains("theme = \"OledBlack\""));
         assert!(settings.contains("art.png") && !settings.contains("bad.png"));
     } else if steam {
         assert!(settings.contains("steam_trial = true"));

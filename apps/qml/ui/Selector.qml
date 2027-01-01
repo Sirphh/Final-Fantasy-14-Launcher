@@ -24,7 +24,8 @@ PressButton {
     leftPadding: whole(boxed ? 13 : 16)
     rightPadding: whole(boxed ? 13 : 12)
     radius: boxed ? 6 : 8
-    edge: App.menu === selector ? App.theme.accent : boxed ? Qt.alpha(App.theme.muted, 0.34) : "transparent"
+    focusEdge: account ? App.artAccent : App.accent
+    edge: App.menu === selector ? focusEdge : boxed ? Qt.alpha(App.theme.muted, 0.34) : "transparent"
     fill: boxed ? App.theme.raised : "transparent"
     hoverFill: Qt.alpha(selector.color, 0.11)
     contentItem: Item {

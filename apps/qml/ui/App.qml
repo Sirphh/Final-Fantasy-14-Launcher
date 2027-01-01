@@ -26,6 +26,15 @@ QtObject {
     readonly property color scene: light ? palettes.colors.Dark.canvas : theme.canvas
     // Backing for text that sits directly on the artwork.
     readonly property color plate: light ? Qt.alpha(theme.surface, 0.94) : Qt.alpha(theme.canvas, 0.87)
+    // The accent of the picture on screen fills Play, and colors links, focus rings and
+    // selected controls. Controls on the artwork need the bright one in Light too.
+    readonly property color artAccent: accentFor("dark")
+    readonly property color accent: accentFor(light ? "light" : "dark")
+    readonly property color accentHover: light ? Qt.tint(accent, "#1f000000") : Qt.tint(accent, "#29ffffff")
+    /// Labels on the accent.
+    readonly property color accentInk: light ? "#ffffff" : "#141416"
+    /// The fill of selected controls.
+    readonly property color selected: Qt.tint(theme.surface, Qt.alpha(accent, 0.18))
 
     // Main scales every page by the interface size, so lengths are in interface
     // pixels. `hair` is one pixel of the window, for lines that must stay sharp.
@@ -54,12 +63,35 @@ QtObject {
 
     // The artwork behind every page. `slide` was chosen last, `shown` is on
     // screen, which follows once the picture has been decoded.
+    readonly property var pictures: JSON.parse(Backend.pictures())
     readonly property bool customArt: !!cfg.custom
-    readonly property var slides: (customArt ? ["Custom"] : []).concat(["Dawntrail", "Endwalker", "Shadowbringers"])
-    readonly property string firstSlide: customArt ? "Custom" : cfg.artwork || theme.artwork
+    readonly property var slides: (customArt ? ["Custom"] : []).concat(pictures.map(picture => picture.name))
+    readonly property string firstSlide: customArt ? "Custom" : cfg.picture
     property string slide: firstSlide
     property string shown: firstSlide
     onFirstSlideChanged: slide = firstSlide
+    /// The title, file and colors of a slide.
+    function picture(name) {
+        return pictures.find(picture => picture.name === name) ?? {
+            name: "Custom",
+            title: "Custom artwork",
+            subtitle: "Explore Eorzea",
+            url: "https://na.finalfantasyxiv.com/game_manual/",
+            file: cfg.custom,
+            look: cfg.customLook
+        }
+    }
+    // The accent of the picture on screen and its darkening behind Home's tabs. They
+    // change over along with the picture, which has come as far as `change`.
+    property var look: picture(firstSlide).look
+    property var oldLook: look
+    property real change: 1
+    function accentFor(ground) {
+        return Qt.tint(oldLook.accent[ground], Qt.alpha(look.accent[ground], change))
+    }
+    function scrim(part) {
+        return oldLook.scrim[part] + (look.scrim[part] - oldLook.scrim[part]) * change
+    }
 
     property string page: "Home"
     /// The arrangement of Home that --layout-drafts shows. The first is Home itself.

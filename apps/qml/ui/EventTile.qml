@@ -9,7 +9,7 @@ PressButton {
     property string label: feature ? "Event" : ""
     property string url: feature?.url ?? ""
     property string art: feature?.image ?? ""
-    readonly property color ground: "#0a0f19"
+    readonly property color ground: "#0a0a0c"
     readonly property real hair: 1 / density
     density: App.zoom * App.frame.scale
     text: feature?.title ?? ""
@@ -37,7 +37,7 @@ PressButton {
             }
             border.width: tile.hair
             border.pixelAligned: false
-            border.color: tile.visualFocus ? App.theme.focus : tile.hovered ? App.theme.link : Qt.alpha(App.theme.rule, 0.5)
+            border.color: tile.lit ? App.accent : Qt.alpha(App.theme.rule, 0.5)
         }
         Column {
             x: 19
@@ -48,7 +48,7 @@ PressButton {
                 text: tile.label
                 size: 13
                 line: 16
-                color: "#f3f5fb"
+                color: App.palettes.colors.Dark.ink
             }
             LabelText {
                 width: parent.width
@@ -57,7 +57,7 @@ PressButton {
                 font.weight: Font.Bold
                 size: 18
                 line: 20
-                color: "#f3f5fb"
+                color: "white"
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight

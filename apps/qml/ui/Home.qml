@@ -62,7 +62,7 @@ PageScroll {
                 feature: page.events[0] ?? null
                 label: feature ? "Event" : "Patch 7.1"
                 text: feature?.title ?? "Crossroads"
-                art: feature?.image ?? "qrc:/art/crossroads.jpg"
+                art: feature?.image ?? "qrc:/art/dawntrail.jpg"
                 url: feature?.url ?? "https://na.finalfantasyxiv.com/dawntrail/patch_7_1/"
             }
             EventTile {

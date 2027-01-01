@@ -3,9 +3,7 @@ use super::*;
 impl Launcher {
     pub(super) fn character_discovery(&mut self, cx: &mut Context<Self>) {
         self.characters.reset(cx);
-        let palette = Palette::for_theme(self.cfg.theme);
-        let field =
-            |cx: &mut Context<_>| cx.new(|cx| sign_in::Input::new(false, false, palette, cx));
+        let field = |cx: &mut Context<_>| cx.new(|cx| sign_in::Input::new(false, false, cx));
         self.characters.form = Some(Discovery {
             input: field(cx),
             world: field(cx),
@@ -190,7 +188,7 @@ impl Launcher {
                                 palette.ink,
                             ))
                             .when_some(profile.title.clone(), |block, title| {
-                                block.child(text(title, 15., palette.link))
+                                block.child(text(title, 15., palette.accent))
                             })
                             .child(text(person.world.clone(), 14., palette.ink))
                             .child(text(job_label(person), 14., palette.muted))
@@ -252,7 +250,7 @@ impl Launcher {
                                 .bg(rgb(palette.surface))
                                 .hover(|row| row.bg(rgb(palette.hover)))
                                 .child(text(person.name.clone(), 15., palette.ink))
-                                .child(text(format!("{}    ›", person.world), 13., palette.link))
+                                .child(text(format!("{}    ›", person.world), 13., palette.accent))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if view.characters.loading.is_none()
                                         && let Some(form) = &mut view.characters.form

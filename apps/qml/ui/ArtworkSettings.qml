@@ -5,11 +5,11 @@ ContentPanel {
     title: "Home artwork"
     OptionGrid {
         Repeater {
-            model: ["", "Endwalker", "Shadowbringers", "Dawntrail"]
+            model: [""].concat(App.pictures.map(picture => picture.name))
             Choice {
                 required property string modelData
                 objectName: "artwork" + modelData
-                text: modelData || "Theme default"
+                text: modelData ? App.picture(modelData).title : "Theme default"
                 selected: (App.cfg.artwork ?? "") === modelData
                 onClicked: App.send("artwork", modelData)
             }

@@ -28,10 +28,10 @@ ApplicationWindow {
         placeholderText: App.theme.muted
         button: App.theme.raised
         buttonText: App.theme.ink
-        highlight: App.theme.selected
+        highlight: App.selected
         highlightedText: App.theme.ink
         light: App.theme.surface
-        midlight: App.theme.selected
+        midlight: App.selected
         mid: App.theme.hover
         dark: App.theme.rule
         shadow: "#000000"

@@ -2,11 +2,15 @@
   <qresource prefix="/art">
     <file alias="crystal.png">../../assets/crystal.png</file>
     <file alias="logo.png">../../assets/artwork/ffxiv-online.png</file>
-    <file alias="pictomancer.jpg">../../assets/artwork/pictomancer.jpg</file>
-    <file alias="crossroads.jpg">../../assets/artwork/dawntrail.jpg</file>
-    <file alias="Endwalker.jpg">../../assets/artwork/endwalker.jpg</file>
-    <file alias="Shadowbringers.jpg">../../assets/artwork/shadowbringers.jpg</file>
-    <file alias="Dawntrail.jpg">../../assets/artwork/tural.jpg</file>
     <file alias="dawntrail.png">../../assets/artwork/dawntrail.png</file>
+    <file alias="dawntrail.jpg">../../assets/artwork/dawntrail.jpg</file>
+    <!-- The pictures in crates/aethergate-core/src/artwork.rs -->
+    <file alias="tural.jpg">../../assets/artwork/tural.jpg</file>
+    <file alias="crystarium.jpg">../../assets/artwork/crystarium.jpg</file>
+    <file alias="pictomancer.jpg">../../assets/artwork/pictomancer.jpg</file>
+    <file alias="coerthas.jpg">../../assets/artwork/coerthas.jpg</file>
+    <file alias="sharlayan.jpg">../../assets/artwork/sharlayan.jpg</file>
+    <file alias="mare-lamentorum.jpg">../../assets/artwork/mare-lamentorum.jpg</file>
+    <file alias="kugane.jpg">../../assets/artwork/kugane.jpg</file>
   </qresource>
 </RCC>

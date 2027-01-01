@@ -43,7 +43,7 @@ Control {
         color: "transparent"
         border.width: App.hair
         border.pixelAligned: false
-        border.color: bar.visualFocus ? App.theme.focus : "transparent"
+        border.color: bar.visualFocus ? App.accent : "transparent"
     }
     contentItem: Item {
         Rectangle {
@@ -57,7 +57,7 @@ Control {
                 width: parent.width * bar.at
                 height: parent.height
                 radius: 3
-                color: App.theme.play
+                color: App.accent
             }
             Rectangle {
                 objectName: "knob"
@@ -66,10 +66,7 @@ Control {
                 width: 18
                 height: 18
                 radius: 9
-                color: App.theme.play
-                border.color: App.theme.playEdge
-                border.width: 2
-                border.pixelAligned: false
+                color: App.accent
             }
         }
         MouseArea {

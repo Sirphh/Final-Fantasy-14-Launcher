@@ -9,7 +9,7 @@ mod linux;
 #[cfg(unix)]
 pub use linux::{Detection, WineInstallation};
 
-use crate::LauncherConfig;
+use crate::{LauncherConfig, artwork};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,10 +87,10 @@ impl PathField {
     }
 
     /// Check a file chooser result on a worker. Artwork is decoded once so
-    /// the consumer can reuse the validated pixels for the first frame.
-    pub fn validate(self, path: &Path) -> Result<Option<image::RgbaImage>, String> {
+    /// the consumer can reuse the picture and its accent for the first frame.
+    pub fn validate(self, path: &Path) -> Result<Option<artwork::Custom>, String> {
         match self {
-            Self::Artwork => crate::artwork::load_custom(path).map(Some),
+            Self::Artwork => artwork::load_custom(path).map(Some),
             _ if !path.is_absolute() => Err(self.prompt().into()),
             Self::Prefix if path.is_dir() => Ok(None),
             Self::Boot if path.is_file() && crate::is_boot(path) => Ok(None),

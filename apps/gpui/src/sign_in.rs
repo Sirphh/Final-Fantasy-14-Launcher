@@ -12,16 +12,10 @@ pub struct Input {
     marked: Option<Range<usize>>,
     masked: bool,
     digits: bool,
-    palette: &'static Palette,
 }
 
 impl Input {
-    pub fn new(
-        masked: bool,
-        digits: bool,
-        palette: &'static Palette,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(masked: bool, digits: bool, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle().tab_index(0).tab_stop(true),
             value: Zeroizing::new(String::new()),
@@ -29,7 +23,6 @@ impl Input {
             marked: None,
             masked,
             digits,
-            palette,
         }
     }
 
@@ -258,7 +251,7 @@ impl Render for Input {
         let entity = cx.entity();
         let focus = self.focus.clone();
         let focused = focus.is_focused(window);
-        let palette = self.palette;
+        let palette = *cx.global::<Palette>();
         let root = div()
             .track_focus(&focus)
             .on_key_down(cx.listener(Self::key))
@@ -282,18 +275,22 @@ impl Render for Input {
             .rounded(px(2.))
             .bg(rgb(palette.canvas))
             .text_color(rgb(palette.ink))
-            .border_color(rgb(if focused { palette.focus } else { palette.rule }));
+            .border_color(rgb(if focused {
+                palette.accent
+            } else {
+                palette.rule
+            }));
         root.child(div().child(self.display(0..self.selection.start)))
             .when(!self.selection.is_empty(), |root| {
                 root.child(
                     div()
-                        .bg(rgb(palette.primary_bottom))
-                        .text_color(rgb(palette.primary_ink))
+                        .bg(rgb(palette.accent))
+                        .text_color(rgb(palette.accent_ink))
                         .child(self.display(self.selection.clone())),
                 )
             })
             .when(focused && self.selection.is_empty(), |root| {
-                root.child(div().w(px(1.)).h(px(16.)).bg(rgb(palette.focus)))
+                root.child(div().w(px(1.)).h(px(16.)).bg(rgb(palette.accent)))
             })
             .child(div().child(self.display(self.selection.end..self.value.len())))
             .child(

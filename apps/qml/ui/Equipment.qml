@@ -31,7 +31,7 @@ ProfilePanel {
                 padding: 1.5
                 fill: App.theme.raised
                 edge: ({ epic: "#b48ad7", rare: "#749cd5", uncommon: "#6ab398" })[modelData.rarity] ?? App.theme.rule
-                hoverEdge: App.theme.focus
+                hoverEdge: App.accent
                 focusPolicy: modelData.url ? Qt.StrongFocus : Qt.NoFocus
                 cursor: modelData.url ? Qt.PointingHandCursor : Qt.ArrowCursor
                 text: listed ? modelData.name : modelData.slot

@@ -1,6 +1,7 @@
 use crate::{Closing, Model, images};
 use aethergate_core::{
-    Edition, LauncherConfig, SteamClient, artwork,
+    Artwork, Edition, LauncherConfig, SteamClient,
+    artwork::{self, Accent, Scrim},
     interface::Interface,
     resolve_program,
     session::Session,
@@ -10,15 +11,30 @@ use futures_lite::future::block_on;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, path::PathBuf};
 
-type Change = Box<dyn FnOnce(&mut LauncherConfig) -> Result<Option<images::Image>, String> + Send>;
+type Change = Box<dyn FnOnce(&mut LauncherConfig) -> Result<Option<Custom>, String> + Send>;
 type After = Box<dyn FnOnce(&mut Model) + Send>;
+
+/// The player's own picture.
+struct Custom {
+    image: images::Image,
+    accent: Accent,
+}
+
+impl From<artwork::Custom> for Custom {
+    fn from(custom: artwork::Custom) -> Self {
+        Self {
+            image: images::put(custom.pixels),
+            accent: custom.accent,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Settings {
     pub(super) has_config: bool,
     active: bool,
     edits: VecDeque<(Change, After)>,
-    art: Option<images::Image>,
+    art: Option<Custom>,
     art_error: String,
     art_revision: u64,
 }
@@ -72,16 +88,16 @@ impl Model {
         self.work(
             move || {
                 let mut draft = original.clone().unwrap_or_default();
-                let image = change(&mut draft)?;
+                let art = change(&mut draft)?;
                 block_on(setup::save(original, draft))
-                    .map(|next| (next, image))
+                    .map(|next| (next, art))
                     .map_err(|e| format!("Settings not saved: {e}"))
             },
             move |m, result| {
                 m.settings.active = false;
                 match result {
-                    Ok((next, image)) => {
-                        m.commit(next, image);
+                    Ok((next, art)) => {
+                        m.commit(next, art);
                         after(m);
                     }
                     Err(error) => {
@@ -98,16 +114,16 @@ impl Model {
         self.commit(next, None);
     }
 
-    fn commit(&mut self, next: LauncherConfig, image: Option<images::Image>) {
+    fn commit(&mut self, next: LauncherConfig, art: Option<Custom>) {
         let route_changed = next.route_changed(&self.cfg);
         let pinned = next.pinned_world != self.cfg.pinned_world;
         let reload = next.custom_artwork != self.cfg.custom_artwork;
         self.content.dirty |= pinned || next.characters != self.cfg.characters;
         self.cfg = next;
         self.settings.has_config = true;
-        if image.is_some() {
+        if art.is_some() {
             self.settings.art_revision += 1;
-            self.settings.art = image;
+            self.settings.art = art;
             self.settings.art_error.clear();
         } else if reload {
             self.load_artwork();
@@ -129,10 +145,10 @@ impl Model {
         let revision = self.settings.art_revision;
         if let Some(path) = self.cfg.custom_artwork.clone() {
             self.work(
-                move || artwork::load_custom(&path).map(images::put),
-                move |m, image| {
+                move || artwork::load_custom(&path).map(Custom::from),
+                move |m, art| {
                     if m.settings.art_revision == revision {
-                        match image {
+                        match art {
                             Ok(art) => m.settings.art = Some(art),
                             Err(error) => m.settings.art_error = error,
                         }
@@ -154,12 +170,12 @@ impl Model {
             let path = (!value.is_empty()).then(|| PathBuf::from(value));
             self.queue_edit(
                 Box::new(move |cfg| {
-                    let image = match &path {
-                        Some(path) => field.validate(path)?.map(images::put),
+                    let art = match &path {
+                        Some(path) => field.validate(path)?.map(Custom::from),
                         None => None,
                     };
                     field.set(cfg, path);
-                    Ok(image)
+                    Ok(art)
                 }),
                 Box::new(|_| {}),
             );
@@ -201,6 +217,7 @@ impl Model {
 
     pub(super) fn settings_view(&self) -> Value {
         let c = &self.cfg;
+        let art = self.settings.art.as_ref();
         let path = |field: PathField| {
             field
                 .path(c)
@@ -212,7 +229,9 @@ impl Model {
             "interfaceSize":interface_size(c.interface_size),
             "smallestSize":LauncherConfig::SMALLEST_SIZE, "fullSize":LauncherConfig::FULL_SIZE,
             "theme":c.theme, "artwork":c.artwork, "rotate":c.rotate_artwork,
-            "custom":self.settings.art.as_ref().map(images::Image::url).unwrap_or_default(),
+            "picture":c.artwork.unwrap_or_default(),
+            "custom":art.map(|art| art.image.url()).unwrap_or_default(),
+            "customLook":art.map(|art| look(art.accent, Scrim::STANDARD)),
             "artError":self.settings.art_error,
             "edition":c.edition, "engine": format!("{:?}",Engine::selected(c)),
             "askForAccount":c.ask_for_account,
@@ -225,6 +244,29 @@ impl Model {
             "companionCommand":c.companion_command.to_string_lossy(),
         })
     }
+}
+
+/// The bundled pictures. QML has the files as Qt resources.
+pub(super) fn pictures() -> Value {
+    let picture = |artwork: &Artwork| {
+        let d = artwork.details();
+        json!({
+            "name":artwork, "file":format!("qrc:/art/{}", d.file),
+            "title":d.title, "subtitle":d.subtitle, "url":d.url, "wordmark":d.wordmark,
+            "x":d.focus.0, "narrowX":d.narrow_x, "y":d.focus.1,
+            "look":look(d.accent, d.scrim),
+        })
+    };
+    Artwork::ALL.iter().map(picture).collect()
+}
+
+/// What the window takes from the picture on screen.
+fn look(accent: Accent, scrim: Scrim) -> Value {
+    let color = |rgb| format!("#{rgb:06x}");
+    json!({
+        "accent":{"dark":color(accent.dark), "light":color(accent.light)},
+        "scrim":{"top":scrim.top, "middle":scrim.middle, "end":scrim.end},
+    })
 }
 
 fn interface_size(percent: u16) -> u16 {
@@ -333,6 +375,16 @@ mod tests {
         assert!(c.edition == Edition::Steam && !c.steam_trial && c.windows_trial);
         assert!(preference(&mut c, "game", "Console/true").is_err());
         assert!(preference(&mut c, "game", "Steam/maybe").is_err());
+    }
+
+    #[test]
+    fn every_picture_is_a_resource() {
+        let resources = include_str!("../assets.qrc");
+        for artwork in Artwork::ALL {
+            let file = artwork.details().file;
+            let line = format!("<file alias=\"{file}\">../../assets/artwork/{file}</file>");
+            assert!(resources.contains(&line), "{file} is not in assets.qrc");
+        }
     }
 
     #[test]

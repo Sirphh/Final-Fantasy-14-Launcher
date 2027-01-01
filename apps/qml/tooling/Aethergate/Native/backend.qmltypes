@@ -47,6 +47,7 @@ Module {
         Property { name: "content"; type: "QString"; isReadonly: true }
         Property { name: "setup"; type: "QString"; isReadonly: true }
         Property { name: "updates"; type: "QString"; isReadonly: true }
+        Method { name: "pictures"; type: "QString" }
         Method {
             name: "send"
             Parameter { name: "action"; type: "QString" }

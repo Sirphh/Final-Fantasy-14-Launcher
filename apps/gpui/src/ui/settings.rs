@@ -24,7 +24,7 @@ impl Palette {
     /// An on/off setting. The whole row flips the switch.
     pub(super) fn toggle(&self, label: &'static str, on: bool) -> Stateful<Div> {
         let (track, edge, knob) = if on {
-            (self.play, self.play_edge, self.primary_ink)
+            (self.accent, self.accent, self.accent_ink)
         } else {
             (self.raised, self.rule, self.muted)
         };
@@ -79,7 +79,7 @@ impl Launcher {
         let stack = || div().min_w(px(0.)).flex().flex_col().gap_3();
         let launcher = stack()
             .child(self.general_settings(p, cx))
-            .child(self.appearance_settings(options, p, cx))
+            .child(self.appearance_settings(p, cx))
             .when(self.layout_draft.is_none(), |stack| {
                 stack.child(self.artwork_options(options, p, cx))
             })
@@ -200,19 +200,24 @@ impl Launcher {
             })
     }
 
-    fn appearance_settings(&self, columns: u16, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn appearance_settings(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         p.card()
             .child(serif("Appearance", 22., p.ink))
             .child(
                 div()
                     .grid()
-                    .grid_cols(columns)
+                    .grid_cols(THEMES.len() as u16)
                     .gap_2()
                     .children(THEMES.map(|theme| {
-                        let preset = Palette::for_theme(theme);
+                        let preset = Palette::neutral(theme);
+                        let page = p
+                            .dot(preset.canvas)
+                            .size(px(11.))
+                            .border_1()
+                            .border_color(rgb(p.muted));
                         p.pair(preset.name, self.cfg.theme == theme)
                             .gap_2()
-                            .child(p.dot(preset.primary_bottom))
+                            .child(page)
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.set_cfg(move |c| c.theme = theme, cx)
                             }))
@@ -381,7 +386,7 @@ impl Launcher {
                             .h_full()
                             .w(relative(at))
                             .rounded_full()
-                            .bg(rgb(p.play)),
+                            .bg(rgb(p.accent)),
                     )
                     .child(
                         div()
@@ -391,9 +396,7 @@ impl Launcher {
                             .ml(px(-9.))
                             .size(px(18.))
                             .rounded_full()
-                            .border_2()
-                            .border_color(rgb(p.play_edge))
-                            .bg(rgb(p.play)),
+                            .bg(rgb(p.accent)),
                     ),
             )
             .on_mouse_down(

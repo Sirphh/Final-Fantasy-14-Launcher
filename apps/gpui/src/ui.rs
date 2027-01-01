@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     install::SteamFiles,
     lodestone::{Availability, DataCenter, PATCHES, WORLDS, World},
-    theme::{Palette, THEMES, mix, translucent},
+    theme::{DARK, Palette, THEMES, mix, translucent},
     // Every page inherits this one, which follows the interface size setting.
     zoom::{self, px},
 };
@@ -99,6 +99,7 @@ impl Palette {
             .min_w(px(0.))
     }
 
+    /// Anything that can be clicked. Its border shows the keyboard focus.
     fn control(&self, id: impl Into<ElementId>) -> Stateful<Div> {
         let id = id.into();
         div()
@@ -111,7 +112,7 @@ impl Palette {
             .border_1()
             .border_color(transparent_black())
             .active(|s| s.opacity(0.8))
-            .focus(|s| s.border_color(rgb(self.focus)))
+            .focus(|s| s.border_color(rgb(self.accent)))
     }
 
     fn button(&self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -129,18 +130,34 @@ impl Palette {
             .child(label.into())
     }
 
-    fn primary(&self, id: &'static str, label: &'static str) -> Stateful<Div> {
+    /// A control in the accent, for the main action of a page.
+    fn filled(&self, id: impl Into<ElementId>) -> Stateful<Div> {
+        // A border in the accent would not show on it, so the focus gets a ring around the
+        // button. GPUI draws nothing without a blur.
+        let ring = |color, spread| BoxShadow {
+            color: rgb(color).into(),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.2),
+            spread_radius: px(spread),
+        };
         self.control(id)
-            .h(px(44.))
             .flex()
             .items_center()
             .justify_center()
-            .bg(gradient(180., self.primary_top, self.primary_bottom))
-            .border_color(rgb(self.primary_top))
-            .hover(|s| s.bg(rgb(self.primary_top)))
-            .focus(|s| s.border_color(rgb(self.primary_ink)))
+            .bg(rgb(self.accent))
+            .border_color(rgb(self.accent))
+            .text_color(rgb(self.accent_ink))
+            .hover(|s| {
+                s.bg(rgb(self.accent_hover))
+                    .border_color(rgb(self.accent_hover))
+            })
+            .focus(|s| s.shadow(vec![ring(self.accent, 4.), ring(self.surface, 2.)]))
+    }
+
+    fn primary(&self, id: &'static str, label: &'static str) -> Stateful<Div> {
+        self.filled(id)
+            .h(px(44.))
             .text_size(px(15.))
-            .text_color(rgb(self.primary_ink))
             .font_weight(FontWeight::SEMIBOLD)
             .child(label)
     }
@@ -156,7 +173,7 @@ impl Palette {
             .px_1()
             .py_1()
             .text_size(px(13.))
-            .text_color(rgb(self.link))
+            .text_color(rgb(self.accent))
             .hover(|s| s.underline())
             .child(label.into())
             .on_click(move |_, _, cx| cx.open_url(&url))
@@ -198,7 +215,7 @@ impl Palette {
             .bg(rgb(if selected { self.selected } else { self.raised }))
             .hover(|s| s.bg(rgb(self.hover)))
             .text_size(px(13.))
-            .text_color(rgb(if selected { self.link } else { self.muted }))
+            .text_color(rgb(if selected { self.ink } else { self.muted }))
             .child(label)
     }
 
@@ -354,7 +371,10 @@ impl Launcher {
                     .children(choices.into_iter().map(|(label, layout)| {
                         palette
                             .button(("layout-draft", layout as usize), label)
-                            .when(selected == layout, |item| item.bg(rgb(palette.selected)))
+                            .when(selected == layout, |item| {
+                                item.bg(rgb(palette.selected))
+                                    .border_color(rgb(palette.accent))
+                            })
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.layout_draft = Some(layout);
                                 s.navigate(Page::Home, cx);
@@ -679,7 +699,7 @@ impl Launcher {
                             .line_clamp(2),
                     ),
             )
-            .child(text("↗", 13., palette.link).pr_2().flex_none())
+            .child(text("↗", 13., palette.accent).pr_2().flex_none())
             .on_click(move |_, _, cx| cx.open_url(&url))
     }
 
@@ -750,7 +770,7 @@ impl Launcher {
             .child(text(
                 if pinned { "Unpin" } else { "Pin" },
                 12.,
-                palette.link,
+                if pinned { palette.ink } else { palette.accent },
             ))
             .on_click(cx.listener(move |s, _, _, cx| {
                 s.reveal_pin = false;
@@ -792,7 +812,7 @@ impl Launcher {
                             .control("worlds-summary")
                             .px_1()
                             .py_1()
-                            .child(text("All worlds ›", 13., palette.link))
+                            .child(text("All worlds ›", 13., palette.accent))
                             .on_click(cx.listener(|s, _, _, cx| s.navigate(Page::Worlds, cx))),
                     ),
             )
@@ -838,7 +858,7 @@ impl Launcher {
                             .control("refresh-install")
                             .px_1()
                             .py_1()
-                            .child(text("Check again", 12., palette.link))
+                            .child(text("Check again", 12., palette.accent))
                             .on_click(cx.listener(|s, _, _, cx| s.refresh_installation(cx))),
                     ),
             )
@@ -1039,6 +1059,7 @@ impl Launcher {
                         .button(("world-region", index), region.name.clone())
                         .when(index == self.worlds.selected, |s| {
                             s.bg(rgb(palette.selected))
+                                .border_color(rgb(palette.accent))
                         })
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.worlds.selected = index;
@@ -1442,7 +1463,7 @@ impl Launcher {
                         row.child(
                             palette
                                 .control("switch-steam-entry")
-                                .child(text(format!("Use {other}"), 12., palette.link))
+                                .child(text(format!("Use {other}"), 12., palette.accent))
                                 .hover(|s| s.underline())
                                 .on_click(cx.listener(move |s, _, _, cx| {
                                     if s.cfg.steam_trial == trial
@@ -1456,7 +1477,7 @@ impl Launcher {
                     .child(
                         palette
                             .control("steam-library")
-                            .child(text("Open Steam Library", 12., palette.link))
+                            .child(text("Open Steam Library", 12., palette.accent))
                             .hover(|s| s.underline())
                             .on_click(cx.listener(|s, _, _, cx| s.open_steam(cx))),
                     ),
@@ -1509,13 +1530,14 @@ impl Launcher {
             )
             .when_some(self.sign_in.as_ref(), |s, state| {
                 s.when_some(state.progress, |row, progress| {
-                    row.child(div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
-                        div().h_full().w(relative(progress as f32)).bg(gradient(
-                            90.,
-                            palette.primary_bottom,
-                            palette.primary_top,
-                        )),
-                    ))
+                    row.child(
+                        div().h(px(4.)).w_full().bg(rgb(palette.rule)).child(
+                            div()
+                                .h_full()
+                                .w(relative(progress as f32))
+                                .bg(rgb(palette.accent)),
+                        ),
+                    )
                 })
                 .when(!state.details.is_empty(), |row| {
                     row.child(text(state.details.clone(), 12., palette.muted))
@@ -1668,7 +1690,7 @@ impl Launcher {
                     .control((label, 1usize))
                     .px_2()
                     .py_1()
-                    .child(text("Reset", 12., palette.link))
+                    .child(text("Reset", 12., palette.accent))
                     .on_click(cx.listener(move |s, _, _, cx| s.reset_field(field, cx))),
             );
         }
@@ -1989,7 +2011,9 @@ impl Render for Launcher {
         let client = matches!(window.window_decorations(), Decorations::Client { .. })
             && !window.is_fullscreen();
         let size = zoom::apply(self.cfg.interface_size, window);
-        let palette = Palette::for_theme(self.cfg.theme);
+        let palette = Palette::new(self.cfg.theme, self.backdrop.read(cx).accent());
+        cx.set_global(palette);
+        let palette = &palette;
         self.clock_shown.set(false);
         div()
             .size_full()

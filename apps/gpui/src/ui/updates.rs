@@ -253,7 +253,7 @@ impl Launcher {
                         div()
                             .h_full()
                             .w(relative(percent as f32))
-                            .bg(rgb(palette.primary_top)),
+                            .bg(rgb(palette.accent)),
                     ))
                     .child(text(metrics, 13., palette.muted))
                     .child(div().flex().child(

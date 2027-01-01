@@ -53,7 +53,7 @@ Main {
                     return
                 }
                 // The test parent checks the committed value after the process exits.
-                App.send("theme", "Amethyst")
+                App.send("theme", "OledBlack")
                 console.info("scenario passed")
                 win.close()
                 break

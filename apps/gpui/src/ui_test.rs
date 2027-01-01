@@ -1,5 +1,6 @@
 //! Draw the interface on GPUI's test platform, without a display or player data.
 use super::*;
+use aethergate_core::{Artwork, Theme};
 // GPUI has a `test` of its own.
 use core::prelude::v1::test;
 use gpui::{TestAppContext, VisualTestContext, size};
@@ -174,8 +175,7 @@ fn pasted_passwords_and_codes_lose_stray_spaces() {
             (false, " pass word\r\n", " pass word"),
         ] {
             let input = ui.change(|s, cx| {
-                let palette = theme::Palette::for_theme(s.cfg.theme);
-                let code = cx.new(|cx| sign_in::Input::new(true, digits, palette, cx));
+                let code = cx.new(|cx| sign_in::Input::new(true, digits, cx));
                 s.sign_in = Some(SignIn {
                     attempt: Instant::now(),
                     prompt: Some(Prompt::Otp {
@@ -269,6 +269,46 @@ fn close_while_signing_out() {
             assert_eq!(saved.contains("ask_for_account = true"), !removed);
             assert!(ui.change(|s, _| s.alert != removed && s.settings.closing == removed));
         }
+    });
+}
+
+#[test]
+fn the_accent_follows_the_picture() {
+    isolated("the_accent_follows_the_picture", |home| {
+        let mut ui = Ui::open(|cfg| cfg.artwork = Some(Artwork::Kugane));
+        let turns = |ui: &mut Ui, accent: u32| {
+            let start = Instant::now();
+            loop {
+                // The test platform doesn't ask for the frames of a fade.
+                ui.change(|_, cx| cx.notify());
+                let shown = ui.cx.update(|_, cx| cx.global::<theme::Palette>().accent);
+                if shown == accent {
+                    return;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "{shown:06x} instead of {accent:06x}"
+                );
+                thread::sleep(Duration::from_millis(20));
+            }
+        };
+        turns(&mut ui, 0xf0b46a);
+        ui.click("slide-5");
+        turns(&mut ui, 0xa473e8);
+        ui.change(|s, cx| s.set_cfg(|cfg| cfg.theme = Theme::Light, cx));
+        turns(&mut ui, 0x8847e1);
+
+        // The player's own picture comes first.
+        let path = home.join("art.png");
+        let pixels = image::RgbImage::from_pixel(32, 24, image::Rgb([48, 155, 218]));
+        pixels.save(&path).unwrap();
+        let custom = aethergate_core::artwork::load_custom(&path).unwrap().accent;
+        ui.change(|s, cx| s.set_cfg(|cfg| cfg.custom_artwork = Some(path), cx));
+        turns(&mut ui, custom.light);
+        ui.click("slide-7");
+        turns(&mut ui, 0x9d5e10);
+        ui.click("slide-0");
+        turns(&mut ui, custom.light);
     });
 }
 

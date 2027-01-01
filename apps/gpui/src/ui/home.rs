@@ -1,6 +1,6 @@
 use super::*;
 use crate::artwork::Bundled;
-use aethergate_core::ExpansionArtwork::{self, *};
+use aethergate_core::Artwork;
 
 struct Layout {
     height: f32,
@@ -59,6 +59,8 @@ struct Frame {
     /// Bottom edge of the artwork, and where it starts to fade out.
     art: f32,
     fade: f32,
+    /// The height that the picture covers. The part below `art` doesn't show.
+    picture: f32,
     news_rows: usize,
     tile_height: f32,
 }
@@ -126,6 +128,9 @@ impl Frame {
         } else {
             (height * 0.45, height * 0.722)
         };
+        // Some pictures have a copyright line printed along their bottom edge. The long fade
+        // of the dark themes hides it, and Light cuts it off.
+        let picture = if p.is_light() { art / 0.96 } else { art };
         Self {
             width,
             height,
@@ -134,6 +139,7 @@ impl Frame {
             title: title * scale,
             art: art.round(),
             fade: fade.round(),
+            picture: picture.round(),
             news_rows,
             tile_height: tile_height * scale,
         }
@@ -346,7 +352,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .font_family(fonts::chosen().home_sans.clone())
-            .child(self.home_artwork(&f, p))
+            .child(self.home_artwork(&f, p, cx))
             .child(self.masthead(f.width, s, client, p, cx))
             .child(
                 div()
@@ -359,18 +365,15 @@ impl Launcher {
     }
 
     /// The artwork, darkened behind the tabs and faded into the page below.
-    fn home_artwork(&self, f: &Frame, p: &Palette) -> Div {
+    fn home_artwork(&self, f: &Frame, p: &Palette, cx: &App) -> Div {
+        const HOLD: f32 = 0.19;
         let scene = p.scene();
-        let hold = (f.height * 0.19).max((HEADER + 4.) * f.scale).round();
+        let scrim = self.backdrop.read(cx).scrim();
+        let hold = (f.height * HOLD).max((HEADER + 4.) * f.scale).round();
+        let end = (hold + f.height * (scrim.end - HOLD)).round();
         self.scenery(f, f.art, p)
-            .child(shade(0., hold, scene, 0.95, 0.78))
-            .child(shade(
-                hold,
-                (hold + f.height * 0.15).round(),
-                scene,
-                0.78,
-                0.,
-            ))
+            .child(shade(0., hold, scene, scrim.top, scrim.middle))
+            .child(shade(hold, end, scene, scrim.middle, 0.))
             .child(shade(f.fade, f.art, p.canvas, 0., 1.))
     }
 
@@ -413,41 +416,25 @@ impl Launcher {
             .h(px(end))
             .overflow_hidden()
             .bg(rgb(p.scene()))
-            .child(div().h(px(f.art)).child(self.backdrop.clone()))
+            .child(div().h(px(f.picture)).child(self.backdrop.clone()))
     }
 
     fn home_title(&self, s: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let p = &p.on_art();
         let scene = self.backdrop.read(cx);
-        // Name the slide that is still being decoded instead of flashing
-        // another title at startup.
-        let selected = scene
-            .selected()
-            .or_else(|| (!scene.has_custom()).then(|| self.cfg.artwork.unwrap_or(p.artwork)));
-        let slides: Vec<_> = scene
+        let selected = scene.selected();
+        let slides = scene
             .has_custom()
             .then_some(None)
             .into_iter()
-            .chain([Dawntrail, Endwalker, Shadowbringers].map(Some))
-            .collect();
-        let active = slides.iter().position(|s| *s == selected).unwrap_or(0);
-        let (description, url) = match selected {
-            Some(Dawntrail) => (
-                "Journey to Tural",
-                "https://na.finalfantasyxiv.com/dawntrail/",
-            ),
-            Some(Endwalker) => (
-                "Beyond the Final Days",
-                "https://na.finalfantasyxiv.com/endwalker/",
-            ),
-            Some(Shadowbringers) => (
-                "Become the Warrior of Darkness",
-                "https://na.finalfantasyxiv.com/shadowbringers/",
-            ),
-            None => ("Explore Eorzea", GUIDE),
-        };
+            .chain(Artwork::ALL.iter().copied().map(Some));
+        let details = selected.map(Artwork::details);
+        let (subtitle, url) = details.map_or(("Explore Eorzea", GUIDE), |shown| {
+            (shown.subtitle, shown.url)
+        });
         // Bright art needs a soft shadow under text. GPUI can't blur, so spread
         // faint copies around it.
-        let shaded = |label: &'static str, size: f32, line: f32, color: u32| {
+        let shaded = |label: &'static str, size: f32, line: f32| {
             let label = |color| {
                 self.home_serif(label, size * s, color)
                     .line_height(px(line * s))
@@ -465,19 +452,17 @@ impl Launcher {
             div()
                 .relative()
                 .children(shadow)
-                .child(label(color).relative())
+                .child(label(0xffffff).relative())
         };
-        let heading = match selected {
+        let heading = match details {
             // The wordmark has transparent margins, so pull its neighbors in.
-            Some(Dawntrail) => Bundled::DawntrailLogo
+            Some(shown) if shown.wordmark => Bundled::DawntrailLogo
                 .image(380. * s, 190. * s)
                 .ml(px(-26. * s))
                 .mt(px(-33.5 * s))
                 .mb(px(-18.5 * s))
                 .into_any_element(),
-            Some(expansion) => {
-                shaded(artwork::title(expansion), 46., 58., 0xffebc2).into_any_element()
-            }
+            Some(shown) => shaded(shown.title, 46., 58.).into_any_element(),
             None => Bundled::GameLogo
                 .image(288. * s, 90. * s)
                 .ml(px(-2. * s))
@@ -491,46 +476,49 @@ impl Launcher {
             .flex_col()
             .items_start()
             .child(heading)
-            .child(shaded(description, 30., 40., 0xf3f5fb))
+            .child(shaded(subtitle, 30., 40.))
             .child(
                 div()
+                    .max_w_full()
                     .mt(px(9. * s))
                     .flex()
                     .items_center()
                     .gap(px(10. * s))
                     .child(
                         p.control("explore-expansion")
+                            .flex_none()
                             .h(px(button))
                             .px(px((24. * s).max(16.)))
                             .rounded(px(8. * s))
                             .flex()
                             .justify_center()
                             .items_center()
-                            .bg(rgba(0x141723bb))
-                            .border_color(rgba(0xe5cda4c7))
-                            .hover(|s| s.bg(rgb(0x303349)))
-                            .child(text("Learn More", (16. * s).max(13.), 0xfff5e2))
+                            .bg(rgba(0x0a0a0cb3))
+                            .border_color(rgba(0xffffffb3))
+                            .hover(|s| s.bg(rgb(DARK.hover)))
+                            .child(text("Learn More", (16. * s).max(13.), 0xffffff))
                             .on_click(move |_, _, cx| cx.open_url(url)),
                     )
-                    .child(div().flex().items_center().children(
-                        slides.into_iter().enumerate().map(|(i, slide)| {
+                    .child(div().min_w(px(0.)).flex().flex_wrap().children(
+                        slides.enumerate().map(|(i, slide)| {
                             p.control(("slide", i))
+                                .flex_none()
                                 .size(px(20.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .hover(|s| s.bg(rgba(0xffffff33)))
                                 .child(
-                                    p.dot(if i == active { 0xffffff } else { 0x878990 })
-                                        .size(px(9.))
-                                        .border_1()
-                                        .border_color(translucent(p.scene(), 0.35)),
+                                    p.dot(if slide == selected {
+                                        0xffffff
+                                    } else {
+                                        0x8b8d95
+                                    })
+                                    .size(px(9.))
+                                    .border_1()
+                                    .border_color(translucent(p.scene(), 0.35)),
                                 )
-                                .tooltip(character::hint(
-                                    self.cfg.theme,
-                                    slide.map_or("Custom artwork", artwork::title),
-                                    vec![],
-                                ))
+                                .tooltip(character::hint(title_of(slide, "Custom artwork"), vec![]))
                                 .on_click(cx.listener(move |s, _, _, cx| s.select_slide(slide, cx)))
                         }),
                     )),
@@ -542,10 +530,15 @@ impl Launcher {
         text(s, size, color).font_family(fonts::chosen().home_serif.clone())
     }
 
-    fn select_slide(&mut self, slide: Option<ExpansionArtwork>, cx: &mut Context<Self>) {
+    fn select_slide(&mut self, slide: Option<Artwork>, cx: &mut Context<Self>) {
         self.backdrop
             .update(cx, |scene, cx| scene.select(slide, cx));
     }
+}
+
+/// What tooltips and Settings call a picture.
+fn title_of(artwork: Option<Artwork>, none: &'static str) -> &'static str {
+    artwork.map_or(none, |artwork| artwork.details().title)
 }
 
 impl Launcher {
@@ -556,7 +549,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let custom = self.cfg.custom_artwork.is_some();
-        let options = std::iter::once(None).chain(artwork::EXPANSIONS.map(Some));
+        let options = std::iter::once(None).chain(Artwork::ALL.iter().copied().map(Some));
         palette
             .card()
             .child(serif("Home artwork", 22., palette.ink))
@@ -565,14 +558,14 @@ impl Launcher {
                     .grid()
                     .grid_cols(columns)
                     .gap_2()
-                    .children(options.map(|expansion| {
+                    .children(options.map(|artwork| {
                         palette
                             .pair(
-                                expansion.map_or("Theme default", artwork::title),
-                                self.cfg.artwork == expansion,
+                                title_of(artwork, "Theme default"),
+                                self.cfg.artwork == artwork,
                             )
                             .on_click(cx.listener(move |s, _, _, cx| {
-                                s.set_cfg(move |c| c.artwork = expansion, cx)
+                                s.set_cfg(move |c| c.artwork = artwork, cx)
                             }))
                     })),
             )
@@ -612,9 +605,13 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
-    use super::{Frame, HEADER, LAUNCH_HEIGHT, Layout, PAD, Palette, news_height};
+    use super::{Artwork, Frame, HEADER, LAUNCH_HEIGHT, Layout, PAD, Palette, news_height};
     use crate::zoom::{DEFAULT, SMALLEST};
     use aethergate_core::Theme;
+
+    fn palette(theme: Theme) -> Palette {
+        Palette::new(theme, Artwork::default().details().accent)
+    }
 
     fn frame(width: f32, height: f32) -> Frame {
         frame_at(width, height, 1.)
@@ -622,7 +619,7 @@ mod tests {
 
     fn frame_at(width: f32, height: f32, zoom: f32) -> Frame {
         let room = gpui::size(width, height).map(|edge| edge / zoom);
-        Frame::new(room, zoom, Palette::for_theme(Theme::Dark))
+        Frame::new(room, zoom, &palette(Theme::Dark))
     }
 
     #[test]
@@ -668,7 +665,7 @@ mod tests {
     #[test]
     fn artwork_fades_out_before_its_picture_ends_on_the_other_pages() {
         for theme in [Theme::Dark, Theme::Light] {
-            let p = Palette::for_theme(theme);
+            let p = &palette(theme);
             for size in SMALLEST..=DEFAULT {
                 let zoom = f32::from(size) / 100.;
                 for width in (760..=3840).step_by(40) {

@@ -123,9 +123,9 @@ ColumnLayout {
                 leftPadding: 13
                 rightPadding: 13
                 text: modelData[1]
-                fill: selected ? App.theme.selected : App.theme.raised
+                fill: selected ? App.selected : App.theme.raised
                 hoverFill: App.theme.hover
-                edge: selected ? App.theme.accent : App.theme.rule
+                edge: selected ? App.accent : App.theme.rule
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: selected
                 contentItem: ColumnLayout {

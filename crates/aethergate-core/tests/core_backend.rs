@@ -172,7 +172,7 @@ fn pinned_world_is_optional_and_survives_setup_and_restart() {
         |_| {
             let path = config_path().unwrap();
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, "theme = 'DeepBlue'\n").unwrap();
+            fs::write(&path, "theme = 'OledBlack'\n").unwrap();
             let mut cfg = LauncherConfig::try_load().unwrap();
             assert!(cfg.pinned_world.is_none());
             cfg.pinned_world = Some("Siren".into());
@@ -197,7 +197,7 @@ fn character_selection_primary_and_home_preference_survive_restarts() {
         |_| {
             let path = config_path().unwrap();
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, "theme = 'DeepBlue'\n").unwrap();
+            fs::write(&path, "theme = 'OledBlack'\n").unwrap();
             let mut config = LauncherConfig::try_load().unwrap();
             let first = std::num::NonZeroU32::MIN;
             let second = std::num::NonZeroU32::new(2).unwrap();
@@ -223,7 +223,7 @@ fn character_selection_primary_and_home_preference_survive_restarts() {
             assert_eq!(saved.characters.current(), Some(second));
             saved.characters.remove(second);
             assert_eq!(saved.characters.current(), None);
-            assert_eq!(saved.theme, Theme::DeepBlue);
+            assert_eq!(saved.theme, Theme::OledBlack);
             saved.characters.show_on_home = false;
             saved.save().unwrap();
             assert_eq!(LauncherConfig::try_load().unwrap(), saved);
@@ -235,6 +235,61 @@ fn character_selection_primary_and_home_preference_survive_restarts() {
             fs::write(&path, "[characters]\nsaved = [0]\n").unwrap();
             assert!(LauncherConfig::try_load().is_err());
             assert!(saved.save().is_err());
+        },
+    );
+}
+
+/// An unknown name makes the whole file fail to load, and with it every other setting.
+#[test]
+fn settings_with_a_removed_theme_or_artwork_still_load() {
+    use aethergate_core::{Artwork, setup};
+    use futures_lite::future::block_on;
+    isolated(
+        "settings_with_a_removed_theme_or_artwork_still_load",
+        |_| {
+            let path = config_path().unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            for (theme, old_artwork, artwork) in [
+                ("DeepBlue", "Endwalker", Artwork::OldSharlayan),
+                ("EmeraldGreen", "Shadowbringers", Artwork::Crystarium),
+                ("VibrantOrange", "Dawntrail", Artwork::Dawntrail),
+                ("Amethyst", "Endwalker", Artwork::OldSharlayan),
+                ("Crimson", "Shadowbringers", Artwork::Crystarium),
+            ] {
+                let legacy = format!(
+                    "theme = \"{theme}\" # mine\nartwork = \"{old_artwork}\"\n\
+                     rotate_artwork = true\ninterface_size = 85\nsteam_trial = true\n"
+                );
+                fs::write(&path, &legacy).unwrap();
+                let config = setup::startup().unwrap().config;
+                let expected = LauncherConfig {
+                    theme: Theme::Dark,
+                    artwork: Some(artwork),
+                    rotate_artwork: true,
+                    interface_size: 85,
+                    steam_trial: true,
+                    ..Default::default()
+                };
+                assert_eq!(config, expected, "{theme}");
+
+                // Another setting can be saved, and it leaves the old names alone.
+                let mut draft = config.clone();
+                draft.steam_trial = false;
+                let config = block_on(setup::save(Some(config), draft)).unwrap();
+                let text = fs::read_to_string(&path).unwrap();
+                assert_eq!(
+                    text,
+                    legacy.replace("steam_trial = true", "steam_trial = false")
+                );
+
+                let mut draft = config.clone();
+                draft.theme = Theme::OledBlack;
+                draft.artwork = Some(Artwork::Kugane);
+                let config = block_on(setup::save(Some(config), draft)).unwrap();
+                assert_eq!(LauncherConfig::try_load().unwrap(), config);
+                let text = fs::read_to_string(&path).unwrap();
+                assert!(text.starts_with("theme = \"OledBlack\" # mine\nartwork = \"Kugane\"\n"));
+            }
         },
     );
 }
@@ -685,10 +740,10 @@ fn a_save_keeps_the_link_to_settings_in_another_folder() {
                 changed.save_setup(Some(&original)).unwrap();
                 assert_eq!(LauncherConfig::try_load().unwrap(), changed);
             };
-            save(Theme::EmeraldGreen);
+            save(Theme::OledBlack);
             assert!(link.is_symlink());
             let saved = fs::read_to_string(&file).unwrap();
-            assert!(saved.starts_with("# mine\n") && saved.contains("EmeraldGreen"));
+            assert!(saved.starts_with("# mine\n") && saved.contains("OledBlack"));
             assert_eq!(fs::read_dir(&dotfiles).unwrap().count(), 1);
 
             // Root ignores these permissions and still writes behind the link.
@@ -1193,7 +1248,7 @@ fn preference_changes_check_the_snapshot_and_keep_unfamiliar_fields() {
                 let original = setup::startup().unwrap();
                 assert!(original.has_config && !original.first_run);
                 let mut draft = original.config.clone();
-                draft.theme = Theme::DeepBlue;
+                draft.theme = Theme::OledBlack;
                 draft.characters.add(std::num::NonZeroU32::MIN);
                 let saved = block_on(setup::save(Some(original.config.clone()), draft)).unwrap();
                 assert_eq!(LauncherConfig::try_load().unwrap(), saved);

@@ -13,7 +13,7 @@ PressButton {
     text: pinned ? "Unpin" : "Pin"
     Accessible.name: text + " " + world
     hoverFill: App.theme.hover
-    edge: pinned ? App.theme.accent : App.theme.rule
-    contentItem: LabelText { text: pin.text; size: 12; color: App.theme.link }
+    edge: pinned ? App.accent : App.theme.rule
+    contentItem: LabelText { text: pin.text; size: 12; color: pin.pinned ? App.theme.ink : App.accent }
     onClicked: App.send("content.pin", pinned ? "" : world)
 }

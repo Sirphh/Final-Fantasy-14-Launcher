@@ -32,9 +32,9 @@ ProfilePanel {
             }
             RowLayout {
                 spacing: 8
-                LabelText { visible: !!active.job.level; text: "Lv. " + active.job.level; size: 16; color: App.theme.link }
+                LabelText { visible: !!active.job.level; text: "Lv. " + active.job.level; size: 16; color: App.accent }
                 Item { Layout.fillWidth: true }
-                LabelText { visible: !!active.average; text: "Item Level  " + active.average; size: 15; color: App.theme.link }
+                LabelText { visible: !!active.average; text: "Item Level  " + active.average; size: 15; color: App.accent }
             }
             Progress {
                 counts: active.job.experience ?? null

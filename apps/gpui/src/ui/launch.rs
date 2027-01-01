@@ -47,7 +47,7 @@ impl Launcher {
                         .flex_col()
                         .gap_1()
                         .child(
-                            text("Game Version", 14. * factor, p.link)
+                            text("Game Version", 14. * factor, p.accent)
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(self.selector(factor, p, cx)),
@@ -59,7 +59,6 @@ impl Launcher {
                         .when(!self.play_blocked(), |b| {
                             b.mt(px(if compact { 0. } else { 6. }))
                                 .text_size(px(18. * scale))
-                                .border_color(rgb(p.accent))
                         }),
                 )
                 .when(
@@ -207,9 +206,7 @@ impl Launcher {
                     .rounded(px(8. * s))
                     .text_size(px(18. * s))
                     .when(ready, |play| {
-                        play.bg(rgb(p.play))
-                            .border_color(rgb(p.play_edge))
-                            .text_size(px(34. * s))
+                        play.text_size(px(34. * s))
                             .pt(px(3. * s))
                             .font_weight(FontWeight::BOLD)
                     }),
@@ -407,7 +404,7 @@ impl Launcher {
             ));
         match &self.integrity {
             Some(Integrity::Checking) => {
-                check = check.child(text("Checking local files…", 14., p.link))
+                check = check.child(text("Checking local files…", 14., p.accent))
             }
             Some(Integrity::Unavailable(reason)) => {
                 check = check.child(text(reason.clone(), 14., p.caution))
@@ -415,12 +412,12 @@ impl Launcher {
             Some(Integrity::Checked(result)) => {
                 let path = result.root.display().to_string();
                 check = check.child(
-                    text(path.clone(), 13., p.link)
+                    text(path.clone(), 13., p.accent)
                         .w_full()
                         .line_clamp(1)
                         .text_ellipsis()
                         .id("checked-installation")
-                        .tooltip(character::hint(self.cfg.theme, path, vec![])),
+                        .tooltip(character::hint(path, vec![])),
                 );
                 for (name, valid) in &result.files {
                     let (label, color) = if *valid {

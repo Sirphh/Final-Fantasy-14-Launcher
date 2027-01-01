@@ -70,7 +70,7 @@ Column {
         width: parent.width
         height: block.whole(88)
         density: block.density
-        flat: true
+        weight: Font.Bold
         size: 34
         topPadding: ready ? 4 : 1
     }

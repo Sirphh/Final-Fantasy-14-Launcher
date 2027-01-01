@@ -69,10 +69,10 @@ Item {
                         width: parent.width
                         height: 2 * App.hair + person.implicitHeight
                         radius: 6
-                        color: over.hovered ? App.theme.hover : current ? App.theme.selected : "transparent"
+                        color: over.hovered ? App.theme.hover : current ? App.selected : "transparent"
                         border.width: App.hair
                         border.pixelAligned: false
-                        border.color: Qt.alpha(App.theme.accent, current ? 0.78 : 0)
+                        border.color: Qt.alpha(App.accent, current ? 0.78 : 0)
                         HoverHandler { id: over }
                         PressButton {
                             id: person
@@ -109,7 +109,7 @@ Item {
                             contentItem: LabelText {
                                 text: star.primary ? "★" : "☆"
                                 size: 18
-                                color: star.hovered ? App.theme.focus : star.primary ? App.theme.accent : Qt.alpha(App.theme.muted, 0.52)
+                                color: star.hovered || star.primary ? App.accent : Qt.alpha(App.theme.muted, 0.52)
                             }
                             onClicked: if (!primary) App.send("content.primary", row.modelData.id)
                         }
@@ -121,7 +121,7 @@ Item {
             visible: !!text && !!list.directory.profile
             text: list.directory.loading ?? ""
             size: 12
-            color: App.theme.link
+            color: App.accent
         }
         TextLink {
             objectName: "removeCharacter"

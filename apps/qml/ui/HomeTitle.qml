@@ -1,20 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// The name of the expansion on the artwork. `factor` shrinks it in short windows.
+// The name of the picture, on top of it. `factor` shrinks it in short windows.
 Column {
     id: title
     property real factor: 1
     /// The room beside the launch block.
     property real room: 600
     readonly property real density: App.zoom * App.frame.scale
+    readonly property var picture: App.picture(App.shown)
     readonly property bool custom: App.shown === "Custom"
-    readonly property var text: ({
-        Dawntrail: ["Journey to Tural", "https://na.finalfantasyxiv.com/dawntrail/"],
-        Endwalker: ["Beyond the Final Days", "https://na.finalfantasyxiv.com/endwalker/"],
-        Shadowbringers: ["Become the Warrior of Darkness", "https://na.finalfantasyxiv.com/shadowbringers/"],
-        Custom: ["Explore Eorzea", "https://na.finalfantasyxiv.com/game_manual/"]
-    })[App.shown]
+    readonly property bool wordmark: picture.wordmark ?? false
 
     // Bright art needs a soft shadow under text, so spread faint copies around.
     component Shaded: Item {
@@ -22,7 +18,6 @@ Column {
         property alias text: label.text
         property alias size: label.size
         property alias line: label.line
-        property alias color: label.color
         implicitWidth: Math.min(natural.implicitWidth, title.room / title.factor)
         implicitHeight: label.implicitHeight
         // Qt 6.4 measures a wrapped text again when its width changes, which would go
@@ -52,7 +47,7 @@ Column {
                 Accessible.ignored: true
             }
         }
-        LabelText { id: label; width: parent.width; font.family: App.homeSerif; wrapMode: Text.Wrap }
+        LabelText { id: label; width: parent.width; font.family: App.homeSerif; color: "white"; wrapMode: Text.Wrap }
     }
 
     Zoomed {
@@ -61,7 +56,7 @@ Column {
         Column {
             // The wordmarks have transparent margins, so pull their neighbors in.
             Item {
-                visible: App.shown === "Dawntrail"
+                visible: title.wordmark
                 width: 380 - 26
                 height: 190 - 33.5 - 18.5
                 Image {
@@ -89,17 +84,15 @@ Column {
                 }
             }
             Shaded {
-                visible: !title.custom && App.shown !== "Dawntrail"
-                text: App.shown
+                visible: !title.custom && !title.wordmark
+                text: title.picture.title
                 size: 46
                 line: 58
-                color: "#ffebc2"
             }
             Shaded {
-                text: title.text[0]
+                text: title.picture.subtitle
                 size: 30
                 line: 40
-                color: "#f3f5fb"
             }
         }
     }
@@ -122,19 +115,21 @@ Column {
                 leftPadding: 25
                 rightPadding: 25
                 radius: 8
-                fill: "#bb141723"
-                hoverFill: "#303349"
-                edge: "#c7e5cda4"
+                fill: "#b30a0a0c"
+                hoverFill: App.palettes.colors.Dark.hover
+                edge: "#b3ffffff"
+                focusEdge: App.artAccent
                 contentItem: LabelText {
                     text: more.text
                     size: 16
-                    color: "#fff5e2"
+                    color: "white"
                     verticalAlignment: Text.AlignVCenter
                 }
-                onClicked: App.open(title.text[1])
+                onClicked: App.open(title.picture.url)
             }
-            Row {
+            Grid {
                 anchors.verticalCenter: parent.verticalCenter
+                columns: Math.max(1, Math.floor((title.room / controls.factor - more.width - parent.spacing) / (20 * controls.unit)))
                 Repeater {
                     model: App.slides
                     PressButton {
@@ -144,14 +139,15 @@ Column {
                         width: 20 * controls.unit
                         height: width
                         density: controls.density
-                        text: modelData === "Custom" ? "Custom artwork" : modelData
+                        text: App.picture(modelData).title
                         hint: text
                         hoverFill: "#33ffffff"
+                        focusEdge: App.artAccent
                         contentItem: Item {
                             Dot {
                                 anchors.centerIn: parent
                                 size: 9 * controls.unit
-                                color: dot.modelData === App.shown ? "white" : "#878990"
+                                color: dot.modelData === App.shown ? "white" : "#8b8d95"
                                 rim: Qt.alpha(App.scene, 0.35)
                                 rimWidth: 1 / title.density
                             }

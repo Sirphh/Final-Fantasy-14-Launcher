@@ -6,13 +6,13 @@ Rectangle {
     id: panel
     property int rows: 4
     readonly property var stories: App.content.stories.slice(0, rows)
-    readonly property color edge: Qt.alpha(App.theme.rule, 0.73)
+    readonly property color edge: App.theme.panelLine
     /// Window pixels for each of its own.
     property real density: App.zoom * App.frame.scale
     readonly property real hair: 1 / density
     implicitHeight: whole(App.frame.news(rows))
     radius: 8
-    color: Qt.alpha(Qt.tint(App.theme.canvas, Qt.alpha(App.theme.surface, 0.72)), 0.92)
+    color: App.theme.panel
     border.color: edge
     border.width: hair
     border.pixelAligned: false

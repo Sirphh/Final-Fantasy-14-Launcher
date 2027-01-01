@@ -18,9 +18,9 @@ Sheet {
     ContentPanel {
         title: "Integrity Check"
         SetupText { text: "Checks the executable and base archive headers plus the build marker. This read-only check cannot verify every file or repair the game." }
-        LabelText { visible: !!page.check.checking; text: "Checking local files…"; color: App.theme.link }
+        LabelText { visible: !!page.check.checking; text: "Checking local files…"; color: App.accent }
         SetupText { visible: !!text; text: page.check.error ?? ""; size: 14; color: App.theme.caution }
-        SetupText { visible: !!text; text: page.check.root ?? ""; color: App.theme.link; wrapMode: Text.WrapAnywhere }
+        SetupText { visible: !!text; text: page.check.root ?? ""; color: App.accent; wrapMode: Text.WrapAnywhere }
         Repeater {
             model: page.check.files ?? []
             RowLayout {
