@@ -1,6 +1,6 @@
 # Aethergate
 
-A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts Lodestone headlines, featured events and Play over full-window expansion artwork. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
+A native Linux and Windows front end for **FINAL FANTASY XIV**, written in Rust with [GPUI](https://gpui.rs/). Home puts Lodestone headlines, featured events and Play over full-window artwork, which also sets the accent color. Use the tabs across the top to read **News** and **Patch Notes**, check **Worlds**, browse **Character** profiles or open **Settings**.
 
 On Linux, one download contains two interfaces that share your settings and login. **Standard** is the default. **Qt** is an experimental alternative built with Qt Quick. [Switch between them](#standard-and-qt-interfaces) in Settings at any time.
 
@@ -112,7 +112,7 @@ To try the native layout drafts from the checkout, run `cargo run --locked -- --
 
 ### Home and news
 
-Use the dots beside **Learn More** to browse expansions and any custom image for this session. **Learn More** opens the official expansion site or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
+Use the dots beside **Learn More** to browse the pictures and any custom image for this session. **Learn More** opens the official page that goes with the picture, or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
 
 Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. It keeps their pictures there as well, up to 16 MiB, so they are not downloaded again at each start. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
 
@@ -172,10 +172,10 @@ install -Dm755 target/release/aethergate-qml ~/.local/bin/aethergate-qml
 
 ## Preferences & troubleshooting
 
-- Choose a theme under **Settings → Appearance**. Aethergate saves your choice and starts in Dark by default.
+- Choose Dark, Light or OLED Black under **Settings → Appearance**. Aethergate saves your choice and starts in Dark by default. Play, links and selected controls take their color from the artwork.
 - If everything looks too big, drag the **Interface size** bar under **Settings → Appearance** to any size from 100% down to 70%. Every page changes when you let go. With the keyboard, move to the bar and press the arrow keys. **Reset to default** goes back to 100%.
-- Under **Settings → Home artwork**, choose **Theme default** to match the active palette automatically, or pick a bundled expansion. The artwork fills Home and fades out behind the tabs of the other pages. Enable rotation to crossfade between the bundled images every 30 seconds. [Artwork sources and credits](docs/artwork.md)
-- Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
+- Under **Settings → Home artwork**, pick one of the seven built-in pictures. **Theme default** shows Dawntrail. The artwork fills Home and fades out behind the tabs of the other pages. Enable rotation to crossfade between the built-in pictures every 30 seconds. [Artwork sources and credits](docs/artwork.md)
+- Use **Browse…** under **Custom artwork** to choose a local PNG or JPEG. The image overrides the built-in artwork, brings its own accent color, pauses rotation, and works offline. Aethergate saves the file path, so keep the image there or use **Reset** to return to the built-in selection.
 - On Linux, settings save automatically to `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` (default `~/.config/ffxiv-native-launcher/config.toml`). Paths are local to this machine. Set `wine_command` or `steam_command` there to use a custom executable; values are executable names or absolute paths, **not shell command lines**. Settings contain no login fields. Invalid TOML is reported and is not silently replaced.
 - On Linux, without a selected prefix Aethergate respects `$WINEPREFIX`, otherwise `~/.wine`. If the installer succeeds but Play cannot find the launcher, choose the same prefix and browse to the installed **boot** executable, not `game/ffxiv_dx11.exe`. A blank or failing official launcher can be a Wine compatibility issue; check your runner, or use the optional native engine.
 - If Steam opens the wrong edition, verify the selected library entry and the linked Steam account. If the wrong engine opens, check **the game's own compatibility tool in Steam**. Choosing an engine here does not override that setting.

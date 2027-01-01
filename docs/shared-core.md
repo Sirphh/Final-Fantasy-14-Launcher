@@ -35,7 +35,7 @@ All paths below are relative to [the library source](../crates/aethergate-core/s
 
 | Module | Responsibility and public API |
 | --- | --- |
-| `config` | `LauncherConfig`, `Characters`, `Edition`, `SteamClient`, `Theme`, `ExpansionArtwork`, `config_path`. Reads legacy TOML and protects malformed files. |
+| `config` | `LauncherConfig`, `Characters`, `Edition`, `SteamClient`, `Theme`, `config_path`. Reads legacy TOML and protects malformed files. |
 | `interface` | `Interface` is the saved choice between the two programs and finds the installed ones. `entry_point`, `run_qt` and `reopen` [switch between them](#switching-interfaces). |
 | `command`, `launch` | `play_mode`, `build_command`, `CommandSpec`, `LaunchMode`, the per-window `Controller`, asynchronous Play preflight and process events. Includes platform-specific launch handling and the CLI's blocking `quick_launch`. |
 | `install`, `setup` | Steam library and compatibility tool inspection, Wine and native launcher detection, file checks, first-run policy, recommendations, companion setup, reviewed saves. |
@@ -44,7 +44,8 @@ All paths below are relative to [the library source](../crates/aethergate-core/s
 | `update` | `Updater`, `State`, `UpdateEvent`, package detection, stable releases, `UpdateAction`, SHA-256 verification, AppImage staging, replacement, backup, rollback and desktop repair. |
 | `report` | `LaunchReport::new` captures allowlisted metadata. Run `collect` on a worker and let the frontend copy the result. |
 | `bulletin`, `lodestone`, `worlds` | Validated news and promotional links, patch notes, world status and last-known state. `lodestone::character` handles public profile lookup, cache policy and incremental updates. |
-| `artwork`, private `files` | Size-limited custom image decoding, platform-specific safe reads and cache roots. The public pixel format is RGBA8. |
+| `artwork` | `Artwork::ALL` lists the built-in pictures in order. `details` has the title, link, focus, `Accent` and `Scrim` of each. `load_custom` decodes a size-limited custom image to RGBA8 and computes its accent. Each frontend draws the pictures, and blends the accent and the darkening while a slide changes. |
+| private `files` | Platform-specific safe reads and cache roots. |
 | private `http` | One HTTPS client for all public pages and pictures, on Linux and Windows. Interface tests use `stand_in` to answer in place of the network. |
 
 ## Operation and event ownership
@@ -56,12 +57,14 @@ The asynchronous operations use the `blocking` worker pool and `async-channel`. 
 ### Startup and settings
 
 1. Read `setup::startup()` and construct the updater on a worker before opening the window. This lets GPUI use the saved theme on the first frame. A missing file with no skip marker opens setup. After a skip, both `first_run` and `has_config` are false. Surface read or parse errors separately. Run `setup::remember_skip()` and `LauncherConfig::try_load_existing()` for explicit skip and reopen on workers too.
-2. Keep the original snapshot and edit a draft. Use `LauncherConfig::trial` and `set_trial` for the selected edition, and `setup::Engine::selected` and `apply` for engine choices. Run `setup::PathField::validate` off-thread. It returns optional decoded RGBA artwork. Use `set_in_draft` when browsing in setup so a newly selected Wine prefix triggers fresh boot detection. Ordinary settings use `set` and retain independent paths.
+2. Keep the original snapshot and edit a draft. Use `LauncherConfig::trial` and `set_trial` for the selected edition, and `setup::Engine::selected` and `apply` for engine choices. Run `setup::PathField::validate` off-thread. For artwork it returns the decoded pixels and the accent. Use `set_in_draft` when browsing in setup so a newly selected Wine prefix triggers fresh boot detection. Ordinary settings use `set` and retain independent paths.
 3. On Linux await `setup::Detection::scan_async`. Use `apply_recommendation`, `ready`, and `companion_request`. Rescan after changing installation paths. Present the source and destination for approval before running `setup::companion::Request::install` on a worker. Verification ends before sign-in. Windows uses `setup::detect_launcher`. For read-only file checks, await `install::check_installation` with an optional folder and reject results for an obsolete route.
 4. Await `setup::save(original, draft)` for **both** reviewed setup and ordinary preference edits. Use `None` for an absent file, including after skip. Even an existing empty file requires `Some(config)`. The core compares the known settings under lock and preserves unrelated TOML, including unfamiliar character fields. On conflict or failure keep the committed snapshot and surface the error. Reopen setup to review the latest file.
 5. Serialize edits in click order. [GPUI's settings adapter](../apps/gpui/src/settings.rs) builds each draft from the last successful save when the edit reaches the front of the queue. Apply artwork, character selection, navigation and cache removal only on success. Keep Play, setup reopen and window closure from racing outstanding writes. Refresh diagnostics on `route_changed` and notify the controller through `settings_saved`. A world pin alone keeps the launch error and fallback available.
 
 The location remains `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` or `~/.config/ffxiv-native-launcher/config.toml` on Linux and `%APPDATA%\ffxiv-native-launcher\config.toml` on Windows. No schema rewrite is necessary. Ordinary `LauncherConfig::save` serializes the complete known configuration. It protects the file against torn writes and invalid TOML, but a stale ordinary save can replace newer preferences. Use a checked snapshot for multiple writers. Keep future frontend-only appearance or geometry outside this file and preserve the legacy GPUI keys. `interface_size` is the size of the whole interface in percent. Both interfaces apply it, from `LauncherConfig::SMALLEST_SIZE` (70) to `FULL_SIZE` (100).
+
+One value that the core doesn't know makes the whole file unreadable. When you remove or rename a theme or picture, keep its name as a `serde` alias of what takes its place. The five themes removed after 1.0.1 load as `Dark`. The artwork `Shadowbringers` loads as `Crystarium` and `Endwalker` as `OldSharlayan`. Aethergate 1.0.1 and older can't read the names of the new pictures.
 
 ### Play and sessions
 

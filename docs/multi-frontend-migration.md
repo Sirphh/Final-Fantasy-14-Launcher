@@ -63,7 +63,7 @@ One `Backend` QObject owns a Rust `Model`, which holds the shared controller, up
 
 ### Compatibility with existing installations
 
-Existing installs need no settings conversion. `config_path()` resolves `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` or `~/.config/ffxiv-native-launcher/config.toml` on Linux and `%APPDATA%\ffxiv-native-launcher\config.toml` on Windows. Missing keys take their defaults. Preserve existing theme, expansion artwork, rotation, custom image, character, world, update and game window preferences. Caches retain the `ffxiv-native-launcher` directory under the platform cache root.
+Existing installs need no settings conversion. `config_path()` resolves `$XDG_CONFIG_HOME/ffxiv-native-launcher/config.toml` or `~/.config/ffxiv-native-launcher/config.toml` on Linux and `%APPDATA%\ffxiv-native-launcher\config.toml` on Windows. Missing keys take their defaults. Preserve existing theme, artwork, rotation, custom image, character, world, update and game window preferences. Caches retain the `ffxiv-native-launcher` directory under the platform cache root.
 
 | Route | Behavior to preserve |
 | --- | --- |
@@ -75,7 +75,7 @@ Existing installs need no settings conversion. `config_path()` resolves `$XDG_CO
 
 ## Shared backend API
 
-Declare `aethergate-core.workspace = true` in the frontend’s `[dependencies]`. Replace former `ffxiv_native_launcher::core` imports with `aethergate_core`. The crate root re-exports `LauncherConfig`, `Characters`, `Edition`, `SteamClient`, `Theme`, `ExpansionArtwork`, `config_path`, `CommandSpec`, `LaunchMode`, `play_mode`, `build_command`, `is_boot`, `is_setup` and `DownloadProgress`. Windows also exposes `WindowsChild`. The `config`, `command`, `files` and `progress` modules are private. See the [shared API guide](shared-core.md) for the detailed contracts.
+Declare `aethergate-core.workspace = true` in the frontend’s `[dependencies]`. Replace former `ffxiv_native_launcher::core` imports with `aethergate_core`. The crate root re-exports `LauncherConfig`, `Characters`, `Edition`, `SteamClient`, `Theme`, `Artwork`, `config_path`, `CommandSpec`, `LaunchMode`, `play_mode`, `build_command`, `is_boot`, `is_setup` and `DownloadProgress`. Windows also exposes `WindowsChild`. The `config`, `command`, `files` and `progress` modules are private. See the [shared API guide](shared-core.md) for the detailed contracts.
 
 ### Worker and event ownership
 
@@ -86,7 +86,7 @@ Run synchronous filesystem access, Flatpak probes, HTTP, process scans, child wa
 ### Startup, setup and settings
 
 1. On a worker, call [`setup::startup`](../crates/aethergate-core/src/setup.rs) and construct the frontend's updater before opening the window. This gives the first frame its saved theme. `Startup` returns `config`, `first_run` and `has_config`. A missing file opens setup unless `setup::remember_skip` wrote the `setup-skipped` marker. After a skip both flags are false. Report read and parse errors separately. Use `LauncherConfig::try_load_existing` when reopening setup and `try_load` when only defaults for a missing file are needed.
-2. Keep the original snapshot and a draft. Use `LauncherConfig::trial` and `set_trial` for independent edition choices, and `setup::Engine::selected` and `apply` for runtime selection. Validate chooser results with `setup::PathField::validate` on a worker. Reuse returned artwork pixels. `set_in_draft` clears a stale boot path when the wizard changes a Wine prefix. Ordinary `set` preserves separately selected paths.
+2. Keep the original snapshot and a draft. Use `LauncherConfig::trial` and `set_trial` for independent edition choices, and `setup::Engine::selected` and `apply` for runtime selection. Validate chooser results with `setup::PathField::validate` on a worker. Reuse the returned artwork and its accent. `set_in_draft` clears a stale boot path when the wizard changes a Wine prefix. Ordinary `set` preserves separately selected paths.
 3. On Linux await `setup::Detection::scan_async`. Use `apply_recommendation`, `WineInstallation::apply` and `ready`, rescanning after path changes. Show the source and target from `companion_request` for review before running `setup::companion::Request::install` on a worker. `replaces` means that a chosen folder updates an installed companion. Verification stops before sign-in. Windows uses `setup::detect_launcher`. For read-only diagnostics use `install::inspect` on a worker or await `install::check_installation` for the selected route or folder.
 4. Await `setup::save(original, draft)` for preferences and reviewed setup. Pass `None` only for a missing file, including after skip. Even an empty existing file needs `Some(config)`. Under `.config.lock` the [configuration writer](../crates/aethergate-core/src/config.rs) compares the known settings, rejects stale snapshots and malformed files, preserves unrelated comments and unknown fields including nested character keys, and publishes atomically. The lower-level `LauncherConfig::save` rewrites known settings without checking a prior snapshot. It can overwrite newer edits.
 5. Build each queued edit from the last successful save when it reaches the front. Run save-dependent actions such as changing artwork, navigating to a profile or deleting its cache only after success. On failure show the error, retain committed state and cancel any deferred close. Reopen setup to review a conflict. Hold Play, setup reopen and window closure while writes are pending. Use `route_changed` to refresh installation diagnostics and `Controller::settings_saved` to invalidate stale retries. A world pin alone leaves launch errors and fallback available.
@@ -115,7 +115,8 @@ Keep credentials, OTPs, raw upstream responses and command arguments out of sett
 | `bulletin::Feed` | Pair `begin` and `finish` around worker-side `bulletin::fetch(offline)`. Use `Story::category_label`. Request `lodestone::thumbnails` only for a returned fresh batch and check `is_current` before display. A failed refresh retains prior headlines and leaves Play available. |
 | `lodestone` and `worlds::WorldFeed` | `promotions` provides featured items and patch notes. Use `refresh_due`, `begin`, `lodestone::worlds` and `finish` for refreshes, `status` for last-known availability and `canonical_name` for world lookup. |
 | `lodestone::character::Service` | Start `run` or `run_with_images` on a worker and drain incremental `Update` messages concurrently through a bounded queue. Use `Characters` for selection, primary and removal. Call `forget` only after a successful removal save. |
-| `artwork::load_custom` and `Promotions::map_art` | Core validates and decodes size-limited images to RGBA8. Convert pixels on a worker. GPUI converts to BGRA textures. Qt Quick converts to `QImage` handles. Each frontend owns backdrop rotation and layout. |
+| `Artwork::ALL` and `details` | The built-in pictures in the order of the slides, each with its title, link, focus, accent and darkening. |
+| `artwork::load_custom` and `Promotions::map_art` | Core validates and decodes size-limited images to RGBA8. `load_custom` also computes the accent. Convert pixels on a worker. GPUI converts to BGRA textures. Qt Quick converts to `QImage` handles. Each frontend owns backdrop rotation and layout. |
 
 ### Launcher updates and progress
 

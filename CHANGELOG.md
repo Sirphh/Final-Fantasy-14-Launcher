@@ -2,6 +2,23 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [Unreleased]
+
+### Added
+
+- Home has seven pictures: Dawntrail, the Crystarium, Pictomancer, Coerthas, Old Sharlayan, Mare Lamentorum and Kugane. The dots, the rotation and **Settings → Home artwork** cover all of them.
+- The accent color follows the picture on screen, on every page. Play, links, the active tab, selected options and the keyboard focus use it. A custom picture brings its own.
+
+### Changed
+
+- The Dark theme is a neutral dark gray instead of blue, and Play is a flat button in the accent color.
+- **Theme default** shows Dawntrail in every theme, and themes no longer tint the artwork.
+
+### Removed
+
+- The themes Deep Blue, Emerald Green, Vibrant Orange, Amethyst and Crimson. If you use one of them, Aethergate opens in Dark.
+- The Endwalker and Shadowbringers key art. If you chose one of them, you see Old Sharlayan or the Crystarium instead.
+
 ## [1.0.1] - 2027-01-01
 
 Aethergate 1.0.1 is smaller, uses less memory and fixes security and reliability problems. Your settings carry over.

@@ -146,12 +146,13 @@ start the game at a time, and checked saves detect settings conflicts. See
 | Play and setup | The shared controller handles launch preflight, Steam retry, external fallback, child events, process observation, session timing and close or minimize policy. Setup uses the shared detection, recommendation, installer and file-check APIs. The four-file spot check is read-only. |
 | Sign-in and patches | The [Linux companion](../../docs/integrated-sign-in.md) owns login, keyring access, patching and downloads. QML presents account and OTP prompts, cancellation, stage, rate, bytes remaining and ETA, and asks before [signing out](../../docs/integrated-sign-in.md#saved-login). External routes handle their own login and patch UI. |
 | Activity | The in-memory log keeps up to 100 fixed session and operation labels. Copy launch report uses the core's allowlisted diagnostics. Neither action uploads data. |
-| Home and public content | Existing artwork and eight themes are bundled. The core decodes custom pictures and public images. Qt receives local image handles. News, patch notes, worlds, pins and character profiles use the shared services and caches. |
+| Home and public content | The seven pictures and three themes of the standard interface are bundled. The accent color follows the picture on screen. The core decodes custom pictures, computes their accent and decodes public images. Qt receives local image handles. News, patch notes, worlds, pins and character profiles use the shared services and caches. |
 | Updates | The shared updater checks at startup when enabled and on request. It exposes release notes and package actions. AppImage replacement requires a verified download and explicit confirmation. An update [replaces both interfaces](../../docs/packaging.md#updater-contract). |
 
 The [CXX-Qt bridge](src/bridge.rs) publishes five read-only, independently
-notified JSON sections on one QObject. QML sends actions and local URLs
-through invokable methods. A separate submission method passes transient
+notified JSON sections on one QObject. The list of built-in pictures comes from
+an invokable method, because it never changes. QML sends actions and local URLs
+through invokable methods too. A separate submission method passes transient
 credentials into zeroizing Rust buffers. They are never part of the published
 state, history, settings, command line or report. The fields clear on submission
 and dismissal. Qt does not guarantee erasure of every temporary string.
