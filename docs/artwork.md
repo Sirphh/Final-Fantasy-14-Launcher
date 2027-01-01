@@ -13,7 +13,7 @@ Aethergate bundles the following Square Enix images for noncommercial community 
 | `assets/artwork/coerthas.jpg` | Coerthas from Heavensward. © SQUARE ENIX <!-- TODO: source link --> |
 | `assets/artwork/sharlayan.jpg` | Old Sharlayan from Endwalker. © SQUARE ENIX <!-- TODO: source link --> |
 | `assets/artwork/mare-lamentorum.jpg` | Mare Lamentorum from Endwalker. © SQUARE ENIX <!-- TODO: source link --> |
-| `assets/artwork/kugane.jpg` | Kugane from Stormblood. © SQUARE ENIX <!-- TODO: source link --> |
+| `assets/artwork/kugane.jpg` | Kugane from Stormblood. [Official promotional site](https://na.finalfantasyxiv.com/stormblood/media/) · [1920 × 1080 original](https://lds-img.finalfantasyxiv.com/promo/h/Y/7E8WRrid62CxllL8etWnrOfBNY.jpg) |
 
 Files with a link to their original retain its image data. Home frames each scene to fit the window and shows the copyright credit in the bottom right corner. The other tabs show the top of the same scene behind their header. The launcher decodes the selected background on a worker thread and retains it for reuse. All of them are available offline. Online, the launcher can replace the two promotional tiles with current event links and images from the [Lodestone](https://na.finalfantasyxiv.com/lodestone/).
 

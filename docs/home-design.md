@@ -95,7 +95,7 @@ The slide dots, the rotation and the choices in Settings follow this order. A cu
 | `coerthas.jpg` | Coerthas | Heavensward | `/heavensward/` | 0.5, 0.3 | `#7AB6E1` | `#2671A7` |
 | `sharlayan.jpg` | Old Sharlayan | Endwalker | `/endwalker/` | 0.5, 0.45 | `#E8C573` | `#886616` |
 | `mare-lamentorum.jpg` | Mare Lamentorum | Endwalker | `/endwalker/` | 0.6, 0.35 | `#A473E8` | `#8847E1` |
-| `kugane.jpg` | Kugane | Stormblood | `/stormblood/` | 0.5, 0.3 | `#F0B46A` | `#9D5E10` |
+| `kugane.jpg` | Kugane | Stormblood | `/stormblood/` | 0.59, 0.3 | `#F0B46A` | `#9D5E10` |
 | Custom | The game logo | Explore Eorzea | Play Guide | 0.5, 0.5. Portrait: 0.5, 0.15 | Computed | Computed |
 
 - **Learn More** opens these pages on `https://na.finalfantasyxiv.com`.

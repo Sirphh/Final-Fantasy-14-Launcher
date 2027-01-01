@@ -167,7 +167,7 @@ pictures! {
         title: "Kugane",
         subtitle: "Stormblood",
         page: "/stormblood/",
-        focus: (0.5, 0.3),
+        focus: (0.59, 0.3),
         accent: (0xf0b46a, 0x9d5e10),
     }
 }
