@@ -2,6 +2,42 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [1.0.1] - 2027-01-01
+
+Aethergate 1.0.1 is smaller, uses less memory and fixes security and reliability problems. Your settings carry over.
+
+**If you use integrated sign-in on Linux:** some fixes are in the companion, which Aethergate doesn't include. Build it again from this version and choose its publish folder in the setup wizard. Your current companion keeps working without them.
+
+### Added
+
+- **Cancel** stops a game update. A patch that is already being installed finishes first. This needs a new companion.
+- **Cancel download** stops a launcher update, and an interrupted download continues where it stopped.
+- A dot next to **Settings** in the standard interface shows that a new version is waiting.
+
+### Changed
+
+- The AppImage is about 41 MB instead of 56 MB, and the DEB and RPM are about 40% smaller.
+- Aethergate uses less memory, and downloads about 0.3 MB instead of 2.9 MB at most starts.
+- News no longer needs `curl` on Linux.
+
+### Fixed
+
+- Slow launcher downloads no longer fail after 15 minutes.
+- The standard interface opens on systems without its usual fonts.
+- A new companion exits after a game update, and updates recover after a full disk.
+- A failed refresh no longer empties events and patch notes.
+- Saving settings keeps a link to a file in another folder.
+- The Qt interface checks a chosen program before saving it, and matches the standard interface in more places.
+
+### Security
+
+- The Qt interface accepts a chosen file only from the desktop portal. Before, another program could have answered in its place.
+- Signing out removes the password from every place where XIVLauncher.Core keeps it. This needs a new companion.
+- A new companion no longer shows the secret of its downloader to other local users.
+- Folders that the launcher creates are private to you.
+
+**Full changelog:** [v1.0.0...v1.0.1](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v1.0.0...v1.0.1)
+
 ## [1.0.0] - 2026-12-31
 
 Aethergate 1.0.0 has a new look, an adjustable interface size and a way to sign out. On Linux it also comes with a second, experimental interface built with Qt. Your settings carry over, and Aethergate opens in the standard interface until you choose the other one.
