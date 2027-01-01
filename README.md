@@ -112,9 +112,11 @@ To try the native layout drafts from the checkout, run `cargo run --locked -- --
 
 ### Home and news
 
-Use the dots beside **Learn More** to browse the pictures and any custom image for this session. **Learn More** opens the official page that goes with the picture, or the Play Guide. **View All** opens **News**. Select a headline, event or patch note to open its original page.
+Use the dots beside **Learn More** to browse the pictures and any custom image for this session. **Learn More** opens the official page that goes with the picture, or the Play Guide. **View All** opens **News**. Select a headline or event to open its original page.
 
-Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. It keeps their pictures there as well, up to 16 MiB, so they are not downloaded again at each start. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
+**Patch Notes** opens the notes in place: select a patch, then a section. Headlines about a listed patch open there too, and **Open on the Lodestone** shows the original page.
+
+Aethergate saves the latest successful headline and patch archive responses under `$XDG_CACHE_HOME/ffxiv-native-launcher/news` (default `~/.cache/ffxiv-native-launcher/news`). Offline mode and failed refreshes show saved entries when available. Patch notes that you have opened are saved too, until their patch is no longer listed. It keeps their pictures there as well, up to 16 MiB, so they are not downloaded again at each start. Bundled promotions fill in when seasonal artwork is unavailable. Play remains available if the public feed fails.
 
 ### Lodestone character profiles
 

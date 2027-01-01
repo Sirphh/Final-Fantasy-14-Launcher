@@ -1,6 +1,6 @@
 # Home screen design
 
-Sizes and colors of the Home screen, which are the same in both interfaces. The header is the same on every page. The last two sections cover what the other pages do with the artwork, and the News and Settings pages.
+Sizes and colors of the Home screen, which are the same in both interfaces. The header is the same on every page. The last two sections cover what the other pages do with the artwork, and the News, Patch Notes and Settings pages.
 
 | | GPUI, in `apps/gpui/src` | Qt, in `apps/qml/ui` |
 | --- | --- | --- |
@@ -270,9 +270,9 @@ Every page has Home's header, in the same place and at the same scale, so nothin
 | Darkening from the left | x 134 to 1070 | same |
 | Fade into the page | y 29 to 400 | y 144 to 164 |
 
-## News and Settings pages
+## News, Patch Notes and Settings pages
 
-Both pages sit in the middle of the space beside the Play panel. They follow the interface size but not Home's scale. Cards are `#18181B` with a `#323234` border and corners 8.
+These pages sit in the middle of the space beside the Play panel. They follow the interface size but not Home's scale. Cards are `#18181B` with a `#323234` border and corners 8.
 
 | | News | Settings |
 | --- | --- | --- |
@@ -288,6 +288,15 @@ Both pages sit in the middle of the space beside the Play panel. They follow the
 - The other stories follow in the same grid under "Notices", without a picture.
 - The text of a card is the category and the date in one row, then the full title 8 below, 14 px with a line height of 20. Break titles between words only. Hover fills the card with `#2C2C31`.
 - World status shows up to four data centers side by side, each at least 210 wide.
+
+### Patch Notes
+
+- One card, up to 960 wide. Patches are rows 44 high between lines, sections inside a patch are rows 36 high in `#232327` with 6 between them. A sign at the end of a row points right, or down while it is open. An open row has the color of selected controls.
+- Notes shorter than 8000 letters open with every section. In longer ones the player opens the sections.
+- A section names the part that it belongs to after its title, 12 px in `#BCBCC2`. Its text is indented by 18 on both sides, and each list by another 18.
+- Text is 13 with a line height of 20, remarks are 12 in `#BCBCC2`, changes semibold 15 and smaller titles semibold 13.
+- Pictures are up to 530 wide. A 530 × 298 box in `#232327` keeps their place while they load.
+- Tables show 20 rows and a button for the rest.
 
 ### Settings cards
 

@@ -91,6 +91,7 @@ struct Launcher {
     promotions: lodestone::Promotions<Arc<RenderImage>>,
     events: Vec<artwork::Event>,
     promotions_loading: bool,
+    notes: lodestone::notes::Reader<artwork::Picture>,
     feature: usize,
     feature_revision: usize,
     feature_changed: Instant,
@@ -236,6 +237,7 @@ impl Launcher {
             promotions: lodestone::Promotions::default(),
             events: vec![],
             promotions_loading: false,
+            notes: Default::default(),
             feature: 0,
             feature_revision: 0,
             feature_changed: Instant::now(),
@@ -347,6 +349,7 @@ impl Launcher {
             return;
         }
         self.promotions_loading = true;
+        self.notes.forget_closed();
         let offline = self.offline;
         cx.notify();
         let job = unblock(move || {

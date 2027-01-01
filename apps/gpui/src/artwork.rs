@@ -54,7 +54,13 @@ impl Picture {
     }
 
     fn width(&self) -> f32 {
-        self.0[0].size(0).width.0 as f32
+        self.size().0
+    }
+
+    /// The width and height of the picture itself.
+    pub fn size(&self) -> (f32, f32) {
+        let size = self.0[0].size(0);
+        (size.width.0 as f32, size.height.0 as f32)
     }
 }
 

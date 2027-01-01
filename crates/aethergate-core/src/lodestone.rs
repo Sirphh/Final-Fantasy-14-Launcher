@@ -13,6 +13,7 @@ use crate::{
 
 mod cache;
 pub mod character;
+pub mod notes;
 
 use cache::{Cache, IMAGE_AGE, IMAGE_LIMIT, image_key};
 
@@ -469,6 +470,9 @@ pub fn promotions(offline: bool) -> Promotions {
             .collect()
     });
     Cache::new(PICTURES).prune(PICTURES_LIMIT);
+    if !cached && !archive.notes.is_empty() {
+        notes::forget_all_but(&archive.notes);
+    }
     Promotions {
         features,
         patches: archive.notes,

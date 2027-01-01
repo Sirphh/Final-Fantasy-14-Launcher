@@ -413,7 +413,8 @@ impl Drop for Bus {
 
 const PATCH_NOTES: &str = r#"<ul><li class="major_patch"><a href="/lodestone/topics/detail/0000000000000000000000000000000000000000/">Patch 7.5 Notes</a></li></ul>"#;
 
-/// Answers for public requests: headlines and, except for Steam, the World status. Steam's
+/// Answers for public requests: headlines and, except for Steam, the World status and
+/// patch notes, of which one picture is missing. Steam's
 /// first request for headlines fails, and so does every other request.
 fn public_services(steam: bool) {
     let fails = AtomicBool::new(steam);
@@ -429,6 +430,12 @@ fn public_services(steam: bool) {
             }
         } else if !steam && url.ends_with("/lodestone/worldstatus/") {
             include_bytes!("../tests/worlds.html")
+        } else if !steam && url.contains("/lodestone/topics/detail/") {
+            include_bytes!(
+                "../../../crates/aethergate-core/tests/fixtures/lodestone/patch_notes.html"
+            )
+        } else if !steam && url.contains("/t/0000_0.png") {
+            include_bytes!("../../../assets/crystal.png")
         } else {
             return None;
         };

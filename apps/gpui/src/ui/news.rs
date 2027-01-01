@@ -194,7 +194,7 @@ impl Launcher {
                         story.title.clone(),
                         vec![story.date.clone()],
                     ))
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                    .on_click(cx.listener(move |s, _, _, cx| s.read(&url, cx))),
             );
         }
         card
@@ -226,7 +226,7 @@ impl Launcher {
                         || self.loading_thumbnails && story.category == "Topics"
                 });
         let split = !topics.is_empty() && !notices.is_empty();
-        let grid = |stories: Vec<(usize, &Story)>, banner: bool, cx: &App| {
+        let grid = |stories: Vec<(usize, &Story)>, banner: bool, cx: &mut Context<Self>| {
             let cards = stories
                 .into_iter()
                 .map(|(index, story)| self.story_card(index, story, card, banner, p, cx));
@@ -285,7 +285,7 @@ impl Launcher {
         width: f32,
         banner: bool,
         p: &Palette,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let url = story.url.clone();
         let date = Date::parse(&story.date).map(Date::long).unwrap_or_default();
@@ -345,56 +345,7 @@ impl Launcher {
                             .whitespace_nowrap(),
                     ),
             )
-            .on_click(move |_, _, cx| cx.open_url(&url))
-    }
-
-    pub(super) fn patch_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let notes = &self.promotions.patches;
-        let status = if self.promotions_loading {
-            "Loading patch notes…"
-        } else if self.offline && notes.is_empty() {
-            "Offline · No saved patch notes."
-        } else if notes.is_empty() {
-            "The Lodestone patch archive is unavailable."
-        } else if self.offline {
-            "Offline · Saved patch notes"
-        } else if self.promotions.cached {
-            "Refresh failed · Saved patch notes"
-        } else {
-            "Latest patch series on the Lodestone"
-        };
-        p.card()
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_wrap()
-                    .child(
-                        text("Patch Notes", 22., p.ink)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .mr_auto(),
-                    )
-                    .when(!self.offline && !self.promotions_loading, |row| {
-                        row.child(
-                            p.button("reload-patches", "Refresh")
-                                .on_click(cx.listener(|s, _, _, cx| s.refresh_promotions(cx))),
-                        )
-                    })
-                    .child(p.link("patch-archive", "Full archive ↗", PATCHES)),
-            )
-            .child(text(status, 13., p.muted))
-            .children(notes.iter().enumerate().map(|(i, note)| {
-                div().child(p.line()).child(
-                    p.link(
-                        ("notes", i),
-                        format!("{}   ↗", note.title),
-                        note.url.clone(),
-                    )
-                    .mt_2()
-                    .text_size(px(15.)),
-                )
-            }))
+            .on_click(cx.listener(move |s, _, _, cx| s.read(&url, cx)))
     }
 
     /// Home's two tiles: current events, then permanent features.

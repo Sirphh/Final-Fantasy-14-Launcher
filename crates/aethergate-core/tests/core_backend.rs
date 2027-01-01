@@ -1,6 +1,14 @@
 #[cfg(unix)]
 use aethergate_core::SteamClient;
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    path::Path,
+    process::Command,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 #[cfg(unix)]
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
@@ -51,6 +59,48 @@ fn isolated_with(name: &str, variables: &[(&str, &str)], scenario: impl FnOnce(&
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// Notes that were read once open offline, until their patch is no longer listed.
+#[test]
+fn patch_notes_are_saved() {
+    use aethergate_core::lodestone;
+    isolated("patch_notes_are_saved", |_| {
+        static ANSWERS: AtomicBool = AtomicBool::new(true);
+        const ID: &str = "0000000000000000000000000000000000000000";
+        static LISTED: Mutex<&str> = Mutex::new(ID);
+        let detail = "https://na.finalfantasyxiv.com/lodestone/topics/detail/";
+        aethergate_core::stand_in(move |url| {
+            if !ANSWERS.load(Ordering::Relaxed) {
+                return None;
+            }
+            if url == lodestone::PATCHES {
+                let id = LISTED.lock().unwrap();
+                let link = format!("<a href='/lodestone/topics/detail/{id}/'>Patch 7.5 Notes</a>");
+                return Some(format!("<li class='major_patch'>{link}</li>").into_bytes());
+            }
+            url.starts_with(detail)
+                .then(|| include_bytes!("fixtures/lodestone/patch_notes.html").to_vec())
+        });
+        let listed = lodestone::promotions(false).patches;
+        let url = &listed[0].url;
+        let load = |offline| {
+            let result = lodestone::notes::load(url, offline);
+            result.map(|(notes, saved)| (notes.sections.len(), saved))
+        };
+        assert!(load(true).is_err());
+        assert_eq!(load(false), Ok((4, false)));
+        assert_eq!(load(true), Ok((4, true)));
+        ANSWERS.store(false, Ordering::Relaxed);
+        assert_eq!(load(false), Ok((4, true)));
+        // A failed refresh forgets nothing.
+        assert!(lodestone::promotions(false).cached);
+        assert_eq!(load(true), Ok((4, true)));
+        ANSWERS.store(true, Ordering::Relaxed);
+        *LISTED.lock().unwrap() = "1111111111111111111111111111111111111111";
+        assert!(!lodestone::promotions(false).cached);
+        assert!(load(true).is_err());
+    });
 }
 
 #[cfg(unix)]

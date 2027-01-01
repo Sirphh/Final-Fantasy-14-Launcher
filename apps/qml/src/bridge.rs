@@ -25,6 +25,8 @@ pub mod ffi {
         #[qproperty(QString, state, READ, NOTIFY)]
         #[qproperty(QString, settings, READ, NOTIFY)]
         #[qproperty(QString, content, READ, NOTIFY)]
+        #[qproperty(QString, notes, READ, NOTIFY)]
+        #[qproperty(QString, reading, READ, NOTIFY)]
         #[qproperty(QString, setup, READ, NOTIFY)]
         #[qproperty(QString, updates, READ, NOTIFY)]
         type Backend = super::BackendRust;
@@ -82,6 +84,8 @@ pub struct BackendRust {
     state: QString,
     settings: QString,
     content: QString,
+    notes: QString,
+    reading: QString,
     setup: QString,
     updates: QString,
     pending: bool,
@@ -186,6 +190,12 @@ impl ffi::Backend {
         let content = model
             .take_content_view()
             .is_some_and(|view| replace(&mut state.content, view));
+        let notes = model
+            .take_notes_view()
+            .is_some_and(|view| replace(&mut state.notes, view));
+        let reading = model
+            .take_reading_view()
+            .is_some_and(|view| replace(&mut state.reading, view));
         let setup = replace(&mut state.setup, model.setup_view());
         let updates = replace(&mut state.updates, model.update_view());
         let changed = replace(&mut state.state, model.state_view());
@@ -194,6 +204,12 @@ impl ffi::Backend {
         }
         if content {
             self.as_mut().content_changed();
+        }
+        if notes {
+            self.as_mut().notes_changed();
+        }
+        if reading {
+            self.as_mut().reading_changed();
         }
         if setup {
             self.as_mut().setup_changed();

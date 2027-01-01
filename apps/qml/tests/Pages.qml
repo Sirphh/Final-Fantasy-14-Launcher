@@ -21,12 +21,13 @@ Main {
     readonly property var texts: ({
         Home: ["Learn More", "News", "Newest topic", "Crossroads", "Pictomancer", "Play", "Manage Game", "Test Profile"],
         News: ["News & Topics", "Newest topic", "Second notice", "Aether", "All worlds ›"],
-        Patches: ["Patch 7.5 Notes", "Full archive ↗"],
+        Patches: ["Patch 7.5 Notes", "Full archive ↗", "They have two parts.", "Quests", "Requires Dawntrail", "The Goblet",
+            "Level 100 · Solution Nine", "This picture is unavailable.", "Read more ↗", "Fixture Sword 20", "Show all 24 rows"],
         Worlds: ["Adamantoise", "Partial maintenance", "Gilgamesh", "Unpin"],
         Character: ["Test Profile", "Job Levels", "Sage", "Equipment", "5 pts", "Nameday"],
         Settings: ["General", "Interface size", "Home artwork", "Play options", "Aethergate updates"],
         GameSettings: ["Play options", "Windows edition"],
-        Manage: ["Installation", "Integrity Check", "Patch 7.5 Notes ↗"],
+        Manage: ["Installation", "Integrity Check", "Patch 7.5 Notes ›"],
         Activity: ["Activity"]
     })
     Geometry { id: probe; width: 1280; height: 800; zoom: 1; light: false }
@@ -76,6 +77,7 @@ Main {
                     Qt.exit(3)
                     return
                 }
+                App.read(App.content.patches[0].url)
             } else {
                 const { size, width, height, page } = win.stops[win.stop]
                 if (App.cfg.interfaceSize !== size) {
@@ -100,7 +102,7 @@ Main {
                     win.capture("page")
                     if (++win.failures > 5) { Qt.exit(4); return }
                 }
-                if (page === "Character" || page === "Home") win.capture(page + "-" + width + "-" + size)
+                if (page === "Character" || page === "Home" || page === "Patches") win.capture(page + "-" + width + "-" + size)
             }
             win.settled = 0
             if (++win.stop < win.stops.length) return

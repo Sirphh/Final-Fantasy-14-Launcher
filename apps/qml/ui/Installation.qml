@@ -35,7 +35,7 @@ ContentPanel {
     Cap { visible: !!card.patch; text: App.content.patchesSaved ? "CACHED PATCH NOTES" : "LATEST PUBLISHED PATCH" }
     TextLink {
         Layout.maximumWidth: parent.width
-        text: (card.patch?.title ?? "Patch notes") + " ↗"
-        url: card.patch?.url ?? App.content.archiveUrl
+        text: card.patch ? card.patch.title + " ›" : "Patch notes ↗"
+        onClicked: App.read(card.patch?.url ?? App.content.archiveUrl)
     }
 }

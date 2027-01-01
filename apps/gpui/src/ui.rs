@@ -14,6 +14,7 @@ mod header;
 mod home;
 mod launch;
 mod news;
+mod patches;
 mod settings;
 #[cfg_attr(windows, path = "ui/setup_windows.rs")]
 mod setup;
@@ -884,11 +885,15 @@ impl Launcher {
             } else {
                 "LATEST PUBLISHED PATCH"
             }))
-            .child(palette.link(
-                "latest-patch",
-                format!("{} ↗", patch.title),
-                patch.url.clone(),
-            ))
+            .child({
+                let url = patch.url.clone();
+                palette
+                    .control("latest-patch")
+                    .px_1()
+                    .py_1()
+                    .child(text(format!("{} ›", patch.title), 13., palette.accent))
+                    .on_click(cx.listener(move |s, _, _, cx| s.read(&url, cx)))
+            })
         } else {
             body.child(palette.link("patch-archive", "Patch notes ↗", PATCHES))
         }

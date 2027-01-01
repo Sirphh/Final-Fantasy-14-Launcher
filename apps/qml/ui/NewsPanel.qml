@@ -116,7 +116,7 @@ Rectangle {
                         muted: true
                     }
                 }
-                onClicked: App.open(modelData.url)
+                onClicked: App.read(modelData.url)
             }
         }
     }

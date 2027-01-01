@@ -41,7 +41,7 @@ Main {
         running: true
         repeat: true
         onTriggered: {
-            if (++win.elapsed > 190) {
+            if (++win.elapsed > 210) {
                 console.error("Timed out at control", win.step, App.message)
                 Qt.exit(2)
                 return
@@ -197,32 +197,55 @@ Main {
                 break
             case 28:
                 if (App.cfg.pinnedWorld || win.button("Unpin")) return
-                App.go("Home")
+                App.go("Patches")
                 break
             case 29:
+                if (!win.button("Patch 7.5 Notes")) return
+                if (win.button("Quests")) { Qt.exit(13); return }
+                win.button("Patch 7.5 Notes").clicked()
+                break
+            case 30:
+                if (!win.button("Show all 24 rows")) return
+                win.button("Show all 24 rows").clicked()
+                break
+            case 31:
+                if (!win.shows("Fixture Sword 24") || win.button("Show all 24 rows")) return
+                win.button("Quests").clicked()
+                break
+            case 32:
+                // Only this section closes.
+                if (win.shows("The Goblet")) return
+                if (!win.shows("Fixture Sword 24")) { Qt.exit(14); return }
+                win.button("Patch 7.5 Notes").clicked()
+                break
+            case 33:
+                if (win.button("Quests")) return
+                App.go("Home")
+                break
+            case 34:
                 if (!win.find("slideOldSharlayan")) return
                 if (win.find("pinnedWorld")) { Qt.exit(6); return }
                 win.find("slideOldSharlayan").clicked()
                 break
-            case 30:
+            case 35:
                 // The accent changes over with the picture.
                 if (App.shown !== "OldSharlayan" || !win.shows("Endwalker") || App.change < 1) return
                 if (!Qt.colorEqual(App.accent, "#e8c573")) { Qt.exit(12); return }
                 win.find("maximize").clicked()
                 break
-            case 31:
+            case 36:
                 if (win.visibility !== Window.Maximized) return
                 win.find("maximize").clicked()
                 break
-            case 32:
+            case 37:
                 if (win.visibility !== Window.Windowed) return
                 win.find("minimize").clicked()
                 break
-            case 33:
+            case 38:
                 if (win.visibility !== Window.Minimized) return
                 win.restore()
                 break
-            case 34:
+            case 39:
                 if (win.visibility !== Window.Windowed) return
                 console.info("scenario passed")
                 win.find("close").clicked()

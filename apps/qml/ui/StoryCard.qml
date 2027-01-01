@@ -63,5 +63,5 @@ PressButton {
             }
         }
     }
-    onClicked: App.open(modelData.url)
+    onClicked: App.read(modelData.url)
 }

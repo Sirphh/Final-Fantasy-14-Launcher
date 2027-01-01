@@ -267,6 +267,7 @@ impl Model {
             "signOut" => self.sign_out(),
             _ if action.starts_with("setup.") => self.setup_command(action, value),
             _ if action.starts_with("content.") => self.content_command(action, value),
+            _ if action.starts_with("notes.") => self.notes_command(action, value),
             _ if action.starts_with("update.") => self.update_command(action),
             "play" | "fallback" | "steam" | "cancel" | "installer" | "companion" => {
                 self.launch_command(action)

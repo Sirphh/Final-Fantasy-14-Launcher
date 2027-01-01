@@ -195,12 +195,13 @@ impl Launcher {
             Page::News => news::WIDTH,
             Page::Settings | Page::GameSettings => settings,
             Page::Manage => settings::COLUMN,
+            Page::Patches => patches::WIDTH,
             _ => l.content,
         };
         let width = l.content.min(limit);
         let page = match self.page {
             Page::News => self.news_page(width, p, cx),
-            Page::Patches => self.patch_page(p, cx),
+            Page::Patches => self.patch_page(width, p, cx),
             Page::Manage => self.manage_game(p, cx),
             Page::GameSettings => self.game_options(!split, p, cx),
             Page::Worlds => self.worlds_page(width, p, cx),

@@ -7,6 +7,9 @@ QtObject {
     readonly property var state: JSON.parse(Backend.state)
     readonly property var cfg: JSON.parse(Backend.settings)
     readonly property var content: JSON.parse(Backend.content)
+    // What the patch notes say, and what the player has open of them, by their address.
+    readonly property var notes: JSON.parse(Backend.notes)
+    readonly property var reading: JSON.parse(Backend.reading)
     readonly property var setup: JSON.parse(Backend.setup)
     readonly property var updates: JSON.parse(Backend.updates)
     readonly property bool linux: state.linux
@@ -125,6 +128,15 @@ QtObject {
     }
     function open(url) {
         Qt.openUrlExternally(url)
+    }
+    /// Open an article. Patch notes open in the launcher.
+    function read(url) {
+        if (content.patches.some(patch => patch.url === url)) {
+            go("Patches")
+            send("notes.read", url)
+        } else {
+            open(url)
+        }
     }
     function bytes(n) {
         const units = ["B", "KiB", "MiB", "GiB", "TiB"]

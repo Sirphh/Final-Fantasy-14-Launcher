@@ -45,6 +45,8 @@ Module {
         Property { name: "state"; type: "QString"; isReadonly: true }
         Property { name: "settings"; type: "QString"; isReadonly: true }
         Property { name: "content"; type: "QString"; isReadonly: true }
+        Property { name: "notes"; type: "QString"; isReadonly: true }
+        Property { name: "reading"; type: "QString"; isReadonly: true }
         Property { name: "setup"; type: "QString"; isReadonly: true }
         Property { name: "updates"; type: "QString"; isReadonly: true }
         Method { name: "pictures"; type: "QString" }

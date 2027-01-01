@@ -93,6 +93,7 @@ impl Ui {
         panic!("waited in vain until {what}");
     }
 
+    /// Where a control is, or was when it last showed.
     fn find(&mut self, control: &'static str) -> Option<Point<Pixels>> {
         self.cx.debug_bounds(control).map(|bounds| bounds.center())
     }
@@ -312,6 +313,102 @@ fn the_accent_follows_the_picture() {
     });
 }
 
+#[test]
+fn patch_notes_open_in_place() {
+    isolated("patch_notes_open_in_place", |home| {
+        const ID: &str = "0000000000000000000000000000000000000000";
+        let saved = home.join(".cache/ffxiv-native-launcher/news");
+        fs::create_dir_all(saved.join("notes")).unwrap();
+        let link = format!("<a href='/lodestone/topics/detail/{ID}/'>Patch 7.5 Notes</a>");
+        let list = format!("<li class='major_patch'>{link}</li>");
+        fs::write(saved.join("patches.html"), list).unwrap();
+        let notes = include_bytes!(
+            "../../../crates/aethergate-core/tests/fixtures/lodestone/patch_notes.html"
+        );
+        let file = saved.join(format!("notes/{ID}.html"));
+
+        let mut ui = Ui::open(|_| ());
+        ui.resize(1280., 4000.);
+        ui.until("the patches are listed", |s| {
+            !s.promotions.patches.is_empty()
+        });
+        let url = ui.change(|s, _| s.promotions.patches[0].url.clone());
+        ui.change(|s, cx| s.navigate(Page::Patches, cx));
+        assert!(ui.find("patch-section-0").is_none());
+        // They were never read before.
+        ui.click("patch-0");
+        ui.until("the notes fail", |s| s.notes.get(&url).unwrap().failed);
+        assert!(ui.find("patch-site-0").is_some() && ui.find("retry-patch-0").is_none());
+        ui.click("patch-0");
+        assert!(!ui.change(|s, _| s.notes.get(&url).unwrap().open));
+
+        fs::write(file, notes).unwrap();
+        ui.click("patch-0");
+        ui.until("the notes are there", |s| {
+            s.notes.get(&url).unwrap().notes.is_some()
+        });
+        ui.until("the pictures fail", |s| {
+            s.notes.get(&url).unwrap().missing().count() == 2
+        });
+        // The fourth section has a long table.
+        ui.click("whole-table-30000");
+        assert!(ui.change(|s, _| s.notes.get(&url).unwrap().shows_all(3, 0)));
+        ui.click("patch-section-10000");
+        let shown = |s: &Launcher| s.notes.get(&url).unwrap().sections().count();
+        assert_eq!(ui.change(|s, _| shown(s)), 3);
+        let below = ui.find("patch-section-30000").unwrap().y;
+        ui.click("patch-section-0");
+        assert!(ui.find("patch-section-30000").unwrap().y < below);
+
+        // A headline about the patch opens it as well.
+        ui.click("patch-0");
+        ui.change(|s, cx| s.navigate(Page::Home, cx));
+        ui.change(|s, cx| s.read(&url, cx));
+        assert!(ui.change(|s, _| s.page == Page::Patches && shown(s) == 4));
+    });
+}
+
+/// Patch notes with every kind of block for each of these texts.
+fn notes(texts: &[&str]) -> lodestone::notes::Notes {
+    use lodestone::notes::{Block, Notes, Section, Table, Text};
+    let blocks = |text: &str| {
+        let text = text.to_owned();
+        let cells = |columns| vec![text.clone(); columns];
+        vec![
+            Block::Heading {
+                text: text.clone(),
+                needs: Some("Dawntrail"),
+            },
+            Block::Subheading(text.clone()),
+            Block::Text(Text {
+                text: text.clone(),
+                level: 9,
+                bullet: true,
+                aside: false,
+            }),
+            Block::Link {
+                label: text.clone(),
+                url: String::new(),
+            },
+            Block::Picture(String::new()),
+            Block::Table(Table {
+                head: cells(3),
+                rows: vec![cells(3); 30],
+                widths: vec![1., 50., 100.],
+            }),
+        ]
+    };
+    let section = |text: &&str| Section {
+        title: (*text).into(),
+        group: Some((*text).into()),
+        blocks: blocks(text),
+    };
+    Notes {
+        intro: blocks(texts[1]),
+        sections: texts.iter().map(section).collect(),
+    }
+}
+
 /// Tiling desktops can force any size, and the Lodestone can send any text.
 #[test]
 fn every_page_at_every_size() {
@@ -350,6 +447,12 @@ fn every_page_at_every_size() {
                         category: "Topics".into(),
                     });
                     s.feed.finish(Ok((stories.collect(), false)), false);
+                    s.promotions.patches = vec![lodestone::PublishedPatch {
+                        title: titles[1].into(),
+                        url: url.into(),
+                    }];
+                    s.notes.open(url);
+                    s.notes.finish(url, Ok((notes(&titles), true)));
                 });
             }
             use HomeLayout::*;

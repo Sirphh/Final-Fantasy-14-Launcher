@@ -42,7 +42,7 @@ Main {
             case 2: {
                 const change = win.button("Use Free Trial")
                 if (!change || !change.enabled) return
-                if (!win.button("Patch 7.5 Notes ↗")) { Qt.exit(4); return }
+                if (!win.button("Patch 7.5 Notes ›")) { Qt.exit(4); return }
                 change.clicked()
                 break
             }

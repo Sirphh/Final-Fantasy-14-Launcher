@@ -1,6 +1,7 @@
 //! Adapts the shared public feeds to Qt. Only local image handles and links
 //! validated by the core cross the bridge.
 mod characters;
+mod notes;
 mod profile;
 
 use std::{collections::HashMap, time::Instant};
@@ -27,6 +28,7 @@ pub(crate) struct Content {
     thumbnails_loading: bool,
     promotions: lodestone::Promotions<Image>,
     promotions_loading: bool,
+    notes: notes::Notes,
     worlds: WorldFeed,
     reveal_pin: bool,
     characters: characters::Directory,
@@ -35,6 +37,7 @@ pub(crate) struct Content {
 impl Model {
     pub(crate) fn start_content(&mut self) {
         self.content.dirty = true;
+        self.content.notes.start();
         self.load_directory();
         self.refresh_news();
         self.refresh_promotions();
@@ -94,6 +97,7 @@ impl Model {
             return;
         }
         self.content.promotions_loading = true;
+        self.content.notes.forget_closed();
         let offline = self.offline;
         self.work(
             move || lodestone::promotions(offline).map_art(images::put),

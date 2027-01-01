@@ -1,12 +1,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 
 Sheet {
     id: page
     readonly property var feed: App.content
-    limit: Infinity
+    // Longer lines are hard to read.
+    limit: 960
     ContentPanel {
+        spacing: 0
         PageHeading {
             title: "Patch Notes"
             size: 22
@@ -18,21 +19,11 @@ Sheet {
             }
             TextLink { text: "Full archive ↗"; url: page.feed.archiveUrl }
         }
-        SetupText { text: page.feed.patchNotice }
+        SetupText { text: page.feed.patchNotice; topPadding: 8 + drop; bottomPadding: 12 - drop }
         Repeater {
-            model: page.feed.patches
-            ColumnLayout {
-                id: note
-                required property var modelData
-                spacing: 8
-                Line { }
-                TextLink {
-                    Layout.maximumWidth: note.width
-                    size: 15
-                    text: note.modelData.title + "   ↗"
-                    url: note.modelData.url
-                }
-            }
+            // A number keeps the notes that are open when the list is refreshed.
+            model: page.feed.patches.length
+            PatchNotes { required property int index; patch: page.feed.patches[index] ?? { title: "", url: "" } }
         }
     }
 }
