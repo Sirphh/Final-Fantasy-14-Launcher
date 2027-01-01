@@ -62,7 +62,7 @@
         if (!item.visible || !item.opacity) return []
         const found = []
         const { width, height, baselineOffset } = item
-        const box = item.radius !== undefined && item.gradient !== undefined && width > 0 && height > 0
+        const box = item.radius !== undefined && item.border !== undefined && width > 0 && height > 0
         const icon = typeof item.requestPaint === "function"
         const text = item.lineCount !== undefined && !!item.text
         if (box || icon || text) {

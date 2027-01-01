@@ -13,7 +13,10 @@ class Nudge final : public QQuickTransform {
 public:
     static void set(QQuickItem *item, QPointF shift, QPointF stretch = {1, 1}) {
         auto *nudge = nudges().value(item);
-        if (nudge ? same(shift, nudge->m_shift) && same(stretch, nudge->m_stretch) : same(shift, {}) && same(stretch, {1, 1}))
+        const QPointF before = nudge ? nudge->m_shift : QPointF();
+        const QPointF length = nudge ? nudge->m_stretch : QPointF(1, 1);
+        // A wide item magnifies a difference in its stretch.
+        if (same(shift, before, 1e-4) && same(stretch, length, 1e-6))
             return;
         if (!nudge)
             nudge = new Nudge(item);
@@ -36,8 +39,8 @@ private:
         static QHash<const QQuickItem *, Nudge *> all;
         return all;
     }
-    static bool same(QPointF a, QPointF b) {
-        return std::abs(a.x() - b.x()) < 1e-4 && std::abs(a.y() - b.y()) < 1e-4;
+    static bool same(QPointF a, QPointF b, qreal trace) {
+        return std::abs(a.x() - b.x()) < trace && std::abs(a.y() - b.y()) < trace;
     }
 
     const QQuickItem *m_item;
