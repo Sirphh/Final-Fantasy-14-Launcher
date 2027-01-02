@@ -2,6 +2,20 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
+## [1.2.0] - 2027-01-02
+
+Aethergate 1.2.0 shows patch notes in the launcher, so you no longer need a browser to read them. Your settings carry over.
+
+### Added
+
+- **Patch notes open in the launcher.** Select a patch to read its notes in place, and a section to open just that part, with its pictures and tables. Notes that you have opened also work offline, and each patch still has a link to its page on the Lodestone.
+
+### Changed
+
+- Headlines about a listed patch and the patch under **Manage Game** open in Patch Notes instead of the browser.
+
+**Full changelog:** [v1.1.0...v1.2.0](https://github.com/Sirphh/Final-Fantasy-14-Launcher/compare/v1.1.0...v1.2.0)
+
 ## [1.1.0] - 2027-01-01
 
 Aethergate 1.1.0 replaces the colored themes with artwork. The hue those themes put over everything didn't look all that good, so now you pick a picture and the launcher takes its accent color from it. Your settings carry over.
