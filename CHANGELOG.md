@@ -2,16 +2,6 @@
 
 Aethergate follows Semantic Versioning. Public changes are grouped by release.
 
-## [Unreleased]
-
-### Added
-
-- **Patch notes open in the launcher.** Select a patch to read its notes in place, and a section to open just that part, with its pictures and tables. Notes that you have opened also work offline.
-
-### Changed
-
-- Headlines about a listed patch and the patch under **Manage Game** open in Patch Notes instead of the browser.
-
 ## [1.1.0] - 2027-01-01
 
 Aethergate 1.1.0 replaces the colored themes with artwork. The hue those themes put over everything didn't look all that good, so now you pick a picture and the launcher takes its accent color from it. Your settings carry over.
